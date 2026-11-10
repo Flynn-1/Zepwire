@@ -815,10 +815,10 @@ export default function HardwareDetailsView({
             </div>
             <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
               <span>{asset.brandModel || 'Workstation'}</span>
-              {asset.ip && (
+              {(asset.publicIp || asset.ip) && (
                 <>
                   <span>•</span>
-                  <span>{asset.ip}</span>
+                  <span>{asset.publicIp || asset.ip}</span>
                 </>
               )}
             </div>

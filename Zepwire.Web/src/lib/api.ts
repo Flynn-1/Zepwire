@@ -604,6 +604,7 @@ export const api = {
         usedStorage: d.usedStorage ?? 0,
         cpuUtilization: d.cpuUtilization ?? 0,
         publicIp: d.publicIP ?? d.publicIp ?? null,
+        ip: d.publicIP ?? d.publicIp ?? d.ip ?? null,
         agentVersion: d.agentVersion ?? null,
         drives: d.drives ?? [],
         _isManual: false,

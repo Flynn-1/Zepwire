@@ -60,6 +60,7 @@ export interface Asset {
   usedStorage?: number;       // GB used
   cpuUtilization?: number;    // 0-100 percent
   publicIp?: string | null;
+  ip?: string | null;
   agentVersion?: string | null;
   drives?: { name: string; totalSize: number; freeSpace: number }[];
 }

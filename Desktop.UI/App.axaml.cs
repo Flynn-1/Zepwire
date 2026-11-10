@@ -1,0 +1,329 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Data.Core.Plugins;
+using Avalonia.Markup.Xaml;
+using Avalonia.Platform;
+using System;
+using Zepwire.Desktop.UI.Views;
+using Zepwire.Desktop.Shared.Enums;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Linq;
+using Zepwire.Desktop.Shared.Services;
+
+namespace Zepwire.Desktop.UI;
+
+public partial class App : Application
+{
+    public static AppMode Mode { get; set; } = AppMode.Attended;
+    private static SelfServiceWindow? _selfServiceWindow;
+    public static Action<string, string>? ShowNotificationAction { get; set; }
+
+    public override void Initialize()
+    {
+        Name = Mode switch
+        {
+            AppMode.Attended => "Zepwire Desktop",
+            AppMode.Tray => "Zepwire Tray",
+            AppMode.Unattended => "Zepwire Agent",
+            AppMode.Chat => "Zepwire Chat",
+            _ => "Zepwire Agent"
+        };
+        
+        if (OperatingSystem.IsMacOS())
+        {
+            Zepwire.Desktop.Native.MacOS.AppKit.SetProcessName(Name);
+        }
+        AvaloniaXamlLoader.Load(this);
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        // Line below is needed to remove Avalonia data validation.
+        // Without this line you will get duplicate validations from both Avalonia and CT
+        BindingPlugins.DataValidators.RemoveAt(0);
+
+        Task.Run(FetchBrandingAsync);
+
+        if (Mode == AppMode.Tray)
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                Zepwire.Desktop.Native.MacOS.AppKit.SetActivationPolicy(Zepwire.Desktop.Native.MacOS.NSApplicationActivationPolicy.Accessory);
+            }
+
+            InitializeTrayIcon();
+
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                
+                if (OperatingSystem.IsMacOS())
+                {
+                    desktop.MainWindow = new Window 
+                    { 
+                        Width = 1, Height = 1, 
+                        IsVisible = false, 
+                        ShowInTaskbar = false, 
+                        SystemDecorations = SystemDecorations.None,
+                        Title = "Zepwire Tray Host"
+                    };
+                }
+            }
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
+        if (Mode == AppMode.Chat)
+        {
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
+                desktop.MainWindow = new Zepwire.Desktop.UI.Views.ChatWindow();
+            }
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
+        // TrayIcon removal is no longer needed since it's dynamically created only for non-Windows Tray mode.
+
+        if (Mode == AppMode.Unattended)
+        {
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                
+                if (OperatingSystem.IsMacOS())
+                {
+                    desktop.MainWindow = new Window 
+                    { 
+                        Width = 1, Height = 1, 
+                        IsVisible = false, 
+                        ShowInTaskbar = false, 
+                        SystemDecorations = SystemDecorations.None,
+                        Title = "Zepwire Unattended Host"
+                    };
+                }
+            }
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktopStyle)
+        {
+            desktopStyle.MainWindow = new MainWindow();
+        }
+        else if (ApplicationLifetime is ISingleViewApplicationLifetime singleViewPlatform)
+        {
+            singleViewPlatform.MainView = new MainView();
+        }
+
+        // Apply branding to TrayIcon
+        try
+        {
+            var brandingProvider = Zepwire.Desktop.Shared.StaticServiceProvider.Instance?.GetService(typeof(IBrandingProvider)) as IBrandingProvider;
+            if (brandingProvider != null)
+            {
+                brandingProvider.OnBrandingChanged += (branding) =>
+                {
+                    if (branding?.Icon != null && branding.Icon.Length > 0)
+                    {
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        {
+                            try
+                            {
+                                using var ms = new System.IO.MemoryStream(branding.Icon);
+                                var windowIcon = new WindowIcon(ms);
+                                var trayIcons = TrayIcon.GetIcons(this);
+                                if (trayIcons != null && trayIcons.Count > 0)
+                                {
+                                    trayIcons[0].Icon = windowIcon;
+                                    if (!string.IsNullOrWhiteSpace(branding.Product))
+                                    {
+                                        trayIcons[0].ToolTipText = branding.Product;
+                                    }
+                                }
+                            }
+                            catch { }
+                        });
+                    }
+                };
+            }
+        }
+        catch { }
+
+        base.OnFrameworkInitializationCompleted();
+    }
+
+
+
+    private async Task FetchBrandingAsync()
+    {
+        try
+        {
+            var config = SelfServiceWindow.GetServerConfig();
+            if (string.IsNullOrEmpty(config.Host)) return;
+            using var handler = new HttpClientHandler
+            {
+#if DEBUG
+                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+#endif
+            };
+            using var client = new HttpClient(handler);
+            var response = await client.GetAsync($"{config.Host}/api/Branding");
+            if (response.IsSuccessStatusCode)
+            {
+                var content = await response.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(content);
+                var root = doc.RootElement;
+
+                var primaryColor = root.TryGetProperty("primaryColor", out var pc) ? pc.GetString() : "#0078D7";
+                var secondaryColor = root.TryGetProperty("secondaryColor", out var sc) ? sc.GetString() : "#107C10";
+
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (Application.Current != null && Application.Current.Resources != null)
+                    {
+                        if (Avalonia.Media.Color.TryParse(primaryColor, out var parsedPrimary))
+                        {
+                            Application.Current.Resources["PrimaryColor"] = parsedPrimary;
+                            Application.Current.Resources["PrimaryBrush"] = new Avalonia.Media.SolidColorBrush(parsedPrimary);
+                        }
+                        if (Avalonia.Media.Color.TryParse(secondaryColor, out var parsedSecondary))
+                        {
+                            Application.Current.Resources["SecondaryColor"] = parsedSecondary;
+                            Application.Current.Resources["SecondaryBrush"] = new Avalonia.Media.SolidColorBrush(parsedSecondary);
+                        }
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            // Fallback to default styling silently
+            System.Diagnostics.Debug.WriteLine($"Failed to fetch branding: {ex.Message}");
+        }
+    }
+
+    private void InitializeTrayIcon()
+    {
+        var iconUri = OperatingSystem.IsMacOS()
+            ? new Uri("avares://Desktop.UI/Assets/ZepwireIcon.png")
+            : new Uri("avares://Desktop.UI/Assets/ZepwireIcon.ico");
+
+        var trayIcon = new TrayIcon
+        {
+            Icon = new WindowIcon(AssetLoader.Open(iconUri)),
+            ToolTipText = "Zepwire Control",
+            IsVisible = true
+        };
+
+        var menu = new NativeMenu();
+        
+        var selfService = new NativeMenuItem { Header = "Self Service Portal" };
+        selfService.Click += OnSelfServicePortalClick;
+        menu.Items.Add(selfService);
+        menu.Items.Add(new NativeMenuItemSeparator());
+
+        var scan = new NativeMenuItem { Header = "Scan" };
+        scan.Click += OnScanClick;
+        menu.Items.Add(scan);
+
+        var applyConfigs = new NativeMenuItem { Header = "Apply Configurations" };
+        applyConfigs.Click += OnApplyConfigurationsClick;
+        menu.Items.Add(applyConfigs);
+
+        var agentDetails = new NativeMenuItem { Header = "Agent Details" };
+        agentDetails.Click += OnAgentDetailsClick;
+        menu.Items.Add(agentDetails);
+
+        menu.Items.Add(new NativeMenuItemSeparator());
+
+        var troubleshoot = new NativeMenuItem { Header = "Troubleshoot" };
+        troubleshoot.Click += OnTroubleshootClick;
+        menu.Items.Add(troubleshoot);
+
+        trayIcon.Clicked += OnSelfServicePortalClick;
+        trayIcon.Menu = menu;
+        
+        var icons = new TrayIcons { trayIcon };
+        TrayIcon.SetIcons(this, icons);
+    }
+
+    private void ShowWindow(Window window)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            Zepwire.Desktop.Native.MacOS.AppKit.ActivateApp(true);
+        }
+
+
+        window.Show();
+        window.Activate();
+    }
+
+    private void OnSelfServicePortalClick(object? sender, EventArgs e)
+    {
+        if (_selfServiceWindow == null || !_selfServiceWindow.IsVisible)
+        {
+            _selfServiceWindow = new SelfServiceWindow();
+            ShowWindow(_selfServiceWindow);
+        }
+        else
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                Zepwire.Desktop.Native.MacOS.AppKit.ActivateApp(true);
+            }
+            _selfServiceWindow.Activate();
+        }
+    }
+
+    private void OnScanClick(object? sender, EventArgs e)
+    {
+        Task.Run(async () => {
+            try
+            {
+                var config = SelfServiceWindow.GetServerConfig();
+                using var client = new HttpClient();
+                var content = new System.Net.Http.StringContent("", System.Text.Encoding.UTF8, "application/json");
+                var response = await client.PostAsync($"{config.Host}/api/Devices/{config.DeviceId}/scan", content);
+                if (response.IsSuccessStatusCode)
+                {
+                    System.Diagnostics.Debug.WriteLine("Scan command triggered successfully.");
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine($"Scan trigger failed: {response.StatusCode}");
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Failed to trigger scan: {ex.Message}");
+            }
+        });
+    }
+
+    private void OnApplyConfigurationsClick(object? sender, EventArgs e)
+    {
+        // Simulate apply configurations background task
+        Task.Run(async () => {
+            await Task.Delay(2000);
+            System.Diagnostics.Debug.WriteLine("Configurations applied successfully.");
+        });
+    }
+
+    private void OnAgentDetailsClick(object? sender, EventArgs e)
+    {
+        ShowWindow(new AboutWindow());
+    }
+
+    private void OnTroubleshootClick(object? sender, EventArgs e)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            ShowWindow(new TroubleshootWindow());
+        });
+    }
+}

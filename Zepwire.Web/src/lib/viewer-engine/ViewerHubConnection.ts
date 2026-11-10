@@ -1,0 +1,273 @@
+/* Legacy lint rules disabled for legacy code (pragmatic scoping) */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+import * as UI from "./UI";
+import { ViewerApp } from "./App";
+import { CursorInfo } from "./Models/CursorInfo";
+import { RemoteControlMode } from "./Enums/RemoteControlMode";
+import { ShowToast } from "./UI";
+import { WindowsSession } from "./Models/WindowsSession";
+import { DtoType } from "./Enums/DtoType";
+import { ChunkDto } from "./DtoChunker";
+import { ProcessStream } from "./CaptureProcessor";
+import { HubConnectionState } from "./Enums/HubConnectionState";
+import { StreamingState } from "./Models/StreamingState";
+import { Result } from "./Models/Result";
+import { RemoteControlViewerOptions } from "./Interfaces/Dtos";
+import { GetSettings, SetSettings } from "./SettingsService";
+import { HubConnectionBuilder, LogLevel, HubConnection } from "@microsoft/signalr";
+import { MessagePackHubProtocol } from "@microsoft/signalr-protocol-msgpack";
+import { encode } from "@msgpack/msgpack";
+
+export class ViewerHubConnection {
+    Connection: HubConnection;
+    PartialCaptureFrames: Uint8Array[] = [];
+
+    Connect() {
+        if (this.Connection) {
+            this.Connection.stop();
+        }
+
+        this.Connection = new HubConnectionBuilder()
+            .withUrl("/hubs/viewer")
+            .withHubProtocol(new MessagePackHubProtocol())
+            .configureLogging(LogLevel.Warning)
+            .build();
+
+        this.ApplyMessageHandlers(this.Connection);
+
+        this.Connection.start().then(async () => {
+            this.SendScreenCastRequestToDevice();
+        }).catch(err => {
+            console.error(err.toString());
+            console.log("Connection closed.");
+            UI.StatusMessage.innerHTML = `Connection error: ${err.message}`;
+            UI.ToggleConnectUI(true);
+        });
+
+        this.Connection.onclose(() => {
+            if (!UI.StatusMessage.innerText) {
+                UI.SetStatusMessage("Connection closed.");
+            }
+            UI.ToggleConnectUI(true);
+        });
+
+        ViewerApp.ClipboardWatcher.WatchClipboard();
+    }
+
+    async ChangeWindowsSession(sessionID: number) {
+        if (ViewerApp.Mode == RemoteControlMode.Unattended) {
+            await this.Connection.invoke("ChangeWindowsSession", sessionID);
+        }
+    }
+
+    async GetRemoteControlViewerOptions(): Promise<RemoteControlViewerOptions> {
+        const settings = GetSettings();
+
+        try {
+            settings.ViewerOptions = await this.Connection.invoke<RemoteControlViewerOptions>("GetViewerOptions");
+            SetSettings(settings);
+            if (settings.ViewerOptions?.Platform) {
+                UI.ApplyPlatformAdjustments(settings.ViewerOptions.Platform);
+            }
+            return settings.ViewerOptions;
+        }
+        catch (e) {
+            console.error("Error while getting viewer options from server.", e);
+            return settings.ViewerOptions;
+        }
+    }
+
+    private _lastToolLaunchTime: Record<string, number> = {};
+
+    async LaunchDiagnosticTool(toolName: string, asSystem: boolean = false) {
+        if (this.Connection?.state != HubConnectionState.Connected) {
+            UI.ShowToast("Not connected to remote desktop.");
+            return;
+        }
+
+        const now = Date.now();
+        if (this._lastToolLaunchTime[toolName] && (now - this._lastToolLaunchTime[toolName] < 1500)) {
+            console.log(`Ignoring duplicate launch request for ${toolName} within cooldown`);
+            return;
+        }
+        this._lastToolLaunchTime[toolName] = now;
+
+        try {
+            const result = await this.Connection.invoke<Result>("LaunchDiagnosticTool", toolName, asSystem);
+            const isSuccess = result?.IsSuccess ?? (result as any)?.isSuccess ?? true;
+            const reason = result?.Reason ?? (result as any)?.reason;
+            if (!isSuccess) {
+                UI.ShowToast(`Launch error: ${reason || "Failed to launch tool"}`);
+            }
+        } catch (e) {
+            console.error("Error launching diagnostic tool.", e);
+            UI.ShowToast(`Error launching ${toolName}.`);
+        }
+    }
+
+    async RebootDevice() {
+        if (this.Connection?.state != HubConnectionState.Connected) {
+            return;
+        }
+
+        try {
+            const result = await this.Connection.invoke<Result>("RebootDevice");
+            const isSuccess = result?.IsSuccess ?? (result as any)?.isSuccess ?? true;
+            const reason = result?.Reason ?? (result as any)?.reason;
+            if (!isSuccess) {
+                UI.ShowToast(`Reboot error: ${reason || "Failed to reboot"}`);
+            } else {
+                UI.ShowToast("Reboot command sent to remote device.");
+            }
+        } catch (e) {
+            console.error("Error rebooting device.", e);
+        }
+    }
+
+    async InvokeCtrlAltDel() {
+        if (this.Connection?.state != HubConnectionState.Connected) {
+            return;
+        }
+
+        await this.Connection.invoke("InvokeCtrlAltDel");
+    }
+
+    async SendDtoToClient<T>(dto: T, type: DtoType): Promise<void> {
+
+        if (this.Connection?.state != HubConnectionState.Connected) {
+            return;
+        }
+
+        const chunks = ChunkDto(dto, type);
+
+        for (let i = 0; i < chunks.length; i++) {
+            const chunk = encode(chunks[i]);
+            await this.Connection.invoke("SendDtoToClient", chunk);
+        }
+    }
+
+    // Subject is an interface that comes from the SignalR library.
+    // But we can't use the TypeScript library like we would in
+    // React/Vue, so we have to use "any" here.  This won't be an
+    // issue when we rewrite the front-end.
+    async SendRecordingChunks(subject: any) {
+        await this.Connection.send("StoreSessionRecording", subject);
+    }
+
+    async SendScreenCastRequestToDevice() {
+        const viewerOptions = await this.GetRemoteControlViewerOptions();
+
+        const result = await this.Connection.invoke<Result>(
+            "SendScreenCastRequestToDevice",
+            ViewerApp.SessionId,
+            ViewerApp.AccessKey,
+            ViewerApp.RequesterName);
+
+        const isSuccess = result?.IsSuccess ?? (result as any)?.isSuccess ?? false;
+        const reason = result?.Reason ?? (result as any)?.reason;
+        if (!isSuccess) {
+            this.Connection.stop();
+            UI.SetStatusMessage(reason || "Screen cast request failed");
+            return;
+        }
+
+        const streamingState = new StreamingState();
+        ProcessStream(streamingState);
+
+        if (viewerOptions.ShouldRecordSession) {
+            ViewerApp.SessionRecorder.Start();
+        }
+
+        this.Connection.stream("GetDesktopStream")
+            .subscribe({
+                next: (chunk: Uint8Array) => {
+                    streamingState.ReceivedChunks.push(chunk);
+                },
+                complete: () => {
+                    streamingState.StreamEnded = true;
+                    if (!UI.StatusMessage.innerText) {
+                        UI.SetStatusMessage("Stream ended.");
+                    }
+                    ViewerApp.SessionRecorder.Stop();
+                    UI.ToggleConnectUI(true);
+                },
+                error: (err) => {
+                    console.warn(err);
+                    streamingState.StreamEnded = true;
+                    if (!UI.StatusMessage.innerText) {
+                        UI.SetStatusMessage("Stream ended.");
+                    }
+                    ViewerApp.SessionRecorder.Stop();
+                    UI.ToggleConnectUI(true);
+                },
+            });
+
+    }
+
+
+    private ApplyMessageHandlers(hubConnection) {
+        hubConnection.on("SendDtoToViewer", async (dto: ArrayBuffer) => {
+            await ViewerApp.DtoMessageHandler.ParseBinaryMessage(dto);
+        });
+
+        hubConnection.on("ConnectionFailed", () => {
+            UI.ConnectButton.removeAttribute("disabled");
+            UI.ConnectButton.innerText = "Connect";
+            UI.SetStatusMessage("Connection failed or was denied.");
+            ShowToast("Connection failed.  Please reconnect.");
+            this.Connection.stop();
+        });
+        hubConnection.on("ReconnectFailed", () => {
+            UI.ConnectButton.removeAttribute("disabled");
+            UI.ConnectButton.innerText = "Connect";
+            UI.SetStatusMessage("Unable to reconnect.");
+            ShowToast("Unable to reconnect.");
+            this.Connection.stop();
+        });
+        hubConnection.on("ConnectionRequestDenied", () => {
+            UI.ConnectButton.innerText = "Connect";
+            this.Connection.stop();
+            UI.SetStatusMessage("Connection request denied.");
+            ShowToast("Connection request denied.");
+        });
+        hubConnection.on("ViewerRemoved", () => {
+            UI.ConnectButton.removeAttribute("disabled");
+            UI.ConnectButton.innerText = "Connect";
+            UI.SetStatusMessage("The session was stopped by your partner.");
+            ShowToast("Session ended");
+            this.Connection.stop();
+        });
+        hubConnection.on("ScreenCasterDisconnected", () => {
+            UI.SetStatusMessage("The host has disconnected.");
+            this.Connection.stop();
+        });
+        hubConnection.on("RelaunchedScreenCasterReady", (newSessionId: string, newAccessKey: string) => {
+            const newUrl =
+                `${location.origin}${location.pathname}` +
+                `?mode=Unattended&sessionId=${newSessionId}&accessKey=${newAccessKey}&viewOnly=${ViewerApp.ViewOnlyMode}`;
+            window.history.pushState(null, "", newUrl);
+            ViewerApp.SessionId = newSessionId;
+            ViewerApp.AccessKey = newAccessKey;
+            this.SendScreenCastRequestToDevice();
+        });
+
+        hubConnection.on("Reconnecting", () => {
+            UI.SetStatusMessage("Reconnecting");
+            ShowToast("Reconnecting");
+        });
+
+        hubConnection.on("CursorChange", (cursor: CursorInfo) => {
+            UI.UpdateCursor(cursor.ImageBytes, cursor.HotSpot.X, cursor.HotSpot.Y, cursor.CssOverride);
+        });
+
+        hubConnection.on("ShowMessage", (message: string) => {
+            ShowToast(message);
+            UI.SetStatusMessage(message);
+        });
+        hubConnection.on("WindowsSessions", (windowsSessions: Array<WindowsSession>) => {
+            UI.UpdateWindowsSessions(windowsSessions);
+        });
+        hubConnection.on("PingViewer", () => "Pong");
+    }
+}

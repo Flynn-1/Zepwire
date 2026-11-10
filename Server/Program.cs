@@ -1,0 +1,986 @@
+using Zepwire.Server.Extensions;
+using Bitbound.SimpleMessenger;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.ResponseCompression;
+using System.IO.Compression;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.FileProviders;
+using Zepwire.Server.Auth;
+
+using Zepwire.Server.Data;
+using Zepwire.Server.Hubs;
+using Zepwire.Server.Models;
+using Zepwire.Server.Options;
+using Zepwire.Server.Services;
+using Zepwire.Server.Services.Domain;
+using Zepwire.Server.Services.Stores;
+using Zepwire.Shared.Entities;
+using Zepwire.Shared.Services;
+using Serilog;
+using System.Net;
+using RatePolicyNames = Zepwire.Server.RateLimiting.PolicyNames;
+using Zepwire.Server.Filters;
+
+if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+{
+    var exePath = System.Environment.ProcessPath ?? System.Environment.GetCommandLineArgs().FirstOrDefault() ?? System.AppDomain.CurrentDomain.BaseDirectory;
+    var exeDir = System.IO.Path.GetDirectoryName(exePath) ?? System.AppDomain.CurrentDomain.BaseDirectory;
+    System.IO.Directory.SetCurrentDirectory(exeDir);
+}
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseWindowsService();
+var configuration = builder.Configuration;
+var services = builder.Services;
+
+configuration.AddEnvironmentVariables("Zepwire_");
+
+services.Configure<ApplicationOptions>(
+    configuration.GetSection(ApplicationOptions.SectionKey));
+
+var appOptions = configuration
+    .GetSection(ApplicationOptions.SectionKey)
+    .Get<ApplicationOptions>();
+
+
+
+services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+{
+    options.ValueLengthLimit = int.MaxValue;
+    options.MultipartBodyLengthLimit = 5_368_709_120; // 5 GB
+    options.MultipartHeadersLengthLimit = int.MaxValue;
+});
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 5_368_709_120; // 5 GB
+});
+
+services.AddRazorPages();
+
+
+
+var dbProvider = appOptions?.DbProvider?.ToLower();
+
+switch (dbProvider)
+{
+    case "sqlite":
+        services.AddDbContext<AppDb, SqliteDbContext>(
+            contextLifetime: ServiceLifetime.Transient,
+            optionsLifetime: ServiceLifetime.Transient);
+        break;
+
+    case "sqlserver":
+        services.AddDbContext<AppDb, SqlServerDbContext>(
+            contextLifetime: ServiceLifetime.Transient,
+            optionsLifetime: ServiceLifetime.Transient);
+        break;
+
+    case "postgresql":
+        services.AddDbContext<AppDb, PostgreSqlDbContext>(
+            contextLifetime: ServiceLifetime.Transient,
+            optionsLifetime: ServiceLifetime.Transient);
+        break;
+
+    default:
+        throw new InvalidOperationException(
+            $"Invalid DBProvider: {dbProvider}.  Ensure a valid value " +
+            $"is set in appsettings.json or environment variables.");
+}
+
+using AppDb appDb = dbProvider switch
+{
+    "sqlite" => new SqliteDbContext(builder.Configuration, builder.Environment),
+    "sqlserver" => new SqlServerDbContext(builder.Configuration, builder.Environment),
+    "postgresql" => new PostgreSqlDbContext(builder.Configuration, builder.Environment),
+    _ => throw new InvalidOperationException($"Invalid DBProvider: {dbProvider}")
+};
+
+// --- Auto backup before migrations (SQLite only) ---
+if (dbProvider == "sqlite")
+{
+    try
+    {
+        var pendingMigrations = (await appDb.Database.GetPendingMigrationsAsync()).ToList();
+        if (pendingMigrations.Count > 0)
+        {
+            var connStr = builder.Configuration.GetConnectionString("SQLite") ?? "DataSource=Zepwire.db";
+            // Extract file path from connection string, e.g. "DataSource=Zepwire.db"
+            var dbPath = connStr
+                .Split(';')
+                .Select(p => p.Trim())
+                .FirstOrDefault(p => p.StartsWith("DataSource=", StringComparison.OrdinalIgnoreCase))
+                ?.Substring("DataSource=".Length)
+                ?? "Zepwire.db";
+
+            if (!System.IO.Path.IsPathRooted(dbPath))
+            {
+                var serverDb = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Server", dbPath);
+                var rootDb = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), dbPath);
+                if (System.IO.File.Exists(serverDb) && new System.IO.FileInfo(serverDb).Length >= (System.IO.File.Exists(rootDb) ? new System.IO.FileInfo(rootDb).Length : 0))
+                {
+                    dbPath = serverDb;
+                }
+                else
+                {
+                    dbPath = rootDb;
+                }
+            }
+
+            if (System.IO.File.Exists(dbPath))
+            {
+                var backupDir = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(dbPath)!, "Backups");
+                System.IO.Directory.CreateDirectory(backupDir);
+
+                var timestamp = DateTimeOffset.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+                var migrationSuffix = pendingMigrations.Last().Replace(" ", "_");
+                var backupName = $"Zepwire_{timestamp}_{migrationSuffix}.db";
+                var backupPath = System.IO.Path.Combine(backupDir, backupName);
+
+                System.IO.File.Copy(dbPath, backupPath, overwrite: true);
+                Console.WriteLine($"[DB Backup] Created pre-migration backup: {backupPath}");
+            }
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"[DB Backup] Warning: Could not create pre-migration backup. Error: {ex.Message}");
+    }
+}
+
+await appDb.Database.MigrateAsync();
+
+// ME-3: Schema columns and new tables (QueuedCommands, DeviceSecurityPostures,
+// DeviceNetworkDiagnostics, ZepwireUsers fields, Organizations fields, DevicePatches
+// fields) are now managed through proper EF Core migrations:
+//   Migrations/Sqlite/20261001000000_AddMissingSchemaColumns.cs
+//   Migrations/PostgreSql/20261001000000_AddMissingSchemaColumns.cs
+//   Migrations/SqlServer/20261001000000_AddMissingSchemaColumns.cs
+// The raw SQL patching that previously lived here has been removed.
+
+if (dbProvider == "sqlite")
+{
+    try
+    {
+        // SQLite connection-level PRAGMA settings (runtime config, not schema).
+        await appDb.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL;");
+        await appDb.Database.ExecuteSqlRawAsync("PRAGMA synchronous = NORMAL;");
+        await appDb.Database.ExecuteSqlRawAsync("PRAGMA busy_timeout = 10000;");
+        Console.WriteLine("[SQLite PRAGMA] Configured WAL mode, synchronous=NORMAL, and busy_timeout=10000.");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"[SQLite PRAGMA] Note: {ex.Message}");
+    }
+}
+
+
+
+// Backfill initial Root Server Admin if not designated
+try
+{
+    var hasRoot = await appDb.Users.AnyAsync(u => u.IsRootServerAdmin);
+    if (!hasRoot)
+    {
+        var firstServerAdmin = await appDb.Users.FirstOrDefaultAsync(u => u.IsServerAdmin);
+        if (firstServerAdmin != null)
+        {
+            firstServerAdmin.IsRootServerAdmin = true;
+            firstServerAdmin.IsServerAdminApproved = true;
+            await appDb.SaveChangesAsync();
+        }
+    }
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"[Root Admin Init] Note: {ex.Message}");
+}
+
+// Clean up unassigned legacy seed apps so only admin-registered apps are displayed
+try
+{
+    var unassignedApps = await appDb.SelfServiceApps
+        .Where(a => a.OrganizationID == null || a.OrganizationID == "")
+        .ToListAsync();
+    if (unassignedApps.Count > 0)
+    {
+        appDb.SelfServiceApps.RemoveRange(unassignedApps);
+        await appDb.SaveChangesAsync();
+    }
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"[SelfServiceApps Cleanup] Note: {ex.Message}");
+}
+
+// Automatically clean up orphaned legacy "Default Organization" placeholder if real tenant organizations exist
+try
+{
+    var emptyDefaultOrgs = await appDb.Organizations
+        .Where(o => o.OrganizationName == "Default Organization" 
+                 && !appDb.Users.Any(u => u.OrganizationID == o.ID)
+                 && !appDb.Devices.Any(d => d.OrganizationID == o.ID)
+                 && appDb.Organizations.Count() > 1)
+        .ToListAsync();
+
+    if (emptyDefaultOrgs.Count > 0)
+    {
+        appDb.Organizations.RemoveRange(emptyDefaultOrgs);
+        await appDb.SaveChangesAsync();
+    }
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"[Org Cleanup] Note: {ex.Message}");
+}
+
+var settings = await appDb.GetAppSettings();
+
+ConfigureSerilog(builder, settings);
+
+builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
+
+if (OperatingSystem.IsWindows() && settings.EnableWindowsEventLog)
+{
+    builder.Logging.AddEventLog();
+}
+
+services.AddSingleton<SessionRevocationService>();
+services.AddSingleton<ISessionRevocationService>(sp => sp.GetRequiredService<SessionRevocationService>());
+services.AddSingleton<IBloomFilterRevocationService>(sp => sp.GetRequiredService<SessionRevocationService>());
+services.AddHostedService(sp => sp.GetRequiredService<SessionRevocationService>());
+services.AddSingleton<Microsoft.AspNetCore.Authentication.Cookies.ITicketStore, DistributedTicketStore>();
+
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultScheme = IdentityConstants.ApplicationScheme;
+    options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
+})
+    .AddIdentityCookies();
+
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.Name = "ZepwireAuthSession";
+    options.SlidingExpiration = true;
+    options.ExpireTimeSpan = TimeSpan.FromHours(24) + TimeSpan.FromMinutes(Random.Shared.Next(-30, 30));
+
+    // In development (HTTP), use SameAsRequest so cookies are not blocked.
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+    options.Cookie.SameSite = builder.Environment.IsDevelopment()
+        ? SameSiteMode.Lax
+        : SameSiteMode.Strict;
+    options.Events.OnRedirectToLogin = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status401Unauthorized;
+        }
+        else
+        {
+            context.Response.Redirect(context.RedirectUri);
+        }
+        return System.Threading.Tasks.Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status403Forbidden;
+        }
+        else
+        {
+            context.Response.Redirect(context.RedirectUri);
+        }
+        return System.Threading.Tasks.Task.CompletedTask;
+    };
+});
+
+builder.Services.ConfigureExternalCookie(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
+
+services.AddIdentityCore<ZepwireUser>(options =>
+{
+    options.Stores.MaxLengthForKeys = 128;
+
+    // WA-3: Password policy — enforced for an RMM platform with remote-control access.
+    // Note: this applies to NEW passwords only; existing passwords are not invalidated.
+    options.Password.RequiredLength = 12;
+    options.Password.RequireNonAlphanumeric = true;
+    options.Password.RequireDigit = true;
+    options.Password.RequireLowercase = true;
+    options.Password.RequireUppercase = true;
+    options.Password.RequiredUniqueChars = 4;
+
+    // WA-3: Account lockout — 5 failed attempts triggers a 15-minute lockout.
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    options.Lockout.MaxFailedAccessAttempts = 5;
+    options.Lockout.AllowedForNewUsers = true;
+})
+    .AddEntityFrameworkStores<AppDb>()
+    .AddSignInManager()
+    .AddDefaultTokenProviders();
+
+services.AddHttpContextAccessor();
+
+services.AddScoped<IAuthorizationHandler, TwoFactorRequiredHandler>();
+services.AddScoped<IAuthorizationHandler, OrganizationAdminRequirementHandler>();
+services.AddScoped<IAuthorizationHandler, ServerAdminRequirementHandler>();
+
+
+services.AddAuthorization(options =>
+{
+    options.AddPolicy(PolicyNames.TwoFactorRequired, builder =>
+    {
+        builder.Requirements.Add(new TwoFactorRequiredRequirement());
+    });
+
+    options.AddPolicy(PolicyNames.OrganizationAdminRequired, builder =>
+    {
+        builder.Requirements.Add(new OrganizationAdminRequirement());
+    });
+
+    options.AddPolicy(PolicyNames.ServerAdminRequired, builder =>
+    {
+        builder.Requirements.Add(new ServerAdminRequirement());
+    });
+});
+
+services.AddDatabaseDeveloperPageExceptionFilter();
+
+if (settings.UseHttpLogging)
+{
+    services.AddHttpLogging(options =>
+    {
+        options.RequestHeaders.Add("X-Forwarded-For");
+        options.RequestHeaders.Add("X-Forwarded-Proto");
+        options.RequestHeaders.Add("X-Forwarded-Host");
+        options.RequestHeaders.Add("X-Original-For");
+        options.RequestHeaders.Add("X-Original-Proto");
+        options.RequestHeaders.Add("X-Original-Host");
+        options.RequestHeaders.Add("Host");
+    });
+}
+
+services.AddCors(options =>
+{
+    options.AddPolicy("TrustedOriginPolicy", builder => 
+    {
+        var origins = settings.TrustedCorsOrigins?.ToList() ?? new List<string>();
+        // Always allow both common local dev ports
+        foreach (var devOrigin in new[] { "http://localhost:3000", "http://localhost:5173", "http://localhost:5174" })
+        {
+            if (!origins.Contains(devOrigin))
+                origins.Add(devOrigin);
+        }
+        
+        builder
+            .WithOrigins(origins.ToArray())
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials();
+    });
+});
+
+services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.All;
+    // Bound the number of forwarded hops we trust.  An unbounded limit (null)
+    // lets any downstream hop spoof the client IP, defeating IP-based rate
+    // limiting, ban lists, and audit attribution.
+    options.ForwardLimit = 2;
+
+    // Default Docker host. We want to allow forwarded headers from this address.
+    if (IPAddress.TryParse(appOptions?.DockerGatewayIp, out var dockerGatewayIp))
+    {
+        options.KnownProxies.Add(dockerGatewayIp);
+    }
+
+    if (settings.KnownProxies is { Count: > 0 } knownProxies)
+    {
+        foreach (var proxy in knownProxies)
+        {
+            if (IPAddress.TryParse(proxy, out var ip))
+            {
+                options.KnownProxies.Add(ip);
+            }
+        }
+    }
+});
+
+var signalRBuilder = services.AddSignalR(options =>
+{
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+    options.MaximumReceiveMessageSize = 8_000_000_000; // Allow large files (up to 5GB base64 encoded)
+})
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.PropertyNameCaseInsensitive = true;
+    })
+    .AddMessagePackProtocol();
+
+var redisConn = builder.Configuration.GetConnectionString("Redis");
+if (!string.IsNullOrEmpty(redisConn))
+{
+    var redisMultiplexer = StackExchange.Redis.ConnectionMultiplexer.Connect(redisConn);
+    builder.Services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(redisMultiplexer);
+
+    signalRBuilder.AddStackExchangeRedis(redisConn, options =>
+    {
+        options.Configuration.ChannelPrefix = StackExchange.Redis.RedisChannel.Literal("Zepwire_SignalR");
+    });
+    builder.Services.AddStackExchangeRedisCache(options =>
+    {
+        options.Configuration = redisConn;
+        options.InstanceName = "Zepwire_Cache_";
+    });
+
+    // Persist Data Protection keys (Identity cookies, antiforgery tokens) in
+    // Redis so every server instance can decrypt tokens issued by any other
+    // instance.  Without this, multi-instance deployments lose auth state.
+    builder.Services.AddDataProtection()
+        .PersistKeysToStackExchangeRedis(redisMultiplexer, "Zepwire_DataProtection_Keys");
+}
+else
+{
+    builder.Services.AddDistributedMemoryCache();
+}
+
+// In-process memory cache for short-lived RTC signaling payloads
+services.AddMemoryCache();
+
+// Configure Kestrel and FormOptions body size limit to match AppConstants.MaxUploadFileSize (2 GB)
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = Zepwire.Shared.AppConstants.MaxUploadFileSize;
+    options.ValueLengthLimit = int.MaxValue;
+    options.MultipartHeadersLengthLimit = int.MaxValue;
+});
+builder.WebHost.ConfigureKestrel(serverOptions =>
+{
+    serverOptions.Limits.MaxRequestBodySize = Zepwire.Shared.AppConstants.MaxUploadFileSize;
+});
+
+services.AddRateLimiter(options =>
+{
+    options.AddFixedWindowLimiter(RatePolicyNames.Login, fixedOptions =>
+    {
+        // 5 attempts per 60-second window per IP.
+        // Prevents brute-force while allowing normal retry of mistyped passwords.
+        fixedOptions.PermitLimit = 5;
+        fixedOptions.Window = TimeSpan.FromSeconds(60);
+        fixedOptions.QueueLimit = 0;
+    });
+
+    // Public registration is disabled by default; this policy guards the
+    // endpoint against abuse when an administrator re-enables it.
+    options.AddFixedWindowLimiter(RatePolicyNames.Register, fixedOptions =>
+    {
+        fixedOptions.PermitLimit = 5;
+        fixedOptions.Window = TimeSpan.FromMinutes(10);
+        fixedOptions.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter(RatePolicyNames.Scripting, fixedOptions =>
+    {
+        fixedOptions.PermitLimit = 60;
+        fixedOptions.Window = TimeSpan.FromMinutes(1);
+        fixedOptions.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter(RatePolicyNames.FileUpload, fixedOptions =>
+    {
+        fixedOptions.PermitLimit = 20;
+        fixedOptions.Window = TimeSpan.FromMinutes(1);
+        fixedOptions.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter(RatePolicyNames.RemoteControl, fixedOptions =>
+    {
+        fixedOptions.PermitLimit = 30;
+        fixedOptions.Window = TimeSpan.FromMinutes(1);
+        fixedOptions.QueueLimit = 0;
+    });
+
+    options.AddFixedWindowLimiter(RatePolicyNames.RtcSignal, fixedOptions =>
+    {
+        fixedOptions.PermitLimit = 100;
+        fixedOptions.Window = TimeSpan.FromMinutes(1);
+        fixedOptions.QueueLimit = 0;
+    });
+
+    options.AddConcurrencyLimiter(RatePolicyNames.AgentUpdateDownloads, clOptions =>
+    {
+        clOptions.QueueLimit = int.MaxValue;
+
+        clOptions.PermitLimit =
+            settings.MaxConcurrentUpdates <= 0 ?
+                10 :
+                settings.MaxConcurrentUpdates;
+    });
+});
+
+services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
+        new[] { "application/json", "application/problem+json" });
+});
+
+services.Configure<BrotliCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
+
+services.Configure<GzipCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
+
+services.AddHttpClient();
+services.AddLogging();
+services.AddScoped<IEmailSender, EmailSender>();
+// Temporarily bypassed EmailSenderFake in development to allow testing real SMTP configurations
+services.AddScoped<IEmailSender<ZepwireUser>, EmailSenderEx>();
+services.AddScoped<IEmailSenderEx, EmailSenderEx>();
+services.AddSingleton<IAppDbFactory, AppDbFactory>();
+services.AddTransient<IDataService, DataService>();
+services.AddTransient<IDeviceDataService>(sp => sp.GetRequiredService<IDataService>());
+services.AddTransient<IUserDataService>(sp => sp.GetRequiredService<IDataService>());
+services.AddTransient<IAlertDataService>(sp => sp.GetRequiredService<IDataService>());
+services.AddTransient<IScriptDataService>(sp => sp.GetRequiredService<IDataService>());
+services.AddTransient<IOrganizationDataService>(sp => sp.GetRequiredService<IDataService>());
+services.AddSingleton<IObjectStorageService, LocalObjectStorageService>();
+services.AddScoped<ApiAuthorizationFilter>();
+services.AddScoped<LocalOnlyFilter>();
+services.AddScoped<ExpiringTokenFilter>();
+services.AddHostedService<DataCleanupService>();
+services.AddHostedService<PatchCleanupService>();
+services.AddHostedService<BackupService>();
+services.AddHostedService<ScriptScheduler>();
+services.AddSingleton<IJobQueue, ChannelJobQueue>();
+services.AddHostedService<ScriptDispatchJobWorker>();
+services.AddHostedService<TerminalResultRouter>();
+services.AddHostedService<AlertMonitoringService>();
+services.AddSingleton<IWebhookDispatcherService, WebhookDispatcherService>();
+services.AddHostedService(provider => (WebhookDispatcherService)provider.GetRequiredService<IWebhookDispatcherService>());
+services.AddSingleton<IRemediationDispatcherService, RemediationDispatcherService>();
+services.AddHostedService(provider => (RemediationDispatcherService)provider.GetRequiredService<IRemediationDispatcherService>());
+services.AddSingleton<IUpgradeService, UpgradeService>();
+services.AddScoped<IToastService, ToastService>();
+services.AddScoped<IModalService, ModalService>();
+services.AddScoped<IJsInterop, JsInterop>();
+services.AddScoped<ICircuitConnection, CircuitConnection>();
+services.AddScoped<ILoaderService, LoaderService>();
+services.AddScoped(x => (CircuitHandler)x.GetRequiredService<ICircuitConnection>());
+services.AddSingleton<ICircuitManager, CircuitManager>();
+services.AddScoped<IAlertService, AlertService>();
+services.AddScoped<IAuthService, AuthService>();
+services.AddScoped<ISelectedCardsStore, SelectedCardsStore>();
+services.AddScoped<IExpiringTokenService, ExpiringTokenService>();
+services.AddScoped<IScriptScheduleDispatcher, ScriptScheduleDispatcher>();
+services.AddSingleton<IOtpProvider, OtpProvider>();
+services.AddSingleton<IEmbeddedServerDataProvider, EmbeddedServerDataProvider>();
+if (OperatingSystem.IsWindows())
+    services.AddSingleton<IMsiPatcherService, MsiPatcherService>();
+else
+    services.AddSingleton<IMsiPatcherService, MsiPatcherServiceUnsupported>();
+services.AddSingleton<ILogsManager, LogsManager>();
+services.AddScoped<IThemeProvider, ThemeProvider>();
+services.AddScoped<IChatSessionStore, ChatSessionStore>();
+services.AddScoped<ITerminalStore, TerminalStore>();
+services.AddScoped<ViewerAuthorizationFilter>();
+services.AddSingleton(WeakReferenceMessenger.Default);
+services.AddSingleton<ISessionRecordingSink, SessionRecordingSink>();
+services.AddSingleton<IDesktopStreamCache, DesktopStreamCache>();
+services.AddSingleton<IRemoteControlSessionCache, RemoteControlSessionCache>();
+services.AddSingleton<ISystemTime, SystemTime>();
+services.AddSingleton<IAgentHubSessionCache, AgentHubSessionCache>();
+services.AddHostedService<RemoteControlSessionCleaner>();
+services.AddHostedService<RemoteControlSessionReconnector>();
+
+// Health checks: DB reachability always; Redis + SignalR backplane when
+// Redis is configured (multi-instance deployments).
+services.AddHealthChecks()
+    .AddDbContextCheck<AppDb>("database", tags: ["core"])
+    .AddCheck<RedisHealthCheck>("redis", tags: ["core"], failureStatus: HealthStatus.Degraded);
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+var app = builder.Build();
+
+// Ensure dynamic schema columns exist in SQLite/SQL databases
+try
+{
+    using var scope = app.Services.CreateScope();
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IAppDbFactory>();
+    using var db = dbFactory.GetContext();
+    try
+    {
+        db.Database.ExecuteSqlRaw("ALTER TABLE Organizations ADD COLUMN IsMspAccount INTEGER NOT NULL DEFAULT 0;");
+    }
+    catch { /* Column already exists */ }
+    try
+    {
+        db.Database.ExecuteSqlRaw("ALTER TABLE Organizations ADD COLUMN ParentOrganizationId TEXT NULL;");
+    }
+    catch { /* Column already exists */ }
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Database schema check completed.");
+}
+
+app.UseForwardedHeaders();
+
+if (settings.KnownProxies is not { Count: > 0 } &&
+    string.IsNullOrWhiteSpace(appOptions?.DockerGatewayIp))
+{
+    app.Logger.LogWarning(
+        "ForwardedHeaders is enabled but no known proxies are configured. " +
+        "Client IP attribution (rate limiting, bans, audit logs) will only reflect the direct connection.");
+}
+
+// Meaningful 413 Payload Too Large error response
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge || ex.StatusCode == 413)
+    {
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = $"File too large. Maximum allowed size is {Zepwire.Shared.AppConstants.MaxUploadFileSize / 1_073_741_824:0.#} GB."
+        });
+    }
+});
+
+app.UseRateLimiter();
+
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path.Value ?? string.Empty;
+    var method = context.Request.Method;
+
+    if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) && 
+        !HttpMethods.IsGet(method) && 
+        !HttpMethods.IsOptions(method) && 
+        !HttpMethods.IsHead(method))
+    {
+        var isPublicAuthRoute = path.Equals("/api/Login", StringComparison.OrdinalIgnoreCase) ||
+                                path.Equals("/api/Login/Register", StringComparison.OrdinalIgnoreCase) ||
+                                path.Equals("/api/Login/VerifyResetEmail", StringComparison.OrdinalIgnoreCase) ||
+                                path.Equals("/api/Login/ResetPassword", StringComparison.OrdinalIgnoreCase);
+
+        if (!isPublicAuthRoute)
+        {
+            if (!context.Request.Headers.TryGetValue("X-Requested-With", out var requestWith) || 
+                !string.Equals(requestWith.ToString(), "XMLHttpRequest", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!context.Request.Headers.ContainsKey(Zepwire.Shared.AppConstants.ApiKeyHeaderName) &&
+                    !context.Request.Headers.ContainsKey(Zepwire.Shared.AppConstants.ExpiringTokenHeaderName))
+                {
+                    context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+                    await context.Response.WriteAsync("Bad Request - CSRF validation failed. Missing X-Requested-With header.");
+                    return;
+                }
+            }
+        }
+    }
+
+    await next();
+});
+
+if (settings.UseHttpLogging)
+{
+    app.UseHttpLogging();
+}
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseDeveloperExceptionPage();
+    app.UseMigrationsEndPoint();
+}
+else
+{
+    app.UseExceptionHandler(exceptionApp =>
+    {
+        exceptionApp.Run(async context =>
+        {
+            var correlationId = context.Response.Headers["X-Correlation-ID"].FirstOrDefault()
+                ?? context.Request.Headers["X-Correlation-ID"].FirstOrDefault()
+                ?? context.TraceIdentifier;
+
+            context.Response.Headers["X-Correlation-ID"] = correlationId;
+
+            var path = context.Request.Path.Value ?? string.Empty;
+            var exceptionFeature = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerPathFeature>();
+            var ex = exceptionFeature?.Error;
+
+            var logger = context.RequestServices.GetService<ILogger<Program>>() ?? app.Logger;
+            logger.LogError(ex, "Unhandled exception on {Method} {Path}. CorrelationId: {CorrelationId}", 
+                context.Request.Method, path, correlationId);
+
+            if (path.StartsWith("/api", StringComparison.OrdinalIgnoreCase) || 
+                context.Request.Headers.Accept.Any(a => a?.Contains("application/json") == true))
+            {
+                context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                context.Response.ContentType = "application/problem+json";
+
+                var problem = new
+                {
+                    type = "https://tools.ietf.org/html/rfc7807",
+                    title = "An internal server error occurred.",
+                    status = StatusCodes.Status500InternalServerError,
+                    detail = app.Environment.IsDevelopment() ? ex?.Message : "An unexpected error occurred processing your request.",
+                    instance = path,
+                    correlationId = correlationId,
+                    timestamp = DateTime.UtcNow
+                };
+
+                await context.Response.WriteAsJsonAsync(problem);
+            }
+            else
+            {
+                context.Response.Redirect("/Error");
+            }
+        });
+    });
+
+    if (settings.UseHsts)
+    {
+        app.UseHsts();
+    }
+    if (settings.RedirectToHttps)
+    {
+        app.UseHttpsRedirection();
+    }
+}
+
+if (app.Environment.IsDevelopment() || settings.EnableSwaggerInProduction)
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseResponseCompression();
+
+ConfigureStaticFiles();
+
+app.UseRouting();
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    context.Response.Headers["X-Permitted-Cross-Domain-Policies"] = "none";
+    context.Response.Headers["Permissions-Policy"] = "accelerometer=(), camera=(), geolocation=(), microphone=(), display-capture=(self)";
+
+    if (context.Request.IsHttps)
+    {
+        context.Response.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+    }
+
+    // Content-Security-Policy compatible with the SPA, the /Viewer iframe
+    // (RemoteControlView embeds it same-origin), SignalR websockets, and the
+    // xterm terminal.  Inline styles are required by the viewer/xterm markup;
+    // scripts must be self-hosted (no inline script tags, no CDNs).
+    context.Response.Headers["Content-Security-Policy"] =
+        "default-src 'self'; " +
+        "script-src 'self'; " +
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+        "img-src 'self' data: blob:; " +
+        "font-src 'self' data: https://fonts.gstatic.com; " +
+        "connect-src 'self' ws: wss:; " +
+        "media-src 'self' blob:; " +
+        "frame-src 'self'; " +
+        "frame-ancestors 'self'; " +
+        "object-src 'none'; " +
+        "base-uri 'self'; " +
+        "form-action 'self'";
+
+    var correlationId = context.Request.Headers["X-Correlation-ID"].FirstOrDefault() ?? Guid.NewGuid().ToString();
+    context.Response.Headers["X-Correlation-ID"] = correlationId;
+    using (Serilog.Context.LogContext.PushProperty("CorrelationId", correlationId))
+    {
+        await next();
+    }
+});
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseCors("TrustedOriginPolicy");
+
+app.UseAntiforgery();
+
+
+app.MapRazorPages();
+app.MapHub<DesktopHub>("/hubs/desktop");
+app.MapHub<ViewerHub>("/hubs/viewer");
+app.MapHub<AgentHub>("/hubs/service");
+app.MapControllers();
+
+// Liveness/readiness for load balancers and orchestrators: returns 200
+// when DB (and Redis, when configured) are reachable, 503 otherwise.
+app.MapHealthChecks("/health");
+
+app.MapGet("/Viewer", async context =>
+{
+    var isAuthenticated = context.User.Identity?.IsAuthenticated == true;
+    var hasOtpOrSession = context.Request.Query.ContainsKey("otp") ||
+                          context.Request.Query.ContainsKey("sessionId") ||
+                          context.Request.Query.ContainsKey("accessKey");
+
+    if (!isAuthenticated && !hasOtpOrSession)
+    {
+        context.Response.Redirect("/");
+        return;
+    }
+
+    context.Response.ContentType = "text/html";
+    await context.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath, "Viewer.html"));
+});
+
+app.MapFallbackToFile("index.html");
+
+
+
+using (var scope = app.Services.CreateScope())
+{
+    var dataService = scope.ServiceProvider.GetRequiredService<IDataService>();
+
+    await dataService.SetAllDevicesNotOnline();
+    await dataService.CleanupOldRecords();
+}
+
+await app.RunAsync();
+
+void ConfigureStaticFiles()
+{
+    var provider = new FileExtensionContentTypeProvider();
+    provider.Mappings["."] = "application/octet-stream";
+    provider.Mappings[".ps1"] = "application/octet-stream";
+    provider.Mappings[".sh"] = "application/octet-stream";
+    provider.Mappings[".plist"] = "application/octet-stream";
+    provider.Mappings[".exe"] = "application/octet-stream";
+    provider.Mappings[".msi"] = "application/octet-stream";
+    provider.Mappings[".dmg"] = "application/octet-stream";
+    provider.Mappings[".pkg"] = "application/octet-stream";
+    provider.Mappings[".deb"] = "application/octet-stream";
+    provider.Mappings[".rpm"] = "application/octet-stream";
+    provider.Mappings[".sh"] = "application/octet-stream";
+    provider.Mappings[".tar"] = "application/octet-stream";
+    provider.Mappings[".gz"] = "application/octet-stream";
+    provider.Mappings[".dll"] = "application/octet-stream";
+    provider.Mappings[".appimage"] = "application/octet-stream";
+    provider.Mappings[".zip"] = "application/octet-stream";
+    provider.Mappings[".config"] = "application/octet-stream";
+    
+    app.UseStaticFiles(new StaticFileOptions()
+    {
+        ContentTypeProvider = provider,
+        ServeUnknownFileTypes = true
+    });
+
+    // Needed for Let's Encrypt.
+    if (Directory.Exists(Path.Combine(app.Environment.ContentRootPath, ".well-known")))
+    {
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(Path.Combine(app.Environment.ContentRootPath, @".well-known")),
+            RequestPath = new PathString("/.well-known"),
+            ServeUnknownFileTypes = true
+        });
+    }
+}
+
+void ConfigureSerilog(WebApplicationBuilder webAppBuilder, SettingsModel settings)
+{
+    try
+    {
+        var dataRetentionDays = settings.DataRetentionInDays;
+        if (dataRetentionDays <= 0)
+        {
+            dataRetentionDays = 7;
+        }
+
+        var logPath = LogsManager.DefaultLogsDirectory;
+
+        void ApplySharedLoggerConfig(LoggerConfiguration loggerConfiguration)
+        {
+            loggerConfiguration
+                .Enrich.FromLogContext()
+                .Enrich.WithThreadId()
+                .Enrich.With(new PiiMaskingEnricher())
+                .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}")
+                .WriteTo.File($"{logPath}/Zepwire_Server.log",
+                    rollingInterval: RollingInterval.Day,
+                    retainedFileTimeLimit: TimeSpan.FromDays(dataRetentionDays),
+                    outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj} {Properties}{NewLine}{Exception}",
+                    shared: true);
+        }
+
+        // https://github.com/serilog/serilog-aspnetcore#two-stage-initialization
+        var loggerConfig = new LoggerConfiguration();
+        ApplySharedLoggerConfig(loggerConfig);
+        Log.Logger = loggerConfig.CreateBootstrapLogger();
+
+        builder.Host.UseSerilog((context, services, configuration) =>
+        {
+            configuration
+                .ReadFrom.Configuration(context.Configuration)
+                .ReadFrom.Services(services);
+
+            ApplySharedLoggerConfig(configuration);
+        });
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Failed to configure Serilog file logging.  Error: {ex.Message}");
+    }
+}
+
+class PiiMaskingEnricher : Serilog.Core.ILogEventEnricher
+{
+    public void Enrich(Serilog.Events.LogEvent logEvent, Serilog.Core.ILogEventPropertyFactory propertyFactory)
+    {
+        var keysToMask = new System.Collections.Generic.List<string>();
+        foreach (var prop in logEvent.Properties)
+        {
+            if (prop.Key.Contains("password", StringComparison.OrdinalIgnoreCase) ||
+                prop.Key.Contains("token", StringComparison.OrdinalIgnoreCase) ||
+                prop.Key.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
+                prop.Key.Contains("key", StringComparison.OrdinalIgnoreCase))
+            {
+                keysToMask.Add(prop.Key);
+            }
+        }
+        foreach (var key in keysToMask)
+        {
+            logEvent.AddOrUpdateProperty(propertyFactory.CreateProperty(key, "***MASKED***"));
+        }
+    }
+}

@@ -1,0 +1,30 @@
+<Project>
+    <PropertyGroup>
+        <Nullable>enable</Nullable>
+      <RootNamespace>Zepwire.$(MSBuildProjectName.Replace(" ", "_"))</RootNamespace>
+      <Version>7.8.0</Version>
+      <AssemblyVersion>7.8.0.0</AssemblyVersion>
+      <FileVersion>7.8.0.0</FileVersion>
+      <Company>Zepwire Networks</Company>
+      <Authors>Zepwire Networks</Authors>
+      <Copyright>Copyright © Zepwire Networks</Copyright>
+      <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    </PropertyGroup>
+
+    <!-- WA-5: Centralised package versions — update here to keep all projects in sync. -->
+    <PropertyGroup Label="PackageVersions">
+      <!-- Entity Framework Core — must match across Server, Agent, and Shared -->
+      <EfCoreVersion>8.0.28</EfCoreVersion>
+
+      <!-- Microsoft.CodeAnalysis — used by Agent for C# scripting -->
+      <CodeAnalysisVersion>4.12.0</CodeAnalysisVersion>
+
+      <!-- PowerShell SDK — used by Agent for PowerShell script execution -->
+      <PowerShellSdkVersion>7.4.7</PowerShellSdkVersion>
+
+      <!-- System.CommandLine — used by Server CLI argument parsing -->
+      <!-- Still in RC; pin tightly. Check https://nuget.org/packages/System.CommandLine for updates. -->
+      <SystemCommandLineVersion>2.0.0-beta4.22272.1</SystemCommandLineVersion>
+    </PropertyGroup>
+</Project>
+

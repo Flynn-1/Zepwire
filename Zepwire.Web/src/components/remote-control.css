@@ -1,0 +1,556 @@
+/* ============================================================
+   Zepwire Remote Control Viewer — Full CSS
+   Matches RemoteControlView.tsx element IDs and classes exactly
+   ============================================================ */
+
+/* === Reset & Base === */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Segoe UI', 'Lucida Sans', Geneva, Verdana, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+  padding: 0;
+  -ms-touch-action: none;
+  touch-action: none;
+  overscroll-behavior-y: contain;
+}
+
+/* === Utilities === */
+.d-none {
+  display: none !important;
+}
+
+.text-center {
+  text-align: center;
+}
+
+/* === Container === */
+.remote-control-container {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: var(--bg-app);
+  overflow: hidden;
+  color: var(--text-primary);
+}
+
+/* === Background Layers === */
+.background-layers {
+  position: fixed;
+  top: 0; bottom: 0; left: 0; right: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.background-layer-1 {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  background-image: radial-gradient(#fafafa 1%, transparent 2.8%);
+  background-size: 40px 40px;
+  background-color: #0a0c0d;
+  opacity: 0.3;
+}
+
+.background-layer-2 {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(ellipse at 60% 40%, rgba(0, 234, 209, 0.08) 0%, transparent 60%),
+              radial-gradient(ellipse at 20% 80%, rgba(7, 181, 164, 0.06) 0%, transparent 50%);
+}
+
+/* === Inputs & Selects === */
+input, select {
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  height: 40px;
+  border-style: solid;
+  border-width: 1px;
+  padding: 0 1em;
+  outline: none;
+  background-color: var(--input-bg);
+  border-color: var(--border);
+  color: var(--text-primary);
+  border-radius: 6px;
+}
+
+input:focus, select:focus {
+  border-color: var(--input-focus-border);
+  box-shadow: 0 0 0 2px var(--input-focus-ring);
+  transition: 0.15s ease all;
+}
+
+/* === Buttons === */
+button {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  height: 40px;
+  min-width: 40px;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  border-radius: 6px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.rc-active {
+  background-color: var(--sidebar-active-bg);
+  border-color: var(--sidebar-active-ind);
+  color: var(--sidebar-active-txt);
+}
+
+button:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--border);
+}
+
+button:active {
+  background-color: var(--bg-active);
+}
+
+/* === Connection Box === */
+.connection-box-wrapper {
+  position: fixed;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  z-index: 5;
+}
+
+.connect-header {
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 32px;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+}
+
+.rc-connection-box {
+  display: inline-block;
+  text-align: left;
+  width: 360px;
+  padding: 30px;
+  margin-bottom: 20px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+}
+
+.rc-connection-box input {
+  width: 100%;
+}
+
+.form-block {
+  margin-bottom: 1.5em;
+}
+
+.input-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+#connectButton {
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  width: 100%;
+  color: var(--accent-fg);
+  background-color: var(--accent);
+  border: none;
+  border-radius: 6px;
+}
+
+#connectButton:hover {
+  opacity: 0.9;
+}
+
+#connectButton:active {
+  opacity: 0.8;
+}
+
+#connectButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* === Status Message === */
+.status-message {
+  font-size: 1.1em;
+  color: deepskyblue;
+  white-space: nowrap;
+  margin-top: 12px;
+}
+
+/* === Work Area Grid === */
+#workAreaGrid {
+  position: fixed;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-row-gap: 0;
+  top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 2;
+}
+
+/* === Menu Frame === */
+#menuFrame {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  column-gap: 10px;
+  overflow: hidden;
+  text-align: center;
+  height: 0;
+  z-index: 3;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+#menuFrame.open {
+  height: auto;
+  padding: 6px 10px;
+}
+
+.menu-column {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow: hidden;
+  align-items: center;
+}
+
+.menu-column-left {
+  align-items: center;
+  align-content: center;
+}
+
+.menu-column-middle {
+  justify-content: center;
+}
+
+.menu-column-right {
+  flex-direction: row-reverse;
+  align-items: center;
+}
+
+#menuFrame button {
+  padding: 0 14px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+#menuFrame button i {
+  font-size: 13px;
+}
+
+/* Disconnect button stands out in red */
+#menuFrame #disconnectButton {
+  background-color: #a61930;
+  border-color: #a61930;
+  color: #fff;
+  font-size: 14px;
+  min-width: 36px;
+}
+
+#menuFrame #disconnectButton:hover {
+  border-color: #cc2040;
+  background-color: #cc2040;
+}
+
+#menuFrame #disconnectButton:active {
+  border-color: #009888;
+}
+
+/* === Menu Toggle Button === */
+#menuButton {
+  pointer-events: all;
+  cursor: pointer;
+  z-index: 3;
+  transition: 0.3s ease all;
+  width: 50px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 0 6px 6px;
+  color: #01EAD1;
+  background-color: var(--bg-surface);
+  border: 1px solid #384346;
+  border-top: none;
+}
+
+#menuButton:focus {
+  outline: none;
+}
+
+#menuButton i {
+  transition: 0.4s ease all;
+  transform: rotateX(0deg);
+}
+
+#menuButton.open i {
+  transform: rotateX(180deg);
+}
+
+#menuButton:hover {
+  color: #33ffe9;
+}
+
+/* === Keyboard Button === */
+#keyboardButton {
+  height: 30px;
+  width: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* === Screen Viewer === */
+#screenContainer,
+#workAreaGrid > div:nth-child(2) {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+#screenViewerWrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  -ms-touch-action: pan-x pan-y;
+  touch-action: pan-x pan-y;
+}
+
+#screenViewer {
+  -ms-touch-action: pan-x pan-y;
+  touch-action: pan-x pan-y;
+  display: block;
+}
+
+#screenViewer.fit {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  left: auto;
+  top: auto;
+  transform: none;
+  margin: auto;
+}
+
+#screenViewer:not(.fit) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+}
+
+/* === Popup Menus === */
+.popup-menu {
+  position: absolute;
+  display: none;
+  z-index: 5;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.2);
+}
+
+.popup-menu.open {
+  display: block;
+  padding: 10px;
+}
+
+.popup-menu button {
+  display: block;
+  white-space: nowrap;
+  width: 100%;
+  text-align: left;
+  padding: 6px 12px;
+  border-radius: 3px;
+  margin-bottom: 2px;
+  height: auto;
+  min-height: 36px;
+}
+
+#extrasMenu button {
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#windowsSessionSelect {
+  width: 200px;
+  height: 36px;
+}
+
+/* === Metrics Frame === */
+#metricsFrame {
+  position: fixed;
+  display: grid;
+  right: 0;
+  bottom: 0;
+  padding: 10px;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 0.8em;
+  background-color: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  user-select: none;
+  z-index: 5;
+  color: white;
+  font-family: monospace;
+}
+
+/* === Toast Notifications === */
+#toastsWrapper {
+  position: fixed;
+  bottom: 25px;
+  right: 25px;
+  z-index: 6;
+}
+
+.toast-message {
+  padding: 10px 16px;
+  margin-top: 8px;
+  opacity: 1;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+  user-select: none;
+  pointer-events: none;
+  animation-name: toast-message;
+  animation-delay: 2s;
+  animation-duration: 0.5s;
+  animation-fill-mode: forwards;
+  animation-timing-function: ease-in;
+}
+
+@keyframes toast-message {
+  from { transform: translate(0, 0); opacity: 1; }
+  to   { transform: translate(calc(100% + 50px), 0); opacity: 0; }
+}
+
+/* === Modal Prompt === */
+.modal-prompt {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+  z-index: 10;
+  min-height: 100px;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.modal-prompt input {
+  margin-top: 15px;
+  width: 100%;
+}
+
+.buttons-footer {
+  text-align: right;
+  margin-top: 16px;
+}
+
+.buttons-footer button {
+  height: 34px;
+  width: auto;
+  padding: 0 16px;
+  margin-left: 10px;
+}
+
+/* === File Transfer === */
+#fileTransferDiv {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  z-index: 3;
+  padding: 12px 16px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+}
+
+#fileTransferDiv[hidden] {
+  display: none !important;
+}
+
+#fileTransferProgress {
+  vertical-align: middle;
+  width: 160px;
+  background-color: limegreen;
+}
+
+/* === Touch Keyboard Input === */
+#touchKeyboardInput {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: -100%;
+}
+
+/* === Beta Pill === */
+#betaPillPullDown {
+  position: absolute;
+  left: 10px;
+  margin-top: 5px;
+}
+
+/* === Responsive === */
+@media only screen and (max-width: 667px) {
+  #menuFrame {
+    grid-template-columns: 0 2fr 1fr;
+  }
+}

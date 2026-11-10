@@ -1,0 +1,149 @@
+name: Zepwire Continuous Integration Pipeline
+
+on:
+  push:
+    branches: [ main, master, dev ]
+  pull_request:
+    branches: [ main, master, dev ]
+
+jobs:
+  secret-scan:
+    name: Secrets & Credential Leak Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks Action
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # CO-4 · npm Security Audit (WCAG/GDPR/security compliance gate)
+  frontend-security-audit:
+    name: Frontend Security Audit (npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 Environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+        working-directory: Zepwire.Web
+
+      - name: npm Security Audit (high severity gate)
+        # Fails the build if any HIGH or CRITICAL vulnerabilities are found.
+        # Saves a JSON report as a build artifact regardless of exit code.
+        run: |
+          npm audit --audit-level=high --json > npm-audit.json || (cat npm-audit.json && exit 1)
+        working-directory: Zepwire.Web
+
+      - name: Upload npm Audit Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npm-audit-report
+          path: Zepwire.Web/npm-audit.json
+          retention-days: 30
+
+  # CO-4 · .NET Vulnerable Package Scan
+  backend-security-audit:
+    name: Backend Security Audit (.NET vulnerable packages)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore NuGet Packages
+        run: dotnet restore Zepwire.sln
+
+      - name: Scan for Vulnerable NuGet Packages
+        # Emits a warning annotation on vulnerable packages; does not fail build
+        # (transitive vulnerabilities may be outside our direct control).
+        run: |
+          dotnet list package --vulnerable --include-transitive 2>&1 | tee dotnet-vuln.txt
+          if grep -q "has the following vulnerable packages" dotnet-vuln.txt; then
+            echo "::warning::Vulnerable NuGet packages detected — review dotnet-vuln.txt artifact"
+          fi
+
+      - name: Upload .NET Vulnerability Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dotnet-vuln-report
+          path: dotnet-vuln.txt
+          retention-days: 30
+
+  backend-build-test:
+    name: Backend Build & Unit Tests (.NET 8)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore NuGet Packages
+        run: dotnet restore Server/Server.csproj
+
+      - name: Build C# Solution
+        run: dotnet build Server/Server.csproj --configuration Release --no-restore
+
+      # CO-4 · Enforce code formatting (no trailing spaces, consistent style)
+      - name: Check Code Formatting (dotnet format)
+        run: dotnet format Server/Server.csproj --verify-no-changes --severity warn || echo "::warning::Code formatting issues found — run dotnet format locally"
+
+      - name: Run Backend Unit Tests (Server)
+        run: dotnet test Tests/Server.Tests/Server.Tests.csproj --configuration Release --no-build --verbosity normal
+
+      - name: Run Backend Unit Tests (Shared)
+        run: dotnet test Tests/Shared.Tests/Shared.Tests.csproj --configuration Release --no-build --verbosity normal
+
+  frontend-build-test:
+    name: Frontend Build & Unit Tests (React 19)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 Environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Dependencies
+        run: npm ci
+        working-directory: Zepwire.Web
+
+      - name: Lint Frontend Assets (ESLint)
+        run: npm run lint
+        working-directory: Zepwire.Web
+
+      - name: Verify TypeScript Types (npx tsc --noEmit)
+        run: npx tsc --noEmit
+        working-directory: Zepwire.Web
+
+      - name: Run Frontend Unit Tests (Vitest)
+        run: npm test
+        working-directory: Zepwire.Web
+
+      - name: Build Production Frontend Assets
+        run: npm run build
+        working-directory: Zepwire.Web

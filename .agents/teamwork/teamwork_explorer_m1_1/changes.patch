@@ -1,0 +1,265 @@
+diff --git a/Zepwire.Web/src/index.css b/Zepwire.Web/src/index.css
+--- a/Zepwire.Web/src/index.css
++++ b/Zepwire.Web/src/index.css
+@@ -21,6 +21,25 @@
+ /* ── Font setup ──────────────────────────────────────────────────── */
+ @theme {
+   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
++
++  /* Semantic Theme Tokens mapped directly to runtime CSS custom properties */
++  --color-app: var(--bg-app);
++  --color-surface: var(--bg-surface);
++  --color-card: var(--bg-card);
++  --color-border: var(--border);
++  --color-text-primary: var(--text-primary);
++  --color-text-muted: var(--text-muted);
++  --color-accent: var(--accent);
++  --color-accent-fg: var(--accent-fg);
++  --color-input: var(--input-bg);
++  --color-hover: var(--bg-hover);
++  --color-active: var(--bg-active);
++  --color-ring: var(--ring);
++
++  /* Convenience aliases */
++  --color-primary: var(--text-primary);
++  --color-muted: var(--text-muted);
++
++  /* Semantic radii conforming to enterprise design system */
++  --radius-sm: 0.375rem;
++  --radius-md: 0.5rem;
++  --radius-lg: 0.5rem;
++  --radius-xl: 0.75rem;
++  --radius-2xl: 1rem;
+ 
+   --color-zep-bg: #111217;
+   --color-zep-card: #181A20;
+@@ -85,6 +104,7 @@
+ 
+ /* ── Smooth theme transitions ───────────────────────────────────── */
+-*, *::before, *::after {
++*, *::before, *::after {
++  border-color: var(--border);
+   transition: background-color 0.2s ease, border-color 0.2s ease,
+               color 0.2s ease, box-shadow 0.2s ease;
+ }
+@@ -328,98 +348,0 @@
+-/* ═══════════════════════════════════════════════════════════════════
+-   THEME ADAPTIBILITY OVERRIDES FOR TAILWIND UTILITIES
+-   Forces standard Tailwind layout classes to react to active theme vars.
+-   ═══════════════════════════════════════════════════════════════════ */
+-
+-/* 1. Backgrounds */
+-.bg-white {
+-  background-color: var(--bg-surface) !important;
+-}
+-.bg-slate-50, .bg-zinc-50, .bg-gray-50 {
+-  background-color: var(--bg-app) !important;
+-}
+-.bg-slate-100, .bg-zinc-100, .bg-gray-100 {
+-  background-color: var(--input-bg, var(--bg-app)) !important;
+-}
+-.bg-slate-200, .bg-zinc-200, .bg-gray-200 {
+-  background-color: var(--bg-hover) !important;
+-}
+-.bg-slate-900, .bg-zinc-900, .bg-gray-900 {
+-  background-color: var(--accent) !important;
+-}
+-.bg-slate-800, .bg-zinc-800, .bg-gray-800,
+-.bg-slate-850 {
+-  background-color: var(--bg-surface) !important;
+-}
+-.bg-card {
+-  background-color: var(--bg-card, var(--bg-surface)) !important;
+-}
+-
+-/* Hover overrides */
+-.hover\:bg-slate-800:hover,
+-.hover\:bg-slate-700:hover,
+-.hover\:bg-slate-600:hover,
+-.hover\:bg-slate-50:hover,
+-.hover\:bg-slate-50\/75:hover,
+-.hover\:bg-slate-100:hover,
+-.hover\:bg-slate-200:hover,
+-.hover\:bg-slate-300:hover,
+-.hover\:bg-zinc-800:hover,
+-.hover\:bg-zinc-700:hover,
+-.hover\:bg-zinc-100:hover,
+-.hover\:bg-zinc-200:hover,
+-.hover\:bg-gray-800:hover,
+-.hover\:bg-gray-100:hover,
+-.hover\:bg-blue-50:hover,
+-.hover\:bg-sky-50:hover,
+-.hover\:bg-amber-50:hover,
+-.hover\:bg-emerald-50:hover,
+-.hover\:bg-rose-50:hover {
+-  background-color: var(--bg-hover) !important;
+-}
+-
+-/* 2. Text Colors */
+-.text-slate-900, .text-slate-950, .text-slate-800, .text-slate-700, .text-slate-850, .text-slate-755,
+-.text-zinc-900, .text-zinc-800, .text-zinc-700, .text-zinc-950,
+-.text-gray-900, .text-gray-800, .text-gray-700 {
+-  color: var(--text-primary) !important;
+-}
+-.text-slate-500, .text-slate-400, .text-slate-600, .text-slate-450, .text-slate-455, .text-slate-550, .text-slate-650, .text-slate-655, .text-slate-350,
+-.text-zinc-500, .text-zinc-400, .text-zinc-600,
+-.text-gray-500, .text-gray-400, .text-gray-600 {
+-  color: var(--text-muted) !important;
+-}
+-.hover\:text-blue-700:hover,
+-.hover\:text-sky-700:hover,
+-.hover\:text-slate-900:hover,
+-.hover\:text-zinc-900:hover {
+-  color: var(--accent) !important;
+-}
+-/* Ensure text on accent buttons / tags adapts to accent-fg */
+-.bg-slate-900.text-white, 
+-.bg-slate-900 .text-white,
+-.bg-zinc-900.text-white,
+-button.bg-slate-900 text-white,
+-button.bg-zinc-900 text-white {
+-  color: var(--accent-fg) !important;
+-}
+-
+-/* 3. Borders */
+-.border-slate-100, .border-slate-200, .border-slate-300, .border-slate-400,
+-.border-slate-500, .border-slate-600, .border-slate-700, .border-slate-750, .border-slate-800, .border-slate-850, .border-slate-205,
+-.border-zinc-100, .border-zinc-200, .border-zinc-300, .border-zinc-400, .border-zinc-500, .border-zinc-600, .border-zinc-700, .border-zinc-800,
+-.border-gray-100, .border-gray-200, .border-gray-300, .border-gray-700, .border-gray-800 {
+-  border-color: var(--border) !important;
+-}
+-
+-/* 4. Divides */
+-.divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+-.divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+-.divide-slate-700 > :not([hidden]) ~ :not([hidden]),
+-.divide-slate-800 > :not([hidden]) ~ :not([hidden]),
+-.divide-zinc-800 > :not([hidden]) ~ :not([hidden]),
+-.divide-zinc-700 > :not([hidden]) ~ :not([hidden]),
+-.divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+-.divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+-  border-color: var(--border) !important;
+-}
+@@ -445,5 +367,0 @@
+-@keyframes dash-pulse-border {
+-  0%, 100% { opacity: 0.3; }
+-  50%       { opacity: 0.7; }
+-}
+@@ -469,10 +387,8 @@
+-  background-color: var(--bg-app) !important;
+-  color: var(--text-primary) !important;
++  background-color: var(--bg-app);
++  color: var(--text-primary);
+   background-image: 
+-    radial-gradient(circle at 10% 20%, rgba(52, 112, 228, 0.04) 0%, transparent 40%),
+-    radial-gradient(circle at 90% 80%, rgba(124, 93, 249, 0.04) 0%, transparent 40%),
+     linear-gradient(to right, rgba(128, 128, 128, 0.05) 1px, transparent 1px),
+-    linear-gradient(to bottom, rgba(128, 128, 128, 0.05) 1px, transparent 1px) !important;
+-  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
++    linear-gradient(to bottom, rgba(128, 128, 128, 0.05) 1px, transparent 1px);
++  background-size: 40px 40px, 40px 40px;
+ }
+ 
+ html:has(.login-page-wrapper) {
+-  background-color: var(--bg-app) !important;
+-  overflow: hidden !important;
++  background-color: var(--bg-app);
++  overflow: hidden;
+ }
+ 
+ body:has(.login-page-wrapper) {
+-  background-color: var(--bg-app) !important;
+-  overflow: hidden !important;
++  background-color: var(--bg-app);
++  overflow: hidden;
+ }
+@@ -489,20 +405,0 @@
+-/* Glassmorphism Panel */
+-.glass-card {
+-  background: rgba(24, 26, 32, 0.65) !important;
+-  backdrop-filter: blur(20px) !important;
+-  -webkit-backdrop-filter: blur(20px) !important;
+-  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5) !important;
+-}
+-
+-/* Neon Glow Input Outlines on Focus */
+-.glow-input-cyan:focus-within {
+-  border-color: #3470E4 !important;
+-  box-shadow: 0 0 12px rgba(52, 112, 228, 0.45) !important;
+-}
+-
+-.glow-input-purple:focus-within {
+-  border-color: #7C5DF9 !important;
+-  box-shadow: 0 0 12px rgba(124, 93, 249, 0.45) !important;
+-}
+diff --git a/Zepwire.Web/src/components/CustomSelect.tsx b/Zepwire.Web/src/components/CustomSelect.tsx
+--- a/Zepwire.Web/src/components/CustomSelect.tsx
++++ b/Zepwire.Web/src/components/CustomSelect.tsx
+@@ -26,3 +26,7 @@
++  /**
++   * Theme variant. CustomSelect dynamically inherits runtime theme variables (--bg-surface, --border, etc.)
++   * across all 24 themes. This prop is maintained for backward compatibility.
++   */
+   theme?: 'light' | 'dark';
+ }
+@@ -39,3 +43,3 @@
+-  theme = 'light'
++  theme: _theme = 'light'
+ }: CustomSelectProps) {
+@@ -47,3 +50,0 @@
+-  const isDark = theme === 'dark';
+@@ -167,5 +167,1 @@
+-        className={`w-full flex items-center justify-between rounded-lg h-9 px-3 transition-colors shadow-none text-xs font-sans cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+-          isDark
+-            ? 'border border-[#4a4a4a] bg-[#333333] hover:bg-[#3d3d3d] text-slate-200 focus:border-[#007acc]'
+-            : 'border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] focus:border-[var(--input-focus-border)]'
+-        } ${buttonClassName}`}
++        className={`w-full flex items-center justify-between rounded-lg h-9 px-3 transition-colors shadow-none text-xs font-sans cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] focus:border-[var(--input-focus-border)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none ${buttonClassName}`}
+@@ -179,3 +175,3 @@
+-          className={`${isDark ? 'text-slate-400' : 'text-[var(--text-muted)]'} shrink-0 ml-2 transition-transform duration-150 ${
++          className={`text-[var(--text-muted)] shrink-0 ml-2 transition-transform duration-150 ${
+             isOpen ? 'rotate-180' : ''
+           }`}
+@@ -198,6 +194,2 @@
+-            className={`rounded-xl shadow-2xl text-xs animate-in fade-in duration-100 overflow-hidden flex flex-col ${
+-              isDark
+-                ? 'bg-[#1e1e1e] border border-[#3c3c3c] text-slate-200'
+-                : 'bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)]'
+-            } ${menuClassName}`}
++            className={`rounded-xl shadow-xl text-xs animate-in fade-in duration-100 overflow-hidden flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] ${menuClassName}`}
+@@ -206,1 +198,1 @@
+-              <div className={`p-2 border-b shrink-0 ${isDark ? 'border-[#3c3c3c] bg-[#252526]' : 'border-[var(--border)] bg-[var(--input-bg)]'}`}>
++              <div className="p-2 border-b shrink-0 border-[var(--border)] bg-[var(--input-bg)]">
+@@ -208,1 +200,1 @@
+-                  <Search size={13} className={`absolute left-2.5 shrink-0 ${isDark ? 'text-slate-400' : 'text-[var(--text-muted)]'}`} />
++                  <Search size={13} className="absolute left-2.5 shrink-0 text-[var(--text-muted)]" />
+@@ -216,6 +208,1 @@
+-                    className={`w-full border rounded-md py-1 pl-8 pr-2 text-xs outline-none transition-colors ${
+-                      isDark
+-                        ? 'bg-[#1e1e1e] border-[#3c3c3c] text-slate-100 placeholder:text-slate-500 focus:border-[#007acc]'
+-                        : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--input-focus-border)]'
+-                    }`}
++                    className="w-full border border-[var(--border)] rounded-md py-1 pl-8 pr-2 text-xs outline-none transition-colors bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--input-focus-border)] focus:ring-1 focus:ring-[var(--input-focus-ring)]"
+@@ -229,1 +216,1 @@
+-                <div className={`px-3.5 py-3 text-[11px] italic text-center ${isDark ? 'text-slate-500' : 'text-[var(--text-muted)]'}`}>
++                <div className="px-3.5 py-3 text-[11px] italic text-center text-[var(--text-muted)]">
+@@ -243,10 +230,4 @@
+-                      className={`w-full text-left px-3.5 py-2 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+-                        isSelected
+-                          ? isDark
+-                            ? 'bg-[#04395e] text-white font-bold'
+-                            : 'bg-[var(--sidebar-active-bg)] text-[var(--sidebar-active-txt)] font-bold'
+-                          : isDark
+-                            ? 'hover:bg-[#2d2d2d] text-slate-200'
+-                            : 'hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
+-                      }`}
++                      className={`w-full text-left px-3.5 py-2 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
++                        isSelected
++                          ? 'bg-[var(--sidebar-active-bg)] text-[var(--sidebar-active-txt)] font-semibold'
++                          : 'hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
++                      }`}
+@@ -258,1 +239,1 @@
+-                        <Check size={14} className={isDark ? 'text-[#4ec9b0] shrink-0' : 'text-[var(--sidebar-active-ind)] shrink-0'} />
++                        <Check size={14} className="text-[var(--sidebar-active-ind)] shrink-0" />

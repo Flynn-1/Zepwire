@@ -1,0 +1,873 @@
+using Zepwire.Server.Enums;
+using Zepwire.Server.Filters;
+using Zepwire.Server.Models;
+using Zepwire.Server.Models.Messages;
+using Zepwire.Server.Services;
+using Zepwire.Shared.Enums;
+using Zepwire.Shared.Interfaces;
+using Zepwire.Shared.Models;
+using Zepwire.Shared.Utilities;
+using Bitbound.SimpleMessenger;
+using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+
+namespace Zepwire.Server.Hubs;
+
+public class ViewerHub : Hub<IViewerHubClient>
+{
+    private readonly IHubContext<DesktopHub, IDesktopHubClient> _desktopHub;
+    private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub;
+    private readonly IDataService _dataService;
+    private readonly ISessionRecordingSink _sessionRecordingSink;
+    private readonly IRemoteControlSessionCache _desktopSessionCache;
+    private readonly ILogger<ViewerHub> _logger;
+    private readonly IDesktopStreamCache _streamCache;
+    private readonly IAgentHubSessionCache _agentSessionCache;
+    private readonly IExpiringTokenService _expiringTokenService;
+
+    public ViewerHub(
+        IRemoteControlSessionCache desktopSessionCache,
+        IDesktopStreamCache streamCache,
+        IHubContext<AgentHub, IAgentHubClient> agentHub,
+        IHubContext<DesktopHub, IDesktopHubClient> desktopHub,
+        ISessionRecordingSink sessionRecordingSink,
+        IDataService dataService,
+        IAgentHubSessionCache agentSessionCache,
+        IExpiringTokenService expiringTokenService,
+        ILogger<ViewerHub> logger)
+    {
+        _desktopSessionCache = desktopSessionCache;
+        _streamCache = streamCache;
+        _desktopHub = desktopHub;
+        _agentHub = agentHub;
+        _dataService = dataService;
+        _sessionRecordingSink = sessionRecordingSink;
+        _agentSessionCache = agentSessionCache;
+        _expiringTokenService = expiringTokenService;
+        _logger = logger;
+    }
+
+    private async Task<bool> CallerHasAccessToDeviceAsync(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return false;
+        }
+
+        if (Context.User?.Identity?.IsAuthenticated != true)
+        {
+            return false;
+        }
+
+        var userId = Context.UserIdentifier ?? Context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (!string.IsNullOrWhiteSpace(userId) && _dataService.DoesUserHaveAccessToDevice(deviceId, userId))
+        {
+            return true;
+        }
+
+        var username = Context.User.Identity.Name;
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            var userResult = await _dataService.GetUserByName(username);
+            if (userResult.IsSuccess && userResult.Value != null)
+            {
+                return _dataService.DoesUserHaveAccessToDevice(deviceId, userResult.Value);
+            }
+        }
+
+        return false;
+    }
+
+    private string RequesterDisplayName
+    {
+        get
+        {
+            if (Context.Items.TryGetValue(nameof(RequesterDisplayName), out var result) &&
+                result is string requesterName)
+            {
+                return requesterName;
+            }
+            return string.Empty;
+        }
+        set
+        {
+            Context.Items[nameof(RequesterDisplayName)] = value;
+        }
+    }
+
+    private RemoteControlSession SessionInfo
+    {
+        get
+        {
+            if (Context.Items.TryGetValue(nameof(SessionInfo), out var result) &&
+                result is RemoteControlSession session)
+            {
+                return session;
+            }
+
+            var newSession = new RemoteControlSession();
+            Context.Items[nameof(SessionInfo)] = newSession;
+            return newSession;
+        }
+        set
+        {
+            Context.Items[nameof(SessionInfo)] = value;
+        }
+    }
+
+    public async Task<Result> ChangeWindowsSession(int targetWindowsSession)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(SessionInfo?.DeviceId) || !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
+            {
+                _logger.LogWarning("Unauthorized attempt to change Windows session for device {DeviceId}.", SessionInfo?.DeviceId);
+                return Result.Fail("Access denied to target device.");
+            }
+
+            if (SessionInfo.Mode != RemoteControlMode.Unattended)
+            {
+                return Result.Fail("Only available in unattended mode.");
+            }
+
+            SessionInfo.ViewerList.Remove(Context.ConnectionId);
+            await _desktopHub.Clients
+                .Client(SessionInfo.DesktopConnectionId)
+                .ViewerDisconnected(Context.ConnectionId);
+
+            SessionInfo = SessionInfo.CreateNew();
+            _desktopSessionCache.AddOrUpdate($"{SessionInfo.UnattendedSessionId}", SessionInfo);
+
+            await _agentHub.Clients
+                .Client(SessionInfo.AgentConnectionId)
+                .ChangeWindowsSession(
+                    Context.ConnectionId,
+                    $"{SessionInfo.UnattendedSessionId}",
+                    SessionInfo.AccessKey,
+                    SessionInfo.UserConnectionId,
+                    SessionInfo.RequesterUserName,
+                    SessionInfo.OrganizationName,
+                    SessionInfo.OrganizationId,
+                    targetWindowsSession);
+
+            return Result.Ok();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error while changing Windows session.");
+            return Result.Fail("An error occurred while changing Windows session.");
+        }
+    }
+
+    public async Task ExecuteCommandOnAgent(string deviceId, ScriptingShell shell, string command, bool runAsSystem = true)
+    {
+        var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(userId) || Context.User?.Identity?.IsAuthenticated != true)
+        {
+            _logger.LogWarning("Terminal command rejected: anonymous or unauthenticated caller {connId}.", Context.ConnectionId);
+            await Clients.Client(Context.ConnectionId).TerminalOutput(
+                "ERROR: Authentication required. You must be authenticated to execute commands.", "text-danger");
+            return;
+        }
+
+        var userResult = await _dataService.GetUserById(userId);
+        if (!userResult.IsSuccess || userResult.Value == null)
+        {
+            _logger.LogWarning("Terminal command rejected: user record {userId} not found.", userId);
+            await Clients.Client(Context.ConnectionId).TerminalOutput(
+                "ERROR: Access denied. User account not found.", "text-danger");
+            return;
+        }
+
+        if (userResult.Value.IsL1Technician)
+        {
+            _logger.LogWarning("Terminal command rejected: User {username} is an L1 Technician and lacks execution rights.", userResult.Value.UserName);
+            await Clients.Client(Context.ConnectionId).TerminalOutput(
+                "ERROR: Execution denied. L1 Technicians are restricted from executing commands.", "text-danger");
+            return;
+        }
+
+        if (!_dataService.DoesUserHaveAccessToDevice(deviceId, userId))
+        {
+            _logger.LogWarning("Terminal command rejected: unauthorized user {userId} for device ID: {deviceId}.", userId, deviceId);
+            await Clients.Client(Context.ConnectionId).TerminalOutput(
+                "ERROR: Access denied. User does not have access to target device.", "text-danger");
+            return;
+        }
+
+        if (!_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+        {
+            _logger.LogInformation("Terminal command received for offline device {deviceId}. Queueing for auto-execution when device comes online.", deviceId);
+            var deviceResult = await _dataService.GetDevice(deviceId);
+            var orgId = deviceResult.IsSuccess ? deviceResult.Value.OrganizationID : string.Empty;
+            var senderUser = Context.User?.Identity?.Name ?? "Technician";
+
+            await _dataService.QueueCommand(deviceId, orgId, shell, command, senderUser, Context.ConnectionId, runAsSystem);
+
+            await Clients.Client(Context.ConnectionId).TerminalOutput(
+                "[QUEUED] Device is currently offline. Command has been queued and will automatically execute as soon as the agent comes online.", "text-warning");
+            await Clients.Group($"device-terminal-{deviceId}").TerminalOutput(
+                "[QUEUED] Device is currently offline. Command has been queued and will automatically execute as soon as the agent comes online.", "text-warning");
+            return;
+        }
+
+        var authTokenForUploadingResults = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+        var senderUsername = Context.User?.Identity?.Name ?? "ReactUI";
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"device-terminal-{deviceId}");
+
+        await _agentHub.Clients.Client(connectionId).ExecuteCommand(
+            shell,
+            command,
+            authTokenForUploadingResults,
+            senderUsername,
+            Context.ConnectionId,
+            runAsSystem); // Agent sends results back to THIS ViewerHub ConnectionId via IMessenger
+    }
+
+    public async Task JoinTerminalSession(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return;
+        }
+
+        if (!await CallerHasAccessToDeviceAsync(deviceId))
+        {
+            _logger.LogWarning("JoinTerminalSession rejected: unauthorized caller for device {deviceId}.", deviceId);
+            await Clients.Client(Context.ConnectionId).TerminalOutput(
+                "ERROR: Access denied. User does not have access to target device.", "text-danger");
+            return;
+        }
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"device-terminal-{deviceId}");
+        _logger.LogInformation("Viewer connection {connId} joined terminal session group for device {deviceId}.", Context.ConnectionId, deviceId);
+    }
+
+    public async Task LeaveTerminalSession(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return;
+        }
+
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"device-terminal-{deviceId}");
+        _logger.LogInformation("Viewer connection {connId} left terminal session group for device {deviceId}.", Context.ConnectionId, deviceId);
+    }
+
+    private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> ActiveTerminalSessions = new();
+
+    public async Task StartInteractiveTerminal(string deviceId, string shellMode)
+    {
+        if (!await CallerHasAccessToDeviceAsync(deviceId))
+        {
+            _logger.LogWarning("StartInteractiveTerminal rejected: unauthorized caller for device {deviceId}.", deviceId);
+            await Clients.Client(Context.ConnectionId).TerminalDataReceived(
+                "ERROR: Access denied. You do not have access to target device.\r\n");
+            return;
+        }
+
+        var userId = Context.UserIdentifier ?? Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            var userResult = await _dataService.GetUserById(userId);
+            if (userResult.IsSuccess && userResult.Value != null && userResult.Value.IsL1Technician)
+            {
+                await Clients.Client(Context.ConnectionId).TerminalDataReceived( 
+                    "ERROR: Execution denied. L1 Technicians are restricted from executing commands.\r\n");
+                return;
+            }
+        }
+
+        if (!_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+        {
+            await Clients.Client(Context.ConnectionId).TerminalDataReceived(
+                "ERROR: Device is offline or agent not connected.\r\n");
+            return;
+        }
+
+        var sessionId = Guid.NewGuid().ToString();
+        ActiveTerminalSessions.GetOrAdd(Context.ConnectionId, _ => new())[sessionId] = deviceId;
+
+        await Clients.Client(Context.ConnectionId).TerminalSessionStarted(sessionId);
+        await _agentHub.Clients.Client(connectionId).StartInteractiveTerminal(sessionId, shellMode, Context.ConnectionId);
+    }
+
+    public async Task StopInteractiveTerminal(string deviceId, string sessionId)
+    {
+        if (!await CallerHasAccessToDeviceAsync(deviceId)) return;
+
+        if (ActiveTerminalSessions.TryGetValue(Context.ConnectionId, out var sessions))
+        {
+            sessions.TryRemove(sessionId, out _);
+        }
+
+        if (_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+        {
+            await _agentHub.Clients.Client(connectionId).StopInteractiveTerminal(sessionId);
+        }
+    }
+
+    public async Task SendTerminalInput(string deviceId, string sessionId, string base64Data)
+    {
+        if (!await CallerHasAccessToDeviceAsync(deviceId))
+        {
+            await Clients.Client(Context.ConnectionId).TerminalDataReceived("ERROR: Access denied.\r\n");
+            return;
+        }
+        
+        if (_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+        {
+            await _agentHub.Clients.Client(connectionId).SendTerminalInput(sessionId, base64Data);
+        }
+    }
+
+    public async Task ResizeTerminal(string deviceId, string sessionId, int cols, int rows)
+    {
+        if (!await CallerHasAccessToDeviceAsync(deviceId)) return;
+
+        if (_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+        {
+            await _agentHub.Clients.Client(connectionId).ResizeTerminal(sessionId, cols, rows);
+        }
+    }
+
+    public async IAsyncEnumerable<byte[]> GetDesktopStream()
+    {
+        var sessionResult = await _streamCache.WaitForStreamSession(
+            SessionInfo.StreamId,
+            Context.ConnectionId,
+            TimeSpan.FromSeconds(30));
+
+        if (!sessionResult.IsSuccess)
+        {
+            _logger.LogError("Timed out while waiting for desktop stream.");
+            await Clients.Caller.ShowMessage("Request timed out");
+            yield break;
+        }
+
+        var signaler = sessionResult.Value;
+
+        if (signaler.Stream is null)
+        {
+            _logger.LogError("Stream was null.");
+            yield break;
+        }
+
+        SessionInfo.StreamerState = StreamerState.Connected;
+
+        try
+        {
+            await foreach (var chunk in signaler.Stream)
+            {
+                yield return chunk;
+            }
+        }
+        finally
+        {
+            signaler.EndSignal.Release();
+            _logger.LogInformation("Streaming session ended for {sessionId}.", SessionInfo.StreamId);
+        }
+    }
+
+    public async Task<RemoteControlViewerOptions> GetViewerOptions()
+    {
+        var settings = await _dataService.GetSettings();
+        var platform = "Windows";
+        if (!string.IsNullOrWhiteSpace(SessionInfo.DeviceId))
+        {
+            var deviceResult = await _dataService.GetDevice(SessionInfo.DeviceId);
+            if (deviceResult.IsSuccess && !string.IsNullOrEmpty(deviceResult.Value.Platform))
+            {
+                platform = deviceResult.Value.Platform;
+            }
+        }
+
+        var shouldRecord = settings.EnableRemoteControlRecording;
+        if (!string.IsNullOrWhiteSpace(SessionInfo.OrganizationId))
+        {
+            var orgConfig = await _dataService.GetOrganizationConfig(SessionInfo.OrganizationId);
+            shouldRecord = orgConfig.EnableRemoteControlRecording;
+        }
+
+        return new RemoteControlViewerOptions()
+        {
+            ShouldRecordSession = shouldRecord,
+            Platform = platform
+        };
+    }
+
+    public async Task<Result> LaunchDiagnosticTool(string toolName, bool asSystem = false)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(SessionInfo?.DeviceId) || !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
+            {
+                _logger.LogWarning("LaunchDiagnosticTool rejected: unauthorized caller for device {DeviceId}.", SessionInfo?.DeviceId);
+                return Result.Fail("Access denied to target device.");
+            }
+
+            bool dispatched = false;
+
+            // 1. Dispatch directly to desktop screen caster (running in user's active GUI desktop session)
+            // This is the active screen the technician is viewing and controlling.
+            if (!string.IsNullOrWhiteSpace(SessionInfo.DesktopConnectionId))
+            {
+                try
+                {
+                    await _desktopHub.Clients.Client(SessionInfo.DesktopConnectionId).LaunchDiagnosticTool(toolName, asSystem);
+                    dispatched = true;
+                    _logger.LogInformation("Dispatched diagnostic tool {Tool} (AsSystem: {AsSystem}) to desktop client {DesktopId}", toolName, asSystem, SessionInfo.DesktopConnectionId);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not dispatch diagnostic tool to desktop client {Id}", SessionInfo.DesktopConnectionId);
+                }
+            }
+
+            // 2. Fallback to background agent service if desktop connection is not active or failed
+            if (!dispatched)
+            {
+                var agentConnId = SessionInfo.AgentConnectionId;
+                if (string.IsNullOrWhiteSpace(agentConnId) || !_agentSessionCache.TryGetConnectionId(SessionInfo.DeviceId, out _))
+                {
+                    if (!string.IsNullOrWhiteSpace(SessionInfo.DeviceId) &&
+                        _agentSessionCache.TryGetConnectionId(SessionInfo.DeviceId, out var resolvedId))
+                    {
+                        agentConnId = resolvedId;
+                        SessionInfo.AgentConnectionId = resolvedId;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(agentConnId))
+                {
+                    try
+                    {
+                        await _agentHub.Clients.Client(agentConnId).LaunchInteractiveTool(toolName, asSystem);
+                        dispatched = true;
+                        _logger.LogInformation("Dispatched diagnostic tool {Tool} to agent {AgentId}", toolName, agentConnId);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Could not dispatch diagnostic tool to agent {Id}", agentConnId);
+                    }
+                }
+            }
+
+            if (!dispatched)
+            {
+                return Result.Fail("Neither desktop session nor agent service is available to launch the tool.");
+            }
+
+            return Result.Ok();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error while launching interactive tool {toolName}.", toolName);
+            return Result.Fail(ex);
+        }
+    }
+
+    public async Task<Result> RebootDevice()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(SessionInfo?.DeviceId) || !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
+            {
+                _logger.LogWarning("RebootDevice rejected: unauthorized caller for device {DeviceId}.", SessionInfo?.DeviceId);
+                return Result.Fail("Access denied to target device.");
+            }
+
+            var agentConnId = SessionInfo.AgentConnectionId;
+            if (string.IsNullOrWhiteSpace(agentConnId) || !_agentSessionCache.TryGetConnectionId(SessionInfo.DeviceId, out _))
+            {
+                if (!string.IsNullOrWhiteSpace(SessionInfo.DeviceId) &&
+                    _agentSessionCache.TryGetConnectionId(SessionInfo.DeviceId, out var resolvedId))
+                {
+                    agentConnId = resolvedId;
+                    SessionInfo.AgentConnectionId = resolvedId;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(agentConnId))
+            {
+                return Result.Fail("Agent connection ID is missing.");
+            }
+
+            _logger.LogInformation("Reboot requested for device {deviceId} in session {sessionId} by {username}.",
+                SessionInfo.DeviceId,
+                SessionInfo.UnattendedSessionId,
+                Context.User?.Identity?.Name ?? "Technician");
+
+            await _agentHub.Clients.Client(agentConnId).RebootDevice();
+            return Result.Ok();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error while rebooting device.");
+            return Result.Fail(ex);
+        }
+    }
+
+    public async Task InvokeCtrlAltDel()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(SessionInfo?.DeviceId) || !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
+            {
+                _logger.LogWarning("InvokeCtrlAltDel rejected: unauthorized caller for device {DeviceId}.", SessionInfo?.DeviceId);
+                return;
+            }
+
+            var agentConnId = SessionInfo.AgentConnectionId;
+            if (string.IsNullOrWhiteSpace(agentConnId) || !_agentSessionCache.TryGetConnectionId(SessionInfo.DeviceId, out _))
+            {
+                if (!string.IsNullOrWhiteSpace(SessionInfo.DeviceId) &&
+                    _agentSessionCache.TryGetConnectionId(SessionInfo.DeviceId, out var resolvedId))
+                {
+                    agentConnId = resolvedId;
+                    SessionInfo.AgentConnectionId = resolvedId;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(agentConnId))
+            {
+                await _agentHub.Clients.Client(agentConnId).InvokeCtrlAltDel();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error while invoking Ctrl+Alt+Del.");
+        }
+    }
+
+    public override async Task OnConnectedAsync()
+    {
+        await base.OnConnectedAsync();
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (!string.IsNullOrWhiteSpace(SessionInfo.DesktopConnectionId))
+        {
+            await _desktopHub.Clients
+                .Client(SessionInfo.DesktopConnectionId)
+                .ViewerDisconnected(Context.ConnectionId);
+        }
+
+        if (ActiveTerminalSessions.TryRemove(Context.ConnectionId, out var sessions))
+        {
+            foreach (var kvp in sessions)
+            {
+                var sessionId = kvp.Key;
+                var deviceId = kvp.Value;
+                if (_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+                {
+                    try
+                    {
+                        await _agentHub.Clients.Client(connectionId).StopInteractiveTerminal(sessionId);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to send StopInteractiveTerminal to agent for device {deviceId} on viewer disconnect.", deviceId);
+                    }
+                }
+            }
+        }
+
+        SessionInfo.ViewerList.Remove(Context.ConnectionId);
+        await base.OnDisconnectedAsync(exception);
+    }
+
+    public Task SendDtoToClient(byte[] dtoWrapper)
+    {
+        if (string.IsNullOrWhiteSpace(SessionInfo.DesktopConnectionId))
+        {
+            return Task.CompletedTask;
+        }
+
+        return _desktopHub.Clients
+            .Client(SessionInfo.DesktopConnectionId)
+            .SendDtoToClient(dtoWrapper, Context.ConnectionId);
+    }
+    public async Task<Result> SendScreenCastRequestToDevice(string sessionId, string accessKey, string requesterName)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return Result.Fail("Session ID cannot be empty.");
+        }
+
+        if (!_desktopSessionCache.TryGetValue(sessionId, out var session))
+        {
+            return Result.Fail("Session ID not found.");
+        }
+
+        if (string.IsNullOrWhiteSpace(accessKey) || 
+            string.IsNullOrWhiteSpace(session.AccessKey) || 
+            !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                System.Text.Encoding.UTF8.GetBytes(session.AccessKey), 
+                System.Text.Encoding.UTF8.GetBytes(accessKey)))
+        {
+            _logger.LogError("Access key does not match for remote session. " +
+                "Session ID: {sessionId}. Requester Name: {requesterName}. Connection ID: {connectionId}",
+                sessionId, requesterName, Context.ConnectionId);
+            return Result.Fail("Authorization failed.");
+        }
+
+        if (Context.User?.Identity?.IsAuthenticated != true)
+        {
+            _logger.LogWarning("Remote session {sessionId} requires authentication, but caller is unauthenticated.", sessionId);
+            return Result.Fail("Authentication is required to view this session.");
+        }
+
+        if (!await CallerHasAccessToDeviceAsync(session.DeviceId))
+        {
+            _logger.LogWarning("Access denied to target device {DeviceId} in session {SessionId} for caller {User}.",
+                session.DeviceId, sessionId, Context.User?.Identity?.Name);
+            return Result.Fail("Access denied to target device.");
+        }
+
+        SessionInfo = session;
+        SessionInfo.ViewerList.Add(Context.ConnectionId);
+        SessionInfo.StreamId = Guid.NewGuid();
+        RequesterDisplayName = requesterName;
+
+        if (Context.User?.Identity?.IsAuthenticated == true)
+        {
+            SessionInfo.RequesterUserName = Context.User.Identity.Name ?? string.Empty;
+        }
+
+        var logMessage = $"Remote control session requested.  " +
+                            $"Login ID (if logged in): {Context.User?.Identity?.Name}.  " +
+                            $"Machine Name: {SessionInfo.MachineName}.  " +
+                            $"Stream ID: {SessionInfo.StreamId}.  " +
+                            $"Requester Name (if specified): {RequesterDisplayName}.  " +
+                            $"Connection ID: {Context.ConnectionId}. User ID: {Context.UserIdentifier}.  " +
+                            $"Screen Caster Connection ID: {SessionInfo.DesktopConnectionId}.  " +
+                            $"Mode: {SessionInfo.Mode}.  " +
+                            $"Requester IP Address: {Context.GetHttpContext()?.Connection?.RemoteIpAddress}";
+
+        _logger.LogInformation("{msg}", logMessage);
+
+        if (SessionInfo.Mode == RemoteControlMode.Unattended)
+        {
+            if (SessionInfo.RequireConsent)
+            {
+                var request = new RemoteControlAccessRequest(
+                    Context.ConnectionId,
+                    RequesterDisplayName,
+                    SessionInfo.OrganizationName);
+
+                var result = await _desktopHub.Clients
+                    .Client(SessionInfo.DesktopConnectionId)
+                    .PromptForAccess(request);
+
+                if (result != Shared.Enums.PromptForAccessResult.Accepted)
+                {
+                    return Result.Fail($"Access request failed.  Reason: {result}");
+                }
+            }
+
+            SessionInfo.RequireConsent = false;
+
+            await _desktopHub.Clients
+                .Client(SessionInfo.DesktopConnectionId)
+                .GetScreenCast(
+                    Context.ConnectionId,
+                    RequesterDisplayName,
+                    SessionInfo.NotifyUserOnStart,
+                    SessionInfo.StreamId);
+        }
+        else
+        {
+            SessionInfo.Mode = RemoteControlMode.Attended;
+            await _desktopHub.Clients
+                .Client(SessionInfo.DesktopConnectionId)
+                .RequestScreenCast(
+                    Context.ConnectionId,
+                    RequesterDisplayName,
+                    SessionInfo.NotifyUserOnStart,
+                    SessionInfo.StreamId);
+        }
+
+        return Result.Ok();
+    }
+
+    public async Task StoreSessionRecording(IAsyncEnumerable<byte[]> webmStream)
+    {
+        try
+        {
+            await _sessionRecordingSink.SinkWebmStream(webmStream, SessionInfo);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Session recording stopped for stream {streamId}.", SessionInfo.StreamId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error while storing session recording for stream {streamId}.", SessionInfo.StreamId);
+        }
+    }
+
+    public async Task SendChat(string deviceId, string message, bool disconnected)
+    {
+        var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(userId) || !_dataService.DoesUserHaveAccessToDevice(deviceId, userId))
+        {
+            _logger.LogWarning("Chat rejected: unauthorized user or device not found. Device ID: {deviceId}.", deviceId);
+            return;
+        }
+
+        if (!_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId) ||
+            !_agentSessionCache.TryGetByDeviceId(deviceId, out var device))
+        {
+            _logger.LogWarning("Chat rejected: device is not online. Device ID: {deviceId}.", deviceId);
+            return;
+        }
+
+        var orgResult = await _dataService.GetOrganizationNameByUserName(Context.User?.Identity?.Name ?? string.Empty);
+        var orgName = orgResult.IsSuccess ? orgResult.Value : string.Empty;
+        var senderName = Context.User?.Identity?.Name ?? "Technician";
+
+        await _agentHub.Clients.Client(connectionId).SendChatMessage(
+            senderName,
+            message,
+            orgName,
+            device.OrganizationID,
+            disconnected,
+            Context.ConnectionId);
+    }
+
+    public async Task<Result> WakeDevice(string deviceId)
+    {
+        try
+        {
+            var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrWhiteSpace(userId) || !_dataService.DoesUserHaveAccessToDevice(deviceId, userId))
+            {
+                return Result.Fail("Unauthorized.");
+            }
+
+            var deviceResult = await _dataService.GetDevice(deviceId);
+            if (!deviceResult.IsSuccess)
+            {
+                return Result.Fail("Device not found.");
+            }
+            var deviceToWake = deviceResult.Value;
+
+            var userResult = await _dataService.GetUserById(userId);
+            if (!userResult.IsSuccess)
+            {
+                return Result.Fail("User not found.");
+            }
+            var user = userResult.Value;
+
+            var availableDevices = _agentSessionCache
+                .GetAllDevices()
+                .Where(x =>
+                     x.OrganizationID == user.OrganizationID &&
+                    (x.DeviceGroupID == deviceToWake.DeviceGroupID || x.PublicIP == deviceToWake.PublicIP))
+                .ToArray();
+
+            foreach (var peerDevice in availableDevices)
+            {
+                foreach (var mac in deviceToWake.MacAddresses ?? Array.Empty<string>())
+                {
+                    if (_agentSessionCache.TryGetConnectionId(peerDevice.ID, out var connectionId))
+                    {
+                        _logger.LogInformation(
+                            "Sending wake command for device {deviceName} ({deviceId}) to " +
+                            "peer device {peerDeviceName} ({peerDeviceId}).  " +
+                            "Sender: {username}.",
+                            deviceToWake.DeviceName,
+                            deviceToWake.ID,
+                            peerDevice.DeviceName,
+                            peerDevice.ID,
+                            user.UserName);
+                        await _agentHub.Clients.Client(connectionId).WakeDevice(mac);
+                    }
+                }
+            }
+
+            return Result.Ok();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error waking device {deviceId}.", deviceId);
+            return Result.Fail(ex);
+        }
+    }
+
+    public async Task<bool> TransferFileFromBrowserToAgent(string deviceId, string transferId, string[] fileIds, string targetDirectory = "")
+    {
+        var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            userId = Context.User?.Identity?.Name;
+        }
+
+        var hasAccess = !string.IsNullOrWhiteSpace(userId) && _dataService.DoesUserHaveAccessToDevice(deviceId, userId);
+        if (!hasAccess && Context.User?.Identity?.Name != null)
+        {
+            var userResult = await _dataService.GetUserByName(Context.User.Identity.Name);
+            if (userResult.IsSuccess)
+            {
+                hasAccess = _dataService.DoesUserHaveAccessToDevice(deviceId, userResult.Value);
+            }
+        }
+
+        if (!hasAccess)
+        {
+            _logger.LogWarning("File transfer rejected: unauthorized user or device not found. Device ID: {deviceId}.", deviceId);
+            return false;
+        }
+
+        if (!_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+        {
+            _logger.LogWarning("File transfer rejected: device is not online. Device ID: {deviceId}.", deviceId);
+            return false;
+        }
+
+        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+
+        await _agentHub.Clients
+            .Client(connectionId)
+            .TransferFileFromBrowserToAgent(
+                transferId,
+                fileIds,
+                Context.ConnectionId,
+                authToken,
+                targetDirectory);
+
+        return true;
+    }
+
+    public async Task UninstallAgents(string[] deviceIds)
+    {
+        var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            _logger.LogWarning("Uninstall agents request rejected: unauthorized user.");
+            return;
+        }
+
+        var allowedDeviceIds = deviceIds.Where(id => _dataService.DoesUserHaveAccessToDevice(id, userId)).ToArray();
+        if (allowedDeviceIds.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var id in allowedDeviceIds)
+        {
+            if (_agentSessionCache.TryGetConnectionId(id, out var connectionId))
+            {
+                await _agentHub.Clients.Client(connectionId).UninstallAgent();
+            }
+        }
+
+        _dataService.RemoveDevices(allowedDeviceIds);
+    }
+}
+
+

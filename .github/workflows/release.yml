@@ -1,0 +1,421 @@
+name: Zepwire Release Pipeline
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+# ── Job 1: Windows — MSI, EXE Installer, Server zip ─────────────────────────
+jobs:
+  build-windows:
+    name: Build Windows Release (MSI + EXE + Server)
+    runs-on: windows-latest
+
+    outputs:
+      app_version: ${{ steps.read_version.outputs.app_version }}
+
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Read version from Directory.Build.props
+        id: read_version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content "Directory.Build.props"
+          $ver = $props.Project.PropertyGroup.Version
+          echo "app_version=$ver" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $ver"
+
+      - name: Restore NuGet Packages
+        run: dotnet restore Zepwire.sln
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+        working-directory: Zepwire.Web
+
+      - name: Build Production Frontend
+        run: npm run build
+        working-directory: Zepwire.Web
+
+      - name: Build Solution (Release)
+        run: dotnet build Zepwire.sln --configuration Release --no-restore
+
+      - name: Publish Zepwire Server (win-x64)
+        run: >
+          dotnet publish Server/Server.csproj
+          -c Release -r win-x64
+          -o build_output/Server
+          --self-contained true
+          -p:PublishSingleFile=true
+          -nodeReuse:false
+
+      - name: Publish Zepwire Agent (win-x64)
+        run: >
+          dotnet publish Agent/Agent.csproj
+          -c Release -r win-x64 -f net8.0-windows
+          -o build_output/Agent
+          --self-contained true
+          -p:PublishSingleFile=true
+          -nodeReuse:false
+
+      - name: Publish Zepwire Installer EXE (win-x64)
+        run: >
+          dotnet publish Setup/Setup.csproj
+          -c Release -r win-x64
+          -o build_output/Installer
+          --self-contained true
+          -p:PublishSingleFile=true
+          -nodeReuse:false
+
+      - name: Install WiX Toolset v3
+        shell: pwsh
+        run: |
+          $wixUrl = "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip"
+          Invoke-WebRequest $wixUrl -OutFile "$env:TEMP\wix.zip"
+          Expand-Archive "$env:TEMP\wix.zip" -DestinationPath "$env:TEMP\wix"
+          echo "$env:TEMP\wix" >> $env:GITHUB_PATH
+
+      - name: Build Agent-only MSI
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.read_version.outputs.app_version }}"
+          candle.exe -ext WixUtilExtension `
+            Setup/AgentProduct.wxs `
+            -dAgentPublishDir="build_output/Agent" `
+            -dVersion="$ver" `
+            -o "build_output/"
+          light.exe -ext WixUtilExtension -ext WixUIExtension `
+            "build_output/AgentProduct.wixobj" `
+            -out "build_output/Zepwire_Agent.msi"
+
+      - name: Harvest server web files and Build Unified MSI
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.read_version.outputs.app_version }}"
+          heat.exe dir "build_output/Server/wwwroot" `
+            -cg ServerWebFiles -dr ServerWebFolder -srd -ke -sreg -sfrag -ag `
+            -var var.ServerWebDir -out "Setup/ServerWebFiles.wxs"
+          candle.exe -ext WixUtilExtension `
+            Setup/Product.wxs `
+            Setup/ServerWebFiles.wxs `
+            -dServerPublishDir="build_output/Server" `
+            -dServerWebDir="build_output/Server/wwwroot" `
+            -dAgentPublishDir="build_output/Agent" `
+            -dVersion="$ver" `
+            -o "build_output/"
+          light.exe -ext WixUtilExtension -ext WixUIExtension `
+            "build_output/Product.wixobj" `
+            "build_output/ServerWebFiles.wixobj" `
+            -out "build_output/Zepwire.msi"
+
+      - name: Package Server zip
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.read_version.outputs.app_version }}"
+          Compress-Archive -Path "build_output/Server/*" `
+            -DestinationPath "build_output/Zepwire-Server-${ver}-win-x64.zip"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-artifacts
+          path: |
+            build_output/Zepwire_Agent.msi
+            build_output/Zepwire.msi
+            build_output/Installer/Zepwire_Installer.exe
+            build_output/Zepwire-Server-${{ steps.read_version.outputs.app_version }}-win-x64.zip
+
+  # ── Job 2: macOS — .pkg and .dmg (matrix: arm64 and x86_64) ────────────────
+  build-macos:
+    name: Build macOS Installers (.pkg + .dmg) [${{ matrix.arch }}]
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        arch: [x86_64, arm64]
+
+    outputs:
+      app_version: ${{ steps.read_version.outputs.app_version }}
+
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Read version from Directory.Build.props
+        id: read_version
+        run: |
+          VER=$(grep -oP '(?<=<Version>).*(?=</Version>)' Directory.Build.props)
+          echo "app_version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Version: $VER"
+
+      - name: Restore NuGet packages
+        run: dotnet restore Zepwire.sln
+
+      - name: Publish Zepwire Agent (osx-${{ matrix.arch }})
+        run: |
+          dotnet publish Agent/Agent.csproj \
+            -c Release -r "osx-${{ matrix.arch }}" \
+            -o build_output/Agent \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -nodeReuse:false
+
+      - name: Publish Zepwire Server (osx-${{ matrix.arch }})
+        run: |
+          dotnet publish Server/Server.csproj \
+            -c Release -r "osx-${{ matrix.arch }}" \
+            -o build_output/Server \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -nodeReuse:false
+
+      - name: Set executable permissions
+        run: |
+          chmod +x build_output/Agent/Zepwire_Agent   2>/dev/null || true
+          chmod +x build_output/Server/Zepwire_Server 2>/dev/null || true
+
+      - name: Stage PKG payload
+        run: |
+          INSTALL_DIR="pkg_root/Library/Application Support/Zepwire"
+          mkdir -p "$INSTALL_DIR/Agent" "$INSTALL_DIR/Server"
+          cp -Rf build_output/Agent/.  "$INSTALL_DIR/Agent/"
+          cp -Rf build_output/Server/. "$INSTALL_DIR/Server/"
+          printf '{"DeviceID":"","Host":"http://localhost:5000","OrganizationID":"0"}\n' \
+            > "$INSTALL_DIR/Agent/ConnectionInfo.json"
+          mkdir -p "pkg_root/Library/LaunchDaemons"
+          cp Setup/com.zepwire.agent.plist  pkg_root/Library/LaunchDaemons/
+          cp Setup/com.zepwire.server.plist pkg_root/Library/LaunchDaemons/
+          chmod 644 pkg_root/Library/LaunchDaemons/*.plist
+
+      - name: Write PKG install scripts
+        run: |
+          mkdir -p pkg_scripts
+          cat > pkg_scripts/preinstall <<'SCRIPT'
+          #!/bin/bash
+          set -euo pipefail
+          launchctl bootout system /Library/LaunchDaemons/com.zepwire.agent.plist  2>/dev/null || true
+          launchctl bootout system /Library/LaunchDaemons/com.zepwire.server.plist 2>/dev/null || true
+          launchctl unload /Library/LaunchDaemons/com.zepwire.agent.plist  2>/dev/null || true
+          launchctl unload /Library/LaunchDaemons/com.zepwire.server.plist 2>/dev/null || true
+          pkill -f Zepwire_Agent  2>/dev/null || true
+          pkill -f Zepwire_Server 2>/dev/null || true
+          sleep 1
+          exit 0
+          SCRIPT
+
+          cat > pkg_scripts/postinstall <<'SCRIPT'
+          #!/bin/bash
+          set -euo pipefail
+          AGENT_DIR="/Library/Application Support/Zepwire/Agent"
+          SERVER_DIR="/Library/Application Support/Zepwire/Server"
+          LAUNCH_DAEMONS="/Library/LaunchDaemons"
+          chmod +x "$AGENT_DIR/Zepwire_Agent"   2>/dev/null || true
+          chmod +x "$SERVER_DIR/Zepwire_Server" 2>/dev/null || true
+          xattr -rd com.apple.quarantine "$AGENT_DIR/Zepwire_Agent"   2>/dev/null || true
+          xattr -rd com.apple.quarantine "$SERVER_DIR/Zepwire_Server" 2>/dev/null || true
+          chmod 644 "$LAUNCH_DAEMONS/com.zepwire.agent.plist"  2>/dev/null || true
+          chmod 644 "$LAUNCH_DAEMONS/com.zepwire.server.plist" 2>/dev/null || true
+          CONN_INFO="$AGENT_DIR/ConnectionInfo.json"
+          if [ ! -s "$CONN_INFO" ] || grep -q '"DeviceID":""' "$CONN_INFO" 2>/dev/null; then
+            DEVICE_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+            printf '{\n  "DeviceID": "%s",\n  "Host": "http://localhost:5000",\n  "OrganizationID": "0"\n}\n' \
+              "$DEVICE_ID" > "$CONN_INFO"
+          fi
+          launchctl load -w "$LAUNCH_DAEMONS/com.zepwire.server.plist" 2>/dev/null \
+            || launchctl bootstrap system "$LAUNCH_DAEMONS/com.zepwire.server.plist" 2>/dev/null || true
+          sleep 2
+          launchctl load -w "$LAUNCH_DAEMONS/com.zepwire.agent.plist"  2>/dev/null \
+            || launchctl bootstrap system "$LAUNCH_DAEMONS/com.zepwire.agent.plist"  2>/dev/null || true
+          sleep 1
+          open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"  2>/dev/null || true
+          sleep 1
+          open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" 2>/dev/null || true
+          exit 0
+          SCRIPT
+
+          chmod +x pkg_scripts/preinstall pkg_scripts/postinstall
+
+      - name: Write Distribution.xml and welcome page
+        run: |
+          VER="${{ steps.read_version.outputs.app_version }}"
+          ARCH="${{ matrix.arch }}"
+          mkdir -p pkg_resources
+
+          cat > Distribution.xml <<XML
+          <?xml version="1.0" encoding="utf-8" standalone="no"?>
+          <installer-gui-script minSpecVersion="2">
+              <title>Zepwire Remote Management Agent $VER</title>
+              <organization>com.zepwire</organization>
+              <domains enable_localSystem="true"/>
+              <options customize="never" require-scripts="true" rootVolumeOnly="true" hostArchitectures="$ARCH"/>
+              <welcome file="welcome.html" mime-type="text/html"/>
+              <license file="LICENSE.txt" mime-type="text/plain"/>
+              <choices-outline>
+                  <line choice="com.zepwire.agent.pkg"/>
+              </choices-outline>
+              <choice id="com.zepwire.agent.pkg" visible="true" title="Zepwire Agent" start_selected="true">
+                  <pkg-ref id="com.zepwire.agent.pkg"/>
+              </choice>
+              <pkg-ref id="com.zepwire.agent.pkg" version="$VER" onConclusion="none">ZepwireAgent.pkg</pkg-ref>
+          </installer-gui-script>
+          XML
+
+          cat > pkg_resources/welcome.html <<HTML
+          <!DOCTYPE html><html><head><meta charset="utf-8"/>
+          <style>body{font-family:-apple-system,sans-serif;margin:20px}h1{color:#0f172a}p{color:#334155;line-height:1.6}</style>
+          </head><body>
+          <h1>Zepwire Remote Management Agent</h1>
+          <p>Version $VER &mdash; macOS $ARCH</p>
+          <p>This package installs the Zepwire Agent and Server.
+          After installation, grant <strong>Accessibility</strong> and
+          <strong>Screen Recording</strong> permissions when System Settings opens.</p>
+          <p>Requires macOS 12 Monterey or later.</p>
+          </body></html>
+          HTML
+
+          cp LICENSE pkg_resources/LICENSE.txt 2>/dev/null \
+            || echo "Zepwire Networks. All rights reserved." > pkg_resources/LICENSE.txt
+
+      - name: Build component PKG
+        run: |
+          VER="${{ steps.read_version.outputs.app_version }}"
+          mkdir -p pkg_components
+          pkgbuild \
+            --root "pkg_root" \
+            --scripts "pkg_scripts" \
+            --identifier "com.zepwire.agent" \
+            --version "$VER" \
+            --install-location "/" \
+            "pkg_components/ZepwireAgent.pkg"
+
+      - name: Build product PKG
+        id: build_pkg
+        run: |
+          VER="${{ steps.read_version.outputs.app_version }}"
+          ARCH_TAG="${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}"
+          PKG_NAME="Zepwire-${VER}-macOS-${ARCH_TAG}.pkg"
+          productbuild \
+            --distribution Distribution.xml \
+            --resources pkg_resources \
+            --package-path pkg_components \
+            "$PKG_NAME"
+          echo "pkg_name=$PKG_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Build DMG
+        id: build_dmg
+        run: |
+          VER="${{ steps.read_version.outputs.app_version }}"
+          ARCH_TAG="${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}"
+          PKG_NAME="${{ steps.build_pkg.outputs.pkg_name }}"
+          DMG_NAME="Zepwire-${VER}-macOS-${ARCH_TAG}.dmg"
+
+          mkdir -p dmg_staging
+          cp "$PKG_NAME" dmg_staging/
+          cp "Server/wwwroot/Content/Install-MacOS-${ARCH_TAG}.sh" dmg_staging/Install.sh 2>/dev/null || true
+
+          cat > dmg_staging/README.txt <<README
+          Zepwire Remote Management Agent v${VER} - macOS ${ARCH_TAG}
+          ================================================================
+          QUICK INSTALL:  Double-click ${PKG_NAME}
+          SCRIPT INSTALL: sudo ZEPWIRE_HOST=https://yourserver bash Install.sh
+          Requires macOS 12 Monterey or later (${ARCH_TAG}).
+          README
+
+          hdiutil create \
+            -volname "Zepwire ${VER}" \
+            -srcfolder dmg_staging \
+            -ov -format UDRW \
+            "temp.dmg"
+          hdiutil convert temp.dmg \
+            -format UDZO \
+            -imagekey zlib-level=9 \
+            -o "$DMG_NAME"
+          rm -f temp.dmg
+
+          echo "dmg_name=$DMG_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}-release-artifacts
+          path: |
+            ${{ steps.build_pkg.outputs.pkg_name }}
+            ${{ steps.build_dmg.outputs.dmg_name }}
+
+  # ── Job 3: Publish — attach all artifacts to the GitHub Release ─────────────
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-windows, build-macos]
+
+    steps:
+      - name: Checkout Code Repository
+        uses: actions/checkout@v4
+
+      - name: Read version from Directory.Build.props
+        id: read_version
+        run: |
+          VER=$(grep -oP '(?<=<Version>).*(?=</Version>)' Directory.Build.props)
+          echo "app_version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release-artifacts
+          path: release_files/
+
+      - name: Download macOS arm64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64-release-artifacts
+          path: release_files/
+
+      - name: Download macOS x86_64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-x86_64-release-artifacts
+          path: release_files/
+
+      - name: List release files
+        run: ls -lh release_files/
+
+      - name: Create GitHub Release and upload all assets
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Zepwire v${{ steps.read_version.outputs.app_version }}"
+          body: |
+            ## Zepwire v${{ steps.read_version.outputs.app_version }}
+
+            ### Downloads
+            | Platform | Installer |
+            |---|---|
+            | Windows x64 (Agent only) | `Zepwire_Agent.msi` — silent deploy ready |
+            | Windows x64 (Agent + Server) | `Zepwire.msi` |
+            | Windows x64 (GUI Installer) | `Zepwire_Installer.exe` |
+            | macOS Apple Silicon arm64 | `.pkg` (GUI) and `.dmg` (disk image) |
+            | macOS Intel x64 | `.pkg` (GUI) and `.dmg` (disk image) |
+            | Linux / macOS | Dashboard download scripts (auto-injected with server URL) |
+
+            ### Silent install (Windows, unattended)
+            ```powershell
+            msiexec /i Zepwire_Agent.msi HOSTURL="https://yourserver" ORGID="0" /quiet /norestart
+            ```
+          files: release_files/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

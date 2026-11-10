@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=0.9, user-scalable=no" />
+    <title>Zepwire Remote Control</title>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="description" content="Open-source remote support tools." />
+    <link href="/manifest.json" rel="manifest" />
+    <link rel="icon" href="/ZepwireIcon.png" />
+    <link href="/css/remote-control.css?v=13" rel="stylesheet" />
+    <link href="/css/remote-control-dark.css?v=13" rel="stylesheet" />
+
+    <link href="/lib/fontawesome/css/all.min.css" rel="stylesheet" />
+    <link href="/lib/fontawesome/css/brands.min.css" rel="stylesheet" />
+
+    <style>
+        /* Screen Viewer Canvas Container & Sidebar Inset */
+        #screenViewerWrapper {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            width: auto !important;
+            height: 100% !important;
+            min-width: 0;
+            min-height: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            -ms-touch-action: pan-x pan-y;
+            touch-action: pan-x pan-y;
+            transition: right 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+            background-color: #000;
+        }
+
+        #workAreaGrid.sidebar-open #screenViewerWrapper,
+        #workAreaGrid:has(#viewerRightSidebar.open) #screenViewerWrapper,
+        body:has(#viewerRightSidebar.open) #screenViewerWrapper {
+            right: 320px !important;
+        }
+
+        @media (max-width: 768px) {
+
+            #workAreaGrid.sidebar-open #screenViewerWrapper,
+            #workAreaGrid:has(#viewerRightSidebar.open) #screenViewerWrapper,
+            body:has(#viewerRightSidebar.open) #screenViewerWrapper {
+                right: 0 !important;
+            }
+        }
+
+        #screenViewer {
+            -ms-touch-action: pan-x pan-y;
+            touch-action: pan-x pan-y;
+            display: block;
+            margin: auto !important;
+            transition: filter 0.15s ease-out;
+        }
+
+        #screenViewer.fit {
+            position: relative;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            width: auto;
+            height: auto;
+            object-fit: contain !important;
+            left: auto !important;
+            top: auto !important;
+            transform: none !important;
+            margin: auto !important;
+        }
+
+        #screenViewer.stretch {
+            position: relative;
+            width: 100% !important;
+            height: 100% !important;
+            max-width: 100% !important;
+            max-height: 100% !important;
+            object-fit: fill !important;
+            left: auto !important;
+            top: auto !important;
+            transform: none !important;
+            margin: auto !important;
+        }
+
+        #screenViewer:not(.fit):not(.stretch) {
+            position: relative;
+            margin: auto;
+        }
+
+        .popup-menu {
+            display: none;
+        }
+
+        .popup-menu.open {
+            display: block;
+        }
+
+        .popup-menu:not(.open) {
+            display: none !important;
+            border: none !important;
+            box-shadow: none !important;
+            height: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            outline: none !important;
+            pointer-events: none !important;
+        }
+    </style>
+    <script type="module" src="/src/viewer-main.ts"></script>
+</head>
+
+<body>
+    <div id="backgroundLayers" class="background-layers">
+        <div class="background-layer-1"></div>
+        <div class="background-layer-2"></div>
+        <div class="background-layer-3"></div>
+    </div>
+
+    <div id="clipboardTransferMenu" class="popup-menu">
+        <button id="typeClipboardButton">Type Clipboard</button>
+    </div>
+
+    <div id="extrasMenu" class="popup-menu" style="display: none !important;">
+    </div>
+
+
+
+    <div id="rebootConfirmModal" class="modal-prompt d-none">
+        <div style="font-weight: bold; font-size: 15px; margin-bottom: 8px; color: #ffca28;">
+            <i class="fas fa-exclamation-triangle"></i> Reboot Remote Device
+        </div>
+        <div style="font-size: 13px; color: #e2e8f0; line-height: 1.4; margin-bottom: 15px;">
+            Are you sure you want to reboot the remote device? The remote session will disconnect temporarily while the
+            device restarts.
+        </div>
+        <div class="buttons-footer">
+            <button id="cancelRebootButton" type="button">Cancel</button>
+            <button id="confirmRebootButton" type="button"
+                style="background-color: #d32f2f; border-color: #d32f2f; color: white;">Reboot</button>
+        </div>
+    </div>
+
+    <div class="connection-box-wrapper">
+        <div class="text-center">
+            <h2 id="connectHeader" class="connect-header" style="display: none">
+                Connect to a Client
+            </h2>
+        </div>
+        <div id="connectBox" class="center-connection-box" style="display: none">
+            <form id="connectForm">
+                <div class="form-block">
+                    <label class="input-label">Your Name (shown to client)</label>
+                    <input id="nameInput" type="text" required value="" />
+                </div>
+                <div class="form-block">
+                    <label class="input-label">Session ID</label>
+                    <input id="sessionIDInput" required type="text" pattern="[0-9 ]+" />
+                </div>
+                <div>
+                    <button id="connectButton" disabled>
+                        Connect
+                    </button>
+                </div>
+
+            </form>
+        </div>
+
+        <div id="statusMessage" class="status-message">
+        </div>
+
+    </div>
+
+    <div id="workAreaGrid" class="sidebar-open" style="display: none;">
+        <!-- Fullscreen Canvas Container -->
+        <div id="screenViewerWrapper">
+            <canvas id="screenViewer" class="fit"></canvas>
+            <input id="fileTransferInput" hidden="hidden" type="file" multiple />
+            <input id="touchKeyboardInput" type="text" autocomplete="off" autocapitalize="off" />
+        </div>
+
+        <!-- Floating Toggle Pill on Right Edge -->
+        <button id="sidebarToggleBtn" class="sidebar-floating-toggle" title="Toggle Remote Tools">
+            <i class="fas fa-sliders-h"></i>
+            <span class="toggle-pill-text">Tools</span>
+        </button>
+
+        <!-- Modern Collapsible Right-Side Sidebar -->
+        <aside id="viewerRightSidebar" class="viewer-right-sidebar open">
+            <!-- Header -->
+            <div class="sidebar-header">
+                <div class="sidebar-title-box">
+                    <img src="/ZepwireIcon.png" alt="Zepwire" class="sidebar-logo" />
+                    <div>
+                        <div class="sidebar-app-name">Zepwire Remote</div>
+                        <div class="sidebar-status-tag"><span class="status-dot"></span> Active Session</div>
+                    </div>
+                </div>
+                <button id="sidebarCloseBtn" class="sidebar-header-btn" title="Collapse Sidebar">
+                    <i class="fas fa-chevron-right"></i>
+                </button>
+            </div>
+
+            <!-- Quick Action Bar -->
+            <div class="sidebar-quick-bar">
+                <button id="disconnectButton" class="btn-sidebar-disconnect" title="Disconnect Session">
+                    <i class="fas fa-phone-slash"></i>
+                    <span>Disconnect</span>
+                </button>
+                <div class="sidebar-quick-icons">
+                    <button id="fullScreenButton" class="btn-sidebar-icon" title="Toggle Fullscreen">
+                        <i class="fas fa-expand"></i>
+                    </button>
+                    <button id="viewOnlyButton" class="btn-sidebar-icon" title="Toggle View Only Mode">
+                        <i class="fas fa-eye"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Scrollable Content -->
+            <div class="sidebar-scrollable-content">
+                <!-- Section 1: Diagnostics & Administration -->
+                <div class="sidebar-category">
+                    <div class="category-header">
+                        <div class="category-header-title">
+                            <i class="fas fa-wrench"></i>
+                            <span>Diagnostics &amp; Admin</span>
+                        </div>
+                    </div>
+
+                    <!-- Inline Diagnostics & Quick Launch Section -->
+                    <div id="diagMoreMenu" class="category-list me-quick-launch-panel inline-panel open">
+                        <!-- Top Search Box -->
+                        <div class="me-search-container">
+                            <i class="fas fa-search me-search-icon"></i>
+                            <input id="quickLaunchSearchInput" type="text" placeholder="Search" autocomplete="off" />
+                            <button id="quickLaunchClearSearch" class="me-search-clear-btn d-none"
+                                title="Clear Search"><i class="fas fa-times"></i></button>
+                        </div>
+
+                        <div class="me-accordion-wrapper" id="meAccordionWrapper">
+                            <!-- Group 1: Power Options -->
+                            <div class="me-accordion-group" data-group="power" id="meGroupPower">
+                                <div class="me-accordion-header" id="meHeaderPower">
+                                    <div class="me-header-left">
+                                        <i class="fas fa-power-off me-group-icon"></i>
+                                        <span class="me-group-title">Power Options</span>
+                                    </div>
+                                    <i class="fas fa-chevron-down me-chevron"></i>
+                                </div>
+                                <div class="me-accordion-body" id="meBodyPower">
+                                    <button class="me-tool-item" data-tool="ctrlaltdel"><i
+                                            class="fas fa-sign-in-alt icon-indigo"></i><span>Ctrl + Alt +
+                                            Del</span></button>
+                                    <button class="me-tool-item" data-tool="restart"><i
+                                            class="fas fa-rotate-right icon-amber"></i><span>Restart</span></button>
+                                    <button class="me-tool-item" data-tool="shutdown"><i
+                                            class="fas fa-power-off icon-red"></i><span>Shut Down</span></button>
+                                    <button class="me-tool-item" data-tool="safeboot"><i
+                                            class="fas fa-shield-halved icon-cyan"></i><span>Restart in Safe
+                                            Mode</span></button>
+                                    <button class="me-tool-item" data-tool="lock"><i
+                                            class="fas fa-lock icon-blue"></i><span>Lock</span></button>
+                                    <button class="me-tool-item" data-tool="logoff"><i
+                                            class="fas fa-sign-out-alt icon-amber"></i><span>Sign Out /
+                                            Logoff</span></button>
+                                    <button class="me-tool-item" data-tool="sleep"><i
+                                            class="fas fa-moon icon-purple"></i><span>Sleep</span></button>
+                                    <button class="me-tool-item" data-tool="hibernate"><i
+                                            class="fas fa-bed icon-indigo"></i><span>Hibernate</span></button>
+                                </div>
+                            </div>
+
+                            <!-- Group 2: Quick Launch -->
+                            <div class="me-accordion-group" data-group="quicklaunch" id="meGroupQuickLaunch">
+                                <div class="me-accordion-header" id="meHeaderQuickLaunch">
+                                    <div class="me-header-left">
+                                        <i class="fas fa-table-cells-large me-group-icon"></i>
+                                        <span class="me-group-title">Quick Launch</span>
+                                    </div>
+                                    <i class="fas fa-chevron-down me-chevron"></i>
+                                </div>
+                                <div class="me-accordion-body" id="meBodyQuickLaunch">
+                                    <!-- Context Pill -->
+                                    <div class="me-context-pill-container">
+                                        <button type="button" class="me-context-pill" id="launchContextBtn"
+                                            title="Toggle execution privilege (System vs Current User)">
+                                            <span><i class="fas fa-shield-alt icon-cyan"></i> Privilege: <strong id="launchContextText">System</strong></span>
+                                            <i class="fas fa-chevron-down"></i>
+                                        </button>
+                                        <div class="me-context-dropdown d-none" id="launchContextMenu">
+                                            <div class="me-context-option active" data-context="System">
+                                                <i class="fas fa-shield-alt icon-cyan"></i> <span>System (Elevated)</span>
+                                            </div>
+                                            <div class="me-context-option" data-context="User">
+                                                <i class="fas fa-user icon-blue"></i> <span>Current User</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Scrollable items -->
+                                    <div class="me-scrollable-list">
+                                        <button class="me-tool-item" data-tool="appwiz"><i class="fas fa-box-archive icon-purple"></i><span>Add/Remove Programs</span></button>
+                                        <button class="me-tool-item" data-tool="cmd"><i class="fas fa-terminal icon-cyan"></i><span>Command Prompt</span></button>
+                                        <button class="me-tool-item" data-tool="compmgmt"><i class="fas fa-server icon-blue"></i><span>Computer Management</span></button>
+                                        <button class="me-tool-item" data-tool="control"><i class="fas fa-sliders icon-amber"></i><span>Control Panel</span></button>
+                                        <button class="me-tool-item" data-tool="devmgmt"><i class="fas fa-microchip icon-blue"></i><span>Device Manager</span></button>
+                                        <button class="me-tool-item" data-tool="desk"><i class="fas fa-display icon-purple"></i><span>Display Settings</span></button>
+                                        <button class="me-tool-item" data-tool="eventvwr"><i class="fas fa-calendar-xmark icon-red"></i><span>Event Viewer</span></button>
+                                        <button class="me-tool-item" data-tool="explorer"><i class="fas fa-folder-open icon-amber"></i><span>Explorer</span></button>
+                                        <button class="me-tool-item" data-tool="diskmgmt"><i class="fas fa-hard-drive icon-blue"></i><span>File System Management</span></button>
+                                        <button class="me-tool-item" data-tool="firewall"><i class="fas fa-shield-halved icon-red"></i><span>Firewall</span></button>
+                                        <button class="me-tool-item" data-tool="gpedit"><i class="fas fa-list-check icon-purple"></i><span>Group Policy Editor</span></button>
+                                        <button class="me-tool-item" data-tool="nslookup"><i class="fas fa-globe icon-cyan"></i><span>NS Lookup</span></button>
+                                        <button class="me-tool-item" data-tool="ncpa"><i class="fas fa-ethernet icon-blue"></i><span>Network Connections</span></button>
+                                        <button class="me-tool-item" data-tool="perfmon"><i class="fas fa-chart-line icon-cyan"></i><span>Performance Monitor</span></button>
+                                        <button class="me-tool-item" data-tool="regedit"><i class="fas fa-database icon-amber"></i><span>Registry</span></button>
+                                        <button class="me-tool-item" data-tool="run"><i class="fas fa-play icon-cyan"></i><span>Run (Win + R)</span></button>
+                                        <button class="me-tool-item" data-tool="services"><i class="fas fa-gears icon-blue"></i><span>Services</span></button>
+                                        <button class="me-tool-item" data-tool="msinfo32"><i class="fas fa-circle-info icon-blue"></i><span>System Information</span></button>
+                                        <button class="me-tool-item" data-tool="sysdm"><i class="fas fa-gear icon-purple"></i><span>System Properties</span></button>
+                                        <button class="me-tool-item" data-tool="taskmgr"><i class="fas fa-bars-progress icon-cyan"></i><span>Task Manager</span></button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Group 3: Administrator Tasks -->
+                            <div class="me-accordion-group" data-group="admintasks" id="meGroupAdminTasks">
+                                <div class="me-accordion-header" id="meHeaderAdminTasks">
+                                    <div class="me-header-left">
+                                        <i class="fas fa-clipboard-list me-group-icon"></i>
+                                        <span class="me-group-title">Administrator Tasks</span>
+                                    </div>
+                                    <i class="fas fa-chevron-down me-chevron"></i>
+                                </div>
+                                <div class="me-accordion-body" id="meBodyAdminTasks">
+                                    <button class="me-tool-item" data-tool="powershell"><i
+                                            class="fas fa-terminal icon-cyan"></i><span>PowerShell
+                                            (Elevated)</span></button>
+                                    <button class="me-tool-item" data-tool="cmd"><i
+                                            class="fas fa-terminal icon-cyan"></i><span>Command
+                                            Line (CMD)</span></button>
+                                    <button class="me-tool-item" data-tool="resmon"><i
+                                            class="fas fa-gauge-high icon-blue"></i><span>Resource
+                                            Monitor</span></button>
+                                    <button class="me-tool-item" data-tool="cleanmgr"><i
+                                            class="fas fa-broom icon-amber"></i><span>Disk
+                                            Cleanup</span></button>
+                                    <button class="me-tool-item" data-tool="flushdns"><i
+                                            class="fas fa-rotate icon-purple"></i><span>Flush DNS Cache</span></button>
+                                    <button class="me-tool-item" data-tool="windowsupdate"><i
+                                            class="fas fa-arrows-rotate icon-indigo"></i><span>Windows Update
+                                            Settings</span></button>
+                                    <button class="me-tool-item" data-tool="ipconfig"><i
+                                            class="fas fa-wifi icon-cyan"></i><span>IP
+                                            Configuration</span></button>
+                                </div>
+                            </div>
+
+                            <!-- Empty Search State -->
+                            <div class="me-empty-search d-none" id="meEmptySearch">
+                                <i class="fas fa-search"></i>
+                                <span>No matching tools found</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2: Display & Sessions -->
+                <div class="sidebar-category">
+                    <div class="category-header">
+                        <div class="category-header-title">
+                            <i class="fas fa-desktop"></i>
+                            <span>Display &amp; Sessions</span>
+                        </div>
+                    </div>
+                    <div class="category-list">
+                        <button id="changeScreenButton" class="tool-list-btn"
+                            title="Switch remote monitors on multi-display setups">
+                            <i class="fas fa-tv icon-cyan"></i>
+                            <span>Switch Monitors</span>
+                            <i class="fas fa-chevron-down submenu-arrow"></i>
+                        </button>
+
+                        <!-- Inline Switch Monitors Submenu -->
+                        <div id="screenSelectMenu" class="popup-menu tool-submenu-panel">
+                            <div class="submenu-header">Select Active Monitor</div>
+                            <button class="tool-submenu-btn toggled"><i class="fas fa-desktop icon-cyan"></i>
+                                <span>Monitor 0 (Primary)</span></button>
+                        </div>
+
+                        <button id="windowsSessionMenuButton" class="tool-list-btn" title="Switch Windows Sessions">
+                            <i class="fa-brands fa-windows icon-indigo"></i>
+                            <span>Windows Session</span>
+                            <i class="fas fa-chevron-down submenu-arrow"></i>
+                        </button>
+
+                        <!-- Inline Windows Session Submenu -->
+                        <div id="windowsSessionMenu" class="popup-menu tool-submenu-panel">
+                            <div class="submenu-header">Switch Windows Session</div>
+                            <div style="padding: 4px;">
+                                <select id="windowsSessionSelect" class="session-custom-select"
+                                    title="Switch to a different Windows session.">
+                                </select>
+                            </div>
+                        </div>
+
+                        <button id="fitToScreenButton" class="tool-list-btn toggled" title="Fit to Screen">
+                            <i class="fas fa-compress-arrows-alt icon-cyan"></i>
+                            <span>Fit to Screen</span>
+                        </button>
+
+                        <button id="screenScaleButton" class="tool-list-btn" title="Adjust Screen Scaling & Zoom">
+                            <i class="fas fa-search-plus icon-blue"></i>
+                            <span>Screen Scale (<span id="screenScaleLabel" class="btn-label-inline">Fit</span>)</span>
+                            <i class="fas fa-chevron-down submenu-arrow"></i>
+                        </button>
+
+                        <!-- Inline Screen Scale Submenu -->
+                        <div id="screenScaleMenu" class="popup-menu tool-submenu-panel">
+                            <div class="submenu-header">Display Scaling</div>
+                            <button class="tool-submenu-btn screen-scale-option toggled" data-scale="fit">
+                                <i class="fas fa-compress-arrows-alt icon-cyan"></i>
+                                <span>Fit to Screen (Auto)</span>
+                            </button>
+                            <button class="tool-submenu-btn screen-scale-option" data-scale="100">
+                                <i class="fas fa-expand icon-blue"></i>
+                                <span>100% (Original)</span>
+                            </button>
+                            <button class="tool-submenu-btn screen-scale-option" data-scale="75">
+                                <i class="fas fa-magnifying-glass-minus icon-indigo"></i>
+                                <span>75% Scale</span>
+                            </button>
+                            <button class="tool-submenu-btn screen-scale-option" data-scale="50">
+                                <i class="fas fa-magnifying-glass-minus icon-purple"></i>
+                                <span>50% Scale</span>
+                            </button>
+                            <button class="tool-submenu-btn screen-scale-option" data-scale="125">
+                                <i class="fas fa-magnifying-glass-plus icon-amber"></i>
+                                <span>125% Scale</span>
+                            </button>
+                            <button class="tool-submenu-btn screen-scale-option" data-scale="150">
+                                <i class="fas fa-magnifying-glass-plus icon-red"></i>
+                                <span>150% Scale</span>
+                            </button>
+                        </div>
+
+                        <button id="colorResolutionButton" class="tool-list-btn"
+                            title="Adjust Color Resolution for Slow Internet">
+                            <i class="fas fa-palette icon-amber"></i>
+                            <span>Color Quality (<span id="colorResolutionLabel"
+                                    class="btn-label-inline">100%</span>)</span>
+                            <i class="fas fa-chevron-down submenu-arrow"></i>
+                        </button>
+
+                        <!-- Inline Color Quality Submenu -->
+                        <div id="colorResolutionMenu" class="popup-menu tool-submenu-panel">
+                            <div class="submenu-header">Color Resolution &amp; Bandwidth</div>
+                            <button class="tool-submenu-btn color-res-option toggled" data-res="100">
+                                <i class="fas fa-circle-check icon-cyan"></i>
+                                <span>100% (Full Color)</span>
+                            </button>
+                            <button class="tool-submenu-btn color-res-option" data-res="75">
+                                <i class="fas fa-palette icon-blue"></i>
+                                <span>75% Color (Balanced)</span>
+                            </button>
+                            <button class="tool-submenu-btn color-res-option" data-res="50">
+                                <i class="fas fa-palette icon-indigo"></i>
+                                <span>50% Color (Fast)</span>
+                            </button>
+                            <button class="tool-submenu-btn color-res-option" data-res="25">
+                                <i class="fas fa-palette icon-amber"></i>
+                                <span>25% Color (Low Bandwidth)</span>
+                            </button>
+                            <button class="tool-submenu-btn color-res-option" data-res="0">
+                                <i class="fas fa-adjust icon-red"></i>
+                                <span>0% (Grayscale / Fastest)</span>
+                            </button>
+                        </div>
+
+                        <button id="moreScaleStretchBtn" class="tool-list-btn display-menu-item"
+                            title="Stretch remote image to fill screen entirely">
+                            <i class="fas fa-arrows-alt-h icon-purple"></i>
+                            <span>Stretch to Window</span>
+                        </button>
+
+                        <button id="moreRedrawScreenBtn" class="tool-list-btn display-menu-item"
+                            title="Force screen re-render and clear artifacts">
+                            <i class="fas fa-rotate icon-cyan"></i>
+                            <span>Redraw / Refresh Stream</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Section 3: Collaboration & Input -->
+                <div class="sidebar-category">
+                    <div class="category-header">
+                        <div class="category-header-title">
+                            <i class="fas fa-keyboard"></i>
+                            <span>Input &amp; Sharing</span>
+                        </div>
+                        <button type="button" class="category-dropdown-btn" id="inputDropdownBtn"
+                            title="More Input Options">
+                            <span>More</span>
+                            <i class="fas fa-chevron-down"></i>
+                        </button>
+                    </div>
+                    <div class="category-list">
+                        <button id="blockInputButton" class="tool-list-btn"
+                            title="Prevent remote user from using keyboard and mouse">
+                            <i class="fas fa-ban icon-red"></i>
+                            <span>Block Remote Input</span>
+                            <span id="blockInputLabel" class="btn-label-inline label-red d-none">Blocked</span>
+                        </button>
+
+                        <button id="clipboardTransferButton" class="tool-list-btn"
+                            title="Type clipboard text on remote computer">
+                            <i class="fas fa-paste icon-cyan"></i>
+                            <span>Type Clipboard</span>
+                        </button>
+
+                        <button id="fileTransferButton" class="tool-list-btn"
+                            title="Transfer files to/from remote computer">
+                            <i class="fas fa-file-export icon-blue"></i>
+                            <span>File Transfer</span>
+                            <i class="fas fa-chevron-down submenu-arrow"></i>
+                        </button>
+
+                        <!-- Inline File Transfer Submenu (Upload / Download) -->
+                        <div id="fileTransferMenu" class="popup-menu tool-submenu-panel">
+                            <button id="fileUploadButton" class="tool-submenu-btn"
+                                title="Upload file to remote computer">
+                                <i class="fas fa-cloud-arrow-up icon-cyan"></i>
+                                <span>Upload File</span>
+                            </button>
+                            <button id="fileDownloadButton" class="tool-submenu-btn"
+                                title="Download file from remote computer">
+                                <i class="fas fa-cloud-arrow-down icon-purple"></i>
+                                <span>Download File</span>
+                            </button>
+                        </div>
+
+                        <button id="audioButton" class="tool-list-btn" title="Stream remote computer audio to browser">
+                            <i class="fas fa-volume-up icon-amber"></i>
+                            <span>Audio Stream</span>
+                            <span id="audioStreamLabel" class="btn-label-inline label-amber d-none">Active</span>
+                        </button>
+
+                        <button id="inviteButton" class="tool-list-btn"
+                            title="Copy invitation link for another technician">
+                            <i class="fas fa-user-plus icon-green"></i>
+                            <span>Invite Others</span>
+                        </button>
+                    </div>
+
+                    <!-- Inline Input & Sharing More Options Dropdown Menu -->
+                    <div id="inputMoreMenu" class="popup-menu category-dropdown-menu inline-panel">
+                        <div class="menu-options-header">Keyboard &amp; Shortcuts</div>
+                        <button class="input-menu-item" id="moreVirtualKeyboardBtn"
+                            title="Toggle on-screen mobile/touch keyboard input">
+                            <i class="fas fa-keyboard icon-cyan"></i> <span>On-Screen Keyboard</span>
+                        </button>
+                        <button class="input-menu-item" id="sendAltTabBtn"
+                            title="Simulate Alt + Tab task switch on remote desktop">
+                            <i class="fas fa-window-restore icon-blue"></i> <span>Send Alt + Tab</span>
+                        </button>
+                        <button class="input-menu-item" id="sendWinKeyBtn"
+                            title="Press Windows Start key on remote desktop">
+                            <i class="fa-brands fa-windows icon-indigo"></i> <span>Send Windows (Start) Key</span>
+                        </button>
+                        <button class="input-menu-item" id="sendCtrlShiftEscBtn"
+                            title="Open Task Manager via Ctrl + Shift + Esc">
+                            <i class="fas fa-chart-pie icon-purple"></i> <span>Send Ctrl + Shift + Esc</span>
+                        </button>
+                        <button class="input-menu-item" id="sendEscBtn" title="Send Escape key">
+                            <i class="fas fa-circle-xmark icon-amber"></i> <span>Send Escape (Esc)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Section 4: Live Telemetry HUD -->
+                <div class="sidebar-category">
+                    <div class="category-header">
+                        <i class="fas fa-gauge-high"></i>
+                        <span>Live Telemetry</span>
+                    </div>
+                    <div class="sidebar-telemetry-hud">
+                        <div class="telemetry-box">
+                            <span class="telemetry-lbl">FPS</span>
+                            <span id="fpsDiv" class="telemetry-val val-green">0</span>
+                        </div>
+                        <div class="telemetry-box">
+                            <span class="telemetry-lbl">Latency</span>
+                            <span id="latencyDiv" class="telemetry-val">0.00ms</span>
+                        </div>
+                        <div class="telemetry-box">
+                            <span class="telemetry-lbl">Bitrate</span>
+                            <span id="mbpsDiv" class="telemetry-val">0.00</span>
+                        </div>
+                        <div class="telemetry-box">
+                            <span class="telemetry-lbl">GPU</span>
+                            <span id="gpuAcceleratedDiv" class="telemetry-val val-cyan">Unavailable</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Compatibility hidden elements for existing UI script references -->
+            <div style="display: none !important;">
+                <div id="menuFrame"></div>
+                <button id="menuButton"></button>
+                <button id="keyboardButton"></button>
+                <button id="extrasMenuButton"></button>
+                <button id="metricsButton"></button>
+                <div id="metricsFrame"></div>
+                <button id="cmdPromptButton"><span id="cmdPromptButtonText"></span></button>
+                <button id="taskManagerButton"><span id="taskManagerButtonText"></span></button>
+                <button id="servicesButton"></button>
+                <button id="compMgmtButton"></button>
+                <button id="ctrlAltDelButton"></button>
+                <button id="rebootDeviceButton"></button>
+                <button id="displayDropdownBtn"></button>
+                <div id="displayMoreMenu"></div>
+            </div>
+        </aside>
+    </div>
+
+    <div id="toastsWrapper">
+    </div>
+
+
+    <div id="fileTransferDiv" hidden="hidden">
+        <span id="fileTransferNameSpan" class="me-1 font-weight-bold" style="vertical-align: middle;"></span>
+        <progress id="fileTransferProgress"></progress>
+    </div>
+
+
+
+    <script>
+        // Direct event delegation fallback for Quick Launch tools & privilege pill
+        (function () {
+            document.addEventListener('click', function (ev) {
+                // Privilege pill toggle
+                var pill = ev.target.closest('#launchContextBtn');
+                if (pill) {
+                    ev.stopPropagation();
+                    var menu = document.getElementById('launchContextMenu');
+                    if (menu) menu.classList.toggle('d-none');
+                    return;
+                }
+
+                // Privilege option selection
+                var opt = ev.target.closest('.me-context-option');
+                if (opt) {
+                    ev.stopPropagation();
+                    var ctx = opt.getAttribute('data-context') || 'System';
+                    var txt = document.getElementById('launchContextText');
+                    if (txt) txt.innerText = ctx;
+                    document.querySelectorAll('.me-context-option').forEach(function(o) { o.classList.remove('active'); });
+                    opt.classList.add('active');
+                    var menu = document.getElementById('launchContextMenu');
+                    if (menu) menu.classList.add('d-none');
+                    return;
+                }
+
+                // Close context menu on outside click
+                var openMenu = document.getElementById('launchContextMenu');
+                if (openMenu && !openMenu.classList.contains('d-none')) {
+                    if (!ev.target.closest('.me-context-pill-container')) {
+                        openMenu.classList.add('d-none');
+                    }
+                }
+            });
+        })();
+    </script>
+</body>
+
+</html>

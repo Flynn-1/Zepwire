@@ -1,0 +1,26 @@
+﻿using Zepwire.Shared.Dtos;
+using Zepwire.Shared.Entities;
+using System.Runtime.Serialization;
+using System.Text.Json;
+
+namespace Zepwire.Shared.Extensions;
+
+public static class DeviceExtensions
+{
+    private static JsonSerializerOptions _serializerOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    /// <summary>
+    /// A helper method for creating a DeviceClientDto from a Device entity.
+    /// </summary>
+    /// <param name="device"></param>
+    /// <returns></returns>
+    public static DeviceClientDto ToDto(this Device device)
+    {
+        var json = JsonSerializer.Serialize(device, _serializerOptions);
+        var dto = JsonSerializer.Deserialize<DeviceClientDto>(json, _serializerOptions);
+        return dto ?? throw new SerializationException("Failed to create DTO.");
+    }
+}

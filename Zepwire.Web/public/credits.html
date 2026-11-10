@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zepwire Credits & Open-Source Licenses</title>
+    <link rel="icon" type="image/png" href="/ZepwireIcon.png" />
+    <link href="/lib/fontawesome/css/all.min.css" rel="stylesheet" />
+    <link href="/lib/fontawesome/css/brands.min.css" rel="stylesheet" />
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+        :root {
+            /* Fallback defaults (Light) */
+            --bg-app: #f1f5f9;
+            --bg-surface: #ffffff;
+            --border: #e2e8f0;
+            --text-primary: #0f172a;
+            --text-muted: #64748b;
+            --accent: #0f172a;
+            --accent-fg: #ffffff;
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        body {
+            font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+            background-color: var(--bg-app);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 40px;
+            line-height: 1.6;
+            min-height: 100vh;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 100%;
+            margin: 0;
+            padding: 0;
+        }
+
+        h1 {
+            font-size: 2.25rem;
+            font-weight: 800;
+            margin-bottom: 8px;
+            letter-spacing: -0.025em;
+            color: var(--text-primary);
+        }
+
+        .subtitle {
+            color: var(--text-muted);
+            margin-bottom: 32px;
+            font-size: 1.05rem;
+            font-weight: 400;
+        }
+
+        /* Bento Grid Container */
+        .bento-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 24px;
+        }
+
+        /* Bento Cards styling */
+        .bento-card {
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 28px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05);
+        }
+
+        .bento-card:hover {
+            box-shadow: 0 10px 20px -10px rgba(0, 0, 0, 0.08);
+            border-color: var(--accent);
+        }
+
+        /* Developer Hero Bento Specifics */
+        .developer-hero-card {
+            background-color: var(--bg-surface);
+        }
+
+        .hero-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 16px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .hero-header h2 {
+            font-size: 1.5rem;
+            font-weight: 800;
+            margin: 0;
+            color: var(--text-primary);
+        }
+
+        .github-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background-color: var(--accent);
+            color: var(--accent-fg);
+            text-decoration: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .github-btn:hover {
+            box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent);
+            opacity: 0.95;
+        }
+
+        .developer-hero-card p {
+            font-size: 0.95rem;
+            color: var(--text-primary);
+            margin: 0;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 12px;
+            margin-bottom: 16px;
+        }
+
+        .project-name {
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        .license-type {
+            font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+            font-size: 0.75rem;
+            font-weight: 600;
+            background-color: var(--bg-app);
+            border: 1px solid var(--border);
+            padding: 4px 10px;
+            border-radius: 6px;
+            color: var(--text-primary);
+        }
+
+        .project-desc {
+            color: var(--text-primary);
+            font-size: 0.925rem;
+            margin-bottom: 16px;
+            flex: 1; /* Pushes license box to the bottom for uniform look */
+        }
+
+        .license-text {
+            font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+            font-size: 0.8rem;
+            background-color: var(--bg-app);
+            padding: 16px;
+            border-radius: 8px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            color: var(--text-muted);
+            height: 180px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+        }
+
+        /* Responsive Bento Grid Column Spans */
+        @media (min-width: 1024px) {
+            .bento-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+
+            .bento-hero {
+                grid-column: span 3;
+            }
+
+            .bento-wide {
+                grid-column: span 2;
+            }
+
+            .bento-narrow {
+                grid-column: span 1;
+            }
+        }
+    </style>
+    <script>
+        const THEMES = [
+            { id: 'light', vars: { '--bg-app': '#f1f5f9', '--bg-surface': '#ffffff', '--border': '#e2e8f0', '--text-primary': '#0f172a', '--text-muted': '#64748b', '--accent': '#0f172a', '--accent-fg': '#ffffff' } },
+            { id: 'dark', vars: { '--bg-app': '#0f172a', '--bg-surface': '#1e293b', '--border': '#334155', '--text-primary': '#f1f5f9', '--text-muted': '#94a3b8', '--accent': '#38bdf8', '--accent-fg': '#0f172a' } },
+            { id: 'mono', vars: { '--bg-app': '#f0f0f0', '--bg-surface': '#ffffff', '--border': '#d0d0d0', '--text-primary': '#111111', '--text-muted': '#666666', '--accent': '#111111', '--accent-fg': '#ffffff' } },
+            { id: 'paper', vars: { '--bg-app': '#f5efe6', '--bg-surface': '#fdf9f3', '--border': '#d6c9b4', '--text-primary': '#3d2b1f', '--text-muted': '#8a7560', '--accent': '#5c4a32', '--accent-fg': '#fdf9f3' } },
+            { id: 'carbon', vars: { '--bg-app': '#161616', '--bg-surface': '#262626', '--border': '#393939', '--text-primary': '#f4f4f4', '--text-muted': '#8d8d8d', '--accent': '#f4f4f4', '--accent-fg': '#161616' } },
+            { id: 'terminal', vars: { '--bg-app': '#0d0d0d', '--bg-surface': '#111111', '--border': '#003300', '--text-primary': '#00ff00', '--text-muted': '#009900', '--accent': '#00ff00', '--accent-fg': '#000000' } },
+            { id: 'vanilla', vars: { '--bg-app': '#fffbeb', '--bg-surface': '#fffff5', '--border': '#fde68a', '--text-primary': '#78350f', '--text-muted': '#a16207', '--accent': '#d97706', '--accent-fg': '#ffffff' } },
+            { id: 'matrix', vars: { '--bg-app': '#000500', '--bg-surface': '#010d01', '--border': '#003300', '--text-primary': '#00ff41', '--text-muted': '#00aa22', '--accent': '#00ff41', '--accent-fg': '#000500' } },
+            { id: 'hacker', vars: { '--bg-app': '#0a0a0a', '--bg-surface': '#121212', '--border': '#2a0000', '--text-primary': '#ff3300', '--text-muted': '#aa2200', '--accent': '#ff3300', '--accent-fg': '#0a0a0a' } },
+            { id: 'classic', vars: { '--bg-app': '#eef2f7', '--bg-surface': '#ffffff', '--border': '#cbd5e1', '--text-primary': '#1e293b', '--text-muted': '#64748b', '--accent': '#1a3a6b', '--accent-fg': '#ffffff' } },
+            { id: 'dim', vars: { '--bg-app': '#1e2433', '--bg-surface': '#242c3d', '--border': '#2e3a52', '--text-primary': '#dde6f4', '--text-muted': '#7890a8', '--accent': '#7dd3fc', '--accent-fg': '#1e2433' } },
+            { id: 'lights-out', vars: { '--bg-app': '#000000', '--bg-surface': '#0a0a0a', '--border': '#1a1a1a', '--text-primary': '#ffffff', '--text-muted': '#666666', '--accent': '#ffffff', '--accent-fg': '#000000' } },
+            { id: 'sun', vars: { '--bg-app': '#fffbf0', '--bg-surface': '#ffffff', '--border': '#fde68a', '--text-primary': '#1c1917', '--text-muted': '#78716c', '--accent': '#f59e0b', '--accent-fg': '#ffffff' } },
+            { id: 'moon', vars: { '--bg-app': '#1a1b2e', '--bg-surface': '#252741', '--border': '#2e3058', '--text-primary': '#e8e9ff', '--text-muted': '#7c7fac', '--accent': '#a78bfa', '--accent-fg': '#1a1b2e' } },
+            { id: 'dawn', vars: { '--bg-app': '#fff1f0', '--bg-surface': '#ffffff', '--border': '#fecaca', '--text-primary': '#1c1917', '--text-muted': '#a8745b', '--accent': '#fb923c', '--accent-fg': '#ffffff' } },
+            { id: 'dusk', vars: { '--bg-app': '#2d1b4e', '--bg-surface': '#3d2563', '--border': '#4c2f76', '--text-primary': '#f5e6ff', '--text-muted': '#a878c8', '--accent': '#c084fc', '--accent-fg': '#2d1b4e' } },
+            { id: 'midnight', vars: { '--bg-app': '#0a0a1a', '--bg-surface': '#10102a', '--border': '#1e1e40', '--text-primary': '#e0e7ff', '--text-muted': '#6366f1', '--accent': '#818cf8', '--accent-fg': '#0a0a1a' } },
+            { id: 'sunrise', vars: { '--bg-app': '#fff7ed', '--bg-surface': '#ffffff', '--border': '#fed7aa', '--text-primary': '#431407', '--text-muted': '#9a5a2a', '--accent': '#f97316', '--accent-fg': '#ffffff' } },
+            { id: 'sunset', vars: { '--bg-app': '#4a0d2a', '--bg-surface': '#6b1442', '--border': '#831843', '--text-primary': '#ffe4e6', '--text-muted': '#fda4af', '--accent': '#fb7185', '--accent-fg': '#4a0d2a' } },
+            { id: 'eclipse', vars: { '--bg-app': '#18181b', '--bg-surface': '#27272a', '--border': '#3f3f46', '--text-primary': '#fafafa', '--text-muted': '#a1a1aa', '--accent': '#facc15', '--accent-fg': '#18181b' } },
+            { id: 'cloud', vars: { '--bg-app': '#f0f4ff', '--bg-surface': '#ffffff', '--border': '#bfdbfe', '--text-primary': '#1e3a5f', '--text-muted': '#5b7fa6', '--accent': '#3b82f6', '--accent-fg': '#ffffff' } },
+            { id: 'charcoal', vars: { '--bg-app': '#2b2b2b', '--bg-surface': '#3a3a3a', '--border': '#4a4a4a', '--text-primary': '#e2e2e2', '--text-muted': '#a0a0a0', '--accent': '#e2e2e2', '--accent-fg': '#2b2b2b' } },
+            { id: 'alabaster', vars: { '--bg-app': '#fafaf8', '--bg-surface': '#ffffff', '--border': '#e7e5e4', '--text-primary': '#292524', '--text-muted': '#78716c', '--accent': '#44403c', '--accent-fg': '#ffffff' } },
+            { id: 'obsidian', vars: { '--bg-app': '#0c0c0e', '--bg-surface': '#16161a', '--border': '#242629', '--text-primary': '#fffffe', '--text-muted': '#72757e', '--accent': '#7f5af0', '--accent-fg': '#fffffe' } },
+            { id: 'neon', vars: { '--bg-app': '#050012', '--bg-surface': '#0d0023', '--border': '#1a003a', '--text-primary': '#ffffff', '--text-muted': '#cc99ff', '--accent': '#ff00ff', '--accent-fg': '#050012' } }
+        ];
+
+        function applyActiveTheme() {
+            try {
+                const savedThemeId = localStorage.getItem('at_theme') || 'light';
+                const theme = THEMES.find(t => t.id === savedThemeId) || THEMES[0];
+                const root = document.documentElement;
+                for (const [key, value] of Object.entries(theme.vars)) {
+                    root.style.setProperty(key, value);
+                }
+            } catch (e) {
+                console.error('Failed to load portal theme preferences:', e);
+            }
+        }
+
+        // Apply immediately
+        applyActiveTheme();
+
+        // Sync if storage changes in another tab
+        window.addEventListener('storage', (e) => {
+            if (e.key === 'at_theme') {
+                applyActiveTheme();
+            }
+        });
+    </script>
+</head>
+
+<body>
+    <div class="container">
+        <h1>Credits & Licenses</h1>
+        <p class="subtitle">Zepwire is built using open-source libraries. We are grateful to the following projects:</p>
+
+        <div class="bento-grid">
+            <!-- Developer Hero Section (Bento Spans 3 columns) -->
+            <div class="bento-card developer-hero-card bento-hero">
+                <div class="hero-header">
+                    <h2>Developed by flynn-1</h2>
+                    <a href="https://github.com/flynn-1" target="_blank" class="github-btn">
+                        <i class="fab fa-github"></i> GitHub Profile
+                    </a>
+                </div>
+                <p>Zepwire is a cross-platform Remote Monitoring & Management (RMM) platform developed to enable secure remote desktop casting, unattended client access, and automated task administration across Windows, macOS, and Linux systems.</p>
+            </div>
+
+            <!-- SkiaSharp (Bento Spans 2 columns) -->
+            <div class="bento-card bento-wide">
+                <div class="card-header">
+                    <span class="project-name">SkiaSharp</span>
+                    <span class="license-type">MIT License</span>
+                </div>
+                <div class="project-desc">Provides powerful 2D cross-platform graphics capabilities for remote screen rendering.</div>
+                <div class="license-text">Copyright (c) 2015-2016 Xamarin Inc.
+Copyright (c) 2017-2018 Microsoft Corp.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions...</div>
+            </div>
+
+            <!-- SignalR Client (Bento Spans 1 column) -->
+            <div class="bento-card bento-narrow">
+                <div class="card-header">
+                    <span class="project-name">SignalR Client</span>
+                    <span class="license-type">Apache 2.0</span>
+                </div>
+                <div class="project-desc">Real-time bidirectional gateway hub communication framework.</div>
+                <div class="license-text">Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0</div>
+            </div>
+
+            <!-- Avalonia UI (Bento Spans 1 column) -->
+            <div class="bento-card bento-narrow">
+                <div class="card-header">
+                    <span class="project-name">Avalonia UI</span>
+                    <span class="license-type">MIT License</span>
+                </div>
+                <div class="project-desc">Cross-platform XAML-based UI framework powering the unattended client and chat windows.</div>
+                <div class="license-text">Copyright (c) 2013-2023 AvaloniaUI OÜ.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction...</div>
+            </div>
+
+            <!-- Lucide React Icons (Bento Spans 2 columns) -->
+            <div class="bento-card bento-wide">
+                <div class="card-header">
+                    <span class="project-name">Lucide React Icons</span>
+                    <span class="license-type">ISC License</span>
+                </div>
+                <div class="project-desc">Provides the clean, modern vector icons used across the admin portal.</div>
+                <div class="license-text">Copyright (c) 2022, Lucide Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted...</div>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>

@@ -1,0 +1,41 @@
+--- a/Zepwire.Web/src/components/CustomSelect.tsx
++++ b/Zepwire.Web/src/components/CustomSelect.tsx
+@@ -40,8 +40,7 @@ export default function CustomSelect({
+   buttonClassName = '',
+   menuClassName = '',
+   disabled = false,
+-  searchable,
+-  theme: _theme = 'light'
++  searchable
+ }: CustomSelectProps) {
+   const [isOpen, setIsOpen] = useState(false);
+   const [searchTerm, setSearchTerm] = useState('');
+@@ -141,13 +140,26 @@ export default function CustomSelect({
+     return () => document.removeEventListener('mousedown', handleClickOutside);
+   }, []);
+ 
++  // Close on Escape key press
++  useEffect(() => {
++    if (!isOpen) return;
++
++    const handleKeyDown = (e: KeyboardEvent) => {
++      if (e.key === 'Escape') {
++        e.preventDefault();
++        setIsOpen(false);
++      }
++    };
++
++    window.addEventListener('keydown', handleKeyDown);
++    return () => window.removeEventListener('keydown', handleKeyDown);
++  }, [isOpen]);
++
+   const selectedOption = useMemo(() => {
+     const valLower = (value || '').trim().toLowerCase();
+     const found = options.find(o => o.value.trim().toLowerCase() === valLower);
+     if (found) return found;
+     if (value) return { value, label: value };
+-    return options[0] || { value: '', label: placeholder };
++    return { value: '', label: placeholder };
+   }, [options, value, placeholder]);
+ 
+   const filteredOptions = useMemo(() => {

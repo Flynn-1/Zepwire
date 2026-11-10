@@ -1,0 +1,25 @@
+**/.git
+**/.github
+**/.vs
+**/.vscode
+**/.kilo
+**/bin
+**/obj
+**/node_modules
+**/build_output
+**/Backups
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/docs
+**/Utilities
+**/Zepwire.msi
+**/*.wixpdb
+**/.dockerignore
+**/*.user
+scratch/
+**/Tests
+
+# CRITICAL WHITELIST: Never ignore client installers, scripts, and binaries inside Content/
+!Server/wwwroot/Content/**
+!**/Server/wwwroot/Content/**

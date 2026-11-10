@@ -1,0 +1,20 @@
+# ============================================================
+# Zepwire — DEVELOPMENT ONLY overrides
+# ============================================================
+# Adds Adminer (DB GUI) on localhost:8080 ONLY.
+#
+# Usage (local dev):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# NEVER use this file in production.
+# ============================================================
+
+services:
+  db-gui:
+    image: adminer:4.8.1
+    container_name: zepwire-db-gui
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"    # Bound to localhost ONLY — not exposed on network
+    networks:
+      - zepwire

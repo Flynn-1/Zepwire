@@ -1,0 +1,563 @@
+using Microsoft.AspNetCore.Mvc;
+using Zepwire.Server.Auth;
+using Zepwire.Server.Extensions;
+using Zepwire.Server.Services;
+using Zepwire.Shared.Extensions;
+using Zepwire.Shared.Models;
+using Zepwire.Shared.Services;
+using Zepwire.Shared.Utilities;
+using System.Text;
+using FileIO = System.IO.File;
+
+namespace Zepwire.Server.API;
+
+[Route("api/[controller]")]
+[ApiController]
+public class ClientDownloadsController : ControllerBase
+{
+    private readonly IDataService _dataService;
+    private readonly IEmbeddedServerDataProvider _embeddedDataSearcher;
+    private readonly SemaphoreSlim _fileLock = new(1, 1);
+    private readonly IWebHostEnvironment _hostEnv;
+    private readonly ILogger<ClientDownloadsController> _logger;
+    private readonly IMsiPatcherService _msiPatcher;
+
+    public ClientDownloadsController(
+        IWebHostEnvironment hostEnv,
+        IEmbeddedServerDataProvider embeddedDataSearcher,
+        IDataService dataService,
+        ILogger<ClientDownloadsController> logger,
+        IMsiPatcherService msiPatcher)
+    {
+        _hostEnv = hostEnv;
+        _embeddedDataSearcher = embeddedDataSearcher;
+        _dataService = dataService;
+        _logger = logger;
+        _msiPatcher = msiPatcher;
+    }
+
+    [HttpGet("version")]
+    public IActionResult GetAgentVersion()
+    {
+        var version = AppVersionHelper.GetAppVersion("7.8.0");
+        return Ok(new { version });
+    }
+
+    [HttpGet("desktop/{platformID}")]
+    public async Task<IActionResult> GetDesktop(string platformID)
+    {
+        switch (platformID)
+        {
+            case "WindowsDesktop-x64":
+                {
+                    var filePath = Path.Combine("Content", "Win-x64", "Zepwire_Desktop.exe");
+                    return await GetDesktopFile(filePath);
+                }
+            case "WindowsDesktop-x86":
+                {
+                    var filePath = Path.Combine("Content", "Win-x86", "Zepwire_Desktop.exe");
+                    return await GetDesktopFile(filePath);
+                }
+            case "UbuntuDesktop":
+                {
+                    var filePath = Path.Combine("Content", "Linux-x64", "Zepwire_Desktop");
+                    return await GetDesktopFile(filePath);
+                }
+            case "MacOS-x64":
+                {
+                    var filePath = Path.Combine("Content", "MacOS-x64", "Zepwire_Desktop.zip");
+                    return await GetDesktopFile(filePath);
+                }
+            case "MacOS-arm64":
+                {
+                    var filePath = Path.Combine("Content", "MacOS-arm64", "Zepwire_Desktop.zip");
+                    return await GetDesktopFile(filePath);
+                }
+            default:
+                return NotFound();
+        }
+    }
+
+
+    [HttpGet("desktop/{platformId}/{organizationId}")]
+    public async Task<IActionResult> GetDesktop(string platformId, string organizationId)
+    {
+        switch (platformId)
+        {
+            case "WindowsDesktop-x64":
+                {
+                    var filePath = Path.Combine("Content", "Win-x64", "Zepwire_Desktop.exe");
+                    return await GetDesktopFile(filePath, organizationId);
+                }
+            case "WindowsDesktop-x86":
+                {
+                    var filePath = Path.Combine("Content", "Win-x86", "Zepwire_Desktop.exe");
+                    return await GetDesktopFile(filePath, organizationId);
+                }
+            case "UbuntuDesktop":
+                {
+                    var filePath = Path.Combine("Content", "Linux-x64", "Zepwire_Desktop");
+                    return await GetDesktopFile(filePath, organizationId);
+                }
+            case "MacOS-x64":
+                {
+                    var filePath = Path.Combine("Content", "MacOS-x64", "Zepwire_Desktop.zip");
+                    return await GetDesktopFile(filePath, organizationId);
+                }
+            case "MacOS-arm64":
+                {
+                    var filePath = Path.Combine("Content", "MacOS-arm64", "Zepwire_Desktop.zip");
+                    return await GetDesktopFile(filePath, organizationId);
+                }
+            default:
+                return NotFound();
+        }
+    }
+
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("downloads")]
+    [HttpGet("{platformID}")]
+    public async Task<IActionResult> GetInstaller(string platformID)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+        return await GetInstallFile(orgId, platformID);
+    }
+
+    [HttpGet("{platformId}/{organizationId}")]
+    public async Task<IActionResult> GetInstaller(string platformId, string organizationId)
+    {
+        // 1. Strict format validation: organizationId must be a valid GUID
+        if (string.IsNullOrWhiteSpace(organizationId) || !Guid.TryParse(organizationId, out var parsedOrgGuid))
+        {
+            _logger.LogWarning("Rejecting installer download: Invalid organizationId format '{OrgId}'.", organizationId);
+            return BadRequest("Invalid organization identifier format. A valid GUID is required.");
+        }
+
+        // 2. Database validation using accurate IDataService signature
+        var orgResult = await _dataService.GetOrganizationById(parsedOrgGuid.ToString());
+        if (!orgResult.IsSuccess || orgResult.Value == null)
+        {
+            return NotFound("Organization not found.");
+        }
+
+        return await GetInstallFile(parsedOrgGuid.ToString(), platformId);
+    }
+
+    [HttpGet("WindowsMsiInstaller/{organizationId}")]
+    public async Task<IActionResult> GetWindowsMsiInstaller(string? organizationId)
+    {
+        await LogRequest(nameof(GetWindowsMsiInstaller));
+        var defaultOrg = await _dataService.GetDefaultOrganization();
+
+        // Keep the real org ID — the agent needs it to register against the correct org.
+        if (defaultOrg.IsSuccess &&
+            defaultOrg.Value.ID.Equals(organizationId, StringComparison.OrdinalIgnoreCase))
+        {
+            organizationId = defaultOrg.Value.ID;
+        }
+
+        var serverUrl = await GetServerUrl();
+
+        // Locate the base (unpatched) agent MSI on disk.
+        var baseMsiPath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire_Agent.msi");
+        if (!System.IO.File.Exists(baseMsiPath))
+        {
+            return Content("""
+                <!DOCTYPE html>
+                <html lang="en">
+                <head>
+                  <meta charset="UTF-8" />
+                  <link rel="icon" type="image/png" href="/ZepwireIcon.png" />
+                  <title>Zepwire - Download Error</title>
+                  <style>
+                    body { background:#0f172a; color:#f1f5f9; font-family:system-ui,sans-serif;
+                           display:flex; align-items:center; justify-content:center; height:100vh; margin:0; }
+                    .box { text-align:center; }
+                    h1 { font-size:1.5rem; margin-bottom:.5rem; }
+                    p { color:#94a3b8; }
+                  </style>
+                </head>
+                <body>
+                  <div class="box">
+                    <h1>⚠️ Installer Not Found</h1>
+                    <p>Base agent MSI not found on server. Please rebuild the installer.</p>
+                  </div>
+                </body>
+                </html>
+                """, "text/html");
+        }
+
+
+        try
+        {
+            // Patch a temporary copy of the MSI so HOSTURL and ORGID are baked
+            // directly into the Property table.  The user can then simply double-click
+            // the downloaded file — no command-line arguments required.
+            var patchedBytes = await _msiPatcher.CreatePatchedMsiAsync(
+                baseMsiPath, serverUrl, organizationId ?? string.Empty);
+
+            return File(patchedBytes, "application/octet-stream", "Zepwire_Agent.msi");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not patch agent MSI for download, falling back to base unpatched installer.");
+            var fallbackBytes = await FileIO.ReadAllBytesAsync(baseMsiPath);
+            return File(fallbackBytes, "application/octet-stream", "Zepwire_Agent.msi");
+        }
+    }
+
+    [HttpGet("WindowsExeInstaller")]
+    [HttpGet("WindowsExeInstaller/{organizationId?}")]
+    public async Task<IActionResult> GetWindowsExeInstaller(string? organizationId = null)
+    {
+        await LogRequest(nameof(GetWindowsExeInstaller));
+        var defaultOrg = await _dataService.GetDefaultOrganization();
+
+        if (string.IsNullOrEmpty(organizationId) || organizationId.Equals("default", StringComparison.OrdinalIgnoreCase))
+        {
+            if (defaultOrg.IsSuccess)
+            {
+                organizationId = defaultOrg.Value.ID;
+            }
+        }
+        else if (defaultOrg.IsSuccess &&
+            defaultOrg.Value.ID.Equals(organizationId, StringComparison.OrdinalIgnoreCase))
+        {
+            organizationId = defaultOrg.Value.ID;
+        }
+
+        var baseExePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire_Agent.exe");
+        if (!FileIO.Exists(baseExePath))
+        {
+            return Content("""
+                <!DOCTYPE html>
+                <html lang="en">
+                <head>
+                  <meta charset="UTF-8" />
+                  <link rel="icon" type="image/png" href="/ZepwireIcon.png" />
+                  <title>Zepwire - Download Error</title>
+                  <style>
+                    body { background:#0f172a; color:#f1f5f9; font-family:system-ui,sans-serif;
+                           display:flex; align-items:center; justify-content:center; height:100vh; margin:0; }
+                    .box { text-align:center; }
+                    h1 { font-size:1.5rem; margin-bottom:.5rem; }
+                    p { color:#94a3b8; }
+                  </style>
+                </head>
+                <body>
+                  <div class="box">
+                    <h1>⚠️ Installer Not Found</h1>
+                    <p>Base agent EXE not found on server. Please rebuild the installer.</p>
+                  </div>
+                </body>
+                </html>
+                """, "text/html");
+        }
+
+        var serverUrl = await GetServerUrl();
+        var patchedBytes = await GetPatchedExeBytes(baseExePath, serverUrl, organizationId ?? string.Empty);
+        return File(patchedBytes, "application/octet-stream", "Zepwire_Agent.exe");
+    }
+
+    [HttpGet("MacOSUninstaller")]
+    [HttpGet("MacOSUninstall")]
+    [HttpGet("MacOSUninstaller/{organizationId?}")]
+    public async Task<IActionResult> GetMacOSUninstaller(string? organizationId = null)
+    {
+        await LogRequest(nameof(GetMacOSUninstaller));
+        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "uninstall-mac.sh");
+        if (!FileIO.Exists(filePath))
+        {
+            return NotFound();
+        }
+        var fileBytes = await FileIO.ReadAllBytesAsync(filePath);
+        return File(fileBytes, "application/x-sh", "uninstall-mac.sh");
+    }
+
+    private async Task<byte[]> GetPatchedExeBytes(string baseExePath, string serverUrl, string organizationId)
+    {
+        var fileBytes = await FileIO.ReadAllBytesAsync(baseExePath);
+        var trailer = $"[ZEPWIRE_CONFIG:HOST={serverUrl};ORG={organizationId}]###ZEPWIRE_CONFIG_V1###";
+        var trailerBytes = Encoding.UTF8.GetBytes(trailer);
+
+        var resultBytes = new byte[fileBytes.Length + trailerBytes.Length];
+        Buffer.BlockCopy(fileBytes, 0, resultBytes, 0, fileBytes.Length);
+        Buffer.BlockCopy(trailerBytes, 0, resultBytes, fileBytes.Length, trailerBytes.Length);
+        return resultBytes;
+    }
+
+    private async Task<IActionResult> GetBashInstaller(string fileName, string organizationId)
+    {
+        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", fileName);
+        if (!FileIO.Exists(filePath))
+        {
+            return NotFound();
+        }
+
+        var fileContents = new List<string>();
+        fileContents.AddRange(await FileIO.ReadAllLinesAsync(filePath));
+
+        var hostIndex = fileContents.IndexOf("HostName=");
+        var orgIndex = fileContents.IndexOf("Organization=");
+
+        var serverUrl = await GetServerUrl();
+
+        if (hostIndex >= 0) fileContents[hostIndex] = $"HostName=\"{serverUrl}\"";
+        if (orgIndex >= 0) fileContents[orgIndex] = $"Organization=\"{organizationId}\"";
+        var fileBytes = Encoding.UTF8.GetBytes(string.Join("\n", fileContents));
+        return File(fileBytes, "application/octet-stream", fileName);
+    }
+
+    private async Task<IActionResult> GetBinInstaller(string fileName, string organizationId)
+    {
+        var binPath = Path.Combine(_hostEnv.WebRootPath, "Content", fileName);
+        if (!FileIO.Exists(binPath))
+        {
+            return NotFound();
+        }
+
+        var allBytes = await FileIO.ReadAllBytesAsync(binPath);
+        var serverUrl = await GetServerUrl();
+
+        // Convert the beginning of the file to string to search for marker
+        var textContent = Encoding.UTF8.GetString(allBytes);
+        var markerIndex = textContent.IndexOf("::tar::$");
+
+        if (markerIndex < 0)
+        {
+            // Fallback: return unpatched binary file
+            return File(allBytes, "application/octet-stream", fileName);
+        }
+
+        // Split text header and binary payload
+        var headerText = textContent.Substring(0, markerIndex);
+        var payloadMarkerBytes = Encoding.UTF8.GetBytes("::tar::$\n");
+        var headerByteCount = Encoding.UTF8.GetByteCount(headerText) + payloadMarkerBytes.Length;
+
+        // Replace HostName and Organization in header
+        headerText = headerText.Replace("HostName=\"\"", $"HostName=\"{serverUrl}\"");
+        headerText = headerText.Replace("Organization=\"\"", $"Organization=\"{organizationId}\"");
+
+        var modifiedHeaderBytes = Encoding.UTF8.GetBytes(headerText + "::tar::$\n");
+        var payloadByteLength = allBytes.Length - headerByteCount;
+
+        if (payloadByteLength <= 0)
+        {
+            return File(allBytes, "application/octet-stream", fileName);
+        }
+
+        var resultBytes = new byte[modifiedHeaderBytes.Length + payloadByteLength];
+        Buffer.BlockCopy(modifiedHeaderBytes, 0, resultBytes, 0, modifiedHeaderBytes.Length);
+        Buffer.BlockCopy(allBytes, headerByteCount, resultBytes, modifiedHeaderBytes.Length, payloadByteLength);
+
+        return File(resultBytes, "application/octet-stream", fileName);
+    }
+
+    private async Task<IActionResult> GetDesktopFile(string relativeFilePath, string? organizationId = null)
+    {
+        await LogRequest(nameof(GetDesktopFile));
+        var defaultOrg = await _dataService.GetDefaultOrganization();
+
+        // The default org will be used if unspecified, so might as well save the
+        // space in the file name.
+        if (defaultOrg.IsSuccess && 
+            defaultOrg.Value.ID.Equals(organizationId, StringComparison.OrdinalIgnoreCase))
+        {
+            organizationId = null;
+        }
+
+        var serverUrl = await GetServerUrl();
+
+        var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
+        var fileName = _embeddedDataSearcher.GetEncodedFileName(relativeFilePath, embeddedData);
+        return File(relativeFilePath, "application/octet-stream", fileName);
+    }
+
+    private async Task<IActionResult> GetInstallFile(string organizationId, string platformID)
+    {
+        var settings = await _dataService.GetSettings();
+        await LogRequest(nameof(GetInstallFile));
+
+        if (!await _fileLock.WaitAsync(TimeSpan.FromSeconds(15)))
+        {
+            return StatusCode(StatusCodes.Status408RequestTimeout);
+        }
+
+        try
+        {
+            switch (platformID)
+            {
+                case "WindowsExeInstaller":
+                case "WindowsExe":
+                    {
+                        var baseExePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire_Agent.exe");
+                        if (!FileIO.Exists(baseExePath))
+                        {
+                            return NotFound();
+                        }
+                        var serverUrl = await GetServerUrl();
+                        var patchedBytes = await GetPatchedExeBytes(baseExePath, serverUrl, organizationId ?? string.Empty);
+                        return File(patchedBytes, "application/octet-stream", "Zepwire_Agent.exe");
+                    }
+                case "WindowsInstaller":
+                    {
+                        var serverUrl = await GetServerUrl();
+
+                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Install-Zepwire.ps1");
+                        if (!FileIO.Exists(filePath))
+                        {
+                            return NotFound();
+                        }
+                        
+                        var fileContents = await FileIO.ReadAllLinesAsync(filePath);
+                        var hostIndex = fileContents.IndexWhere(x => 
+                            x.Contains("[string]$HostName = $null", StringComparison.OrdinalIgnoreCase));
+                        var orgIndex = fileContents.IndexWhere(x => 
+                            x.Contains("[string]$Organization = $null", StringComparison.OrdinalIgnoreCase));
+
+                        if (hostIndex < 0 || orgIndex < 0)
+                        {
+                            return NotFound();
+                        }
+
+                        fileContents[hostIndex] = $"[string]$HostName = \"{serverUrl}\"";
+                        fileContents[orgIndex] = $"[string]$Organization = \"{organizationId}\"";
+                        var fileBytes = Encoding.UTF8.GetBytes(string.Join("\n", fileContents));
+
+                        return File(fileBytes, "application/octet-stream", "Install-Zepwire.ps1");
+                    }
+                case "LinuxInstaller-x64":
+                case "LinuxBin":
+                case "LinuxAgent":
+                case "ManjaroInstaller-x64":
+                case "UbuntuInstaller-x64":
+                    {
+                        var binPath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire_LinuxAgent_x64.bin");
+                        if (FileIO.Exists(binPath))
+                        {
+                            return await GetBinInstaller("Zepwire_LinuxAgent_x64.bin", organizationId);
+                        }
+                        var fileName = platformID.Contains("Manjaro") ? "Install-Manjaro-x64.sh" : "Install-Ubuntu-x64.sh";
+                        return await GetBashInstaller(fileName, organizationId);
+                    }
+                case "MacOSInstaller-x64":
+                    {
+                        var fileName = "Install-MacOS-x64.sh";
+
+                        return await GetBashInstaller(fileName, organizationId);
+                    }
+                case "MacOSInstaller-arm64":
+                    {
+                        var fileName = "Install-MacOS-arm64.sh";
+
+                        return await GetBashInstaller(fileName, organizationId);
+                    }
+                case "MacOSPkg-arm64":
+                    {
+                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-arm64.pkg");
+                        if (FileIO.Exists(filePath))
+                        {
+                            var serverUrl = await GetServerUrl();
+                            var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
+                            var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
+                            return PhysicalFile(filePath, "application/octet-stream", fileName);
+                        }
+                        return NotFound();
+                    }
+                case "MacOSDmg-arm64":
+                    {
+                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-arm64.dmg");
+                        if (FileIO.Exists(filePath))
+                        {
+                            var serverUrl = await GetServerUrl();
+                            var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
+                            var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
+                            return PhysicalFile(filePath, "application/octet-stream", fileName);
+                        }
+                        return NotFound();
+                    }
+                case "MacOSPkg-x64":
+                    {
+                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-x64.pkg");
+                        if (FileIO.Exists(filePath))
+                        {
+                            var serverUrl = await GetServerUrl();
+                            var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
+                            var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
+                            return PhysicalFile(filePath, "application/octet-stream", fileName);
+                        }
+                        return NotFound();
+                    }
+                case "MacOSDmg-x64":
+                    {
+                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-x64.dmg");
+                        if (FileIO.Exists(filePath))
+                        {
+                            var serverUrl = await GetServerUrl();
+                            var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
+                            var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
+                            return PhysicalFile(filePath, "application/octet-stream", fileName);
+                        }
+                        return NotFound();
+                    }
+                case "MacOSUninstaller":
+                case "MacOSUninstall":
+                    {
+                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "uninstall-mac.sh");
+                        if (FileIO.Exists(filePath))
+                        {
+                            var fileBytes = await FileIO.ReadAllBytesAsync(filePath);
+                            return File(fileBytes, "application/x-sh", "uninstall-mac.sh");
+                        }
+                        return NotFound();
+                    }
+                default:
+                    return BadRequest();
+            }
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    private async Task LogRequest(string methodName)
+    {
+        var settings = await _dataService.GetSettings();
+        if (settings.UseHttpLogging)
+        {
+            var ip = Request.HttpContext.Connection.RemoteIpAddress;
+            if (ip?.IsIPv4MappedToIPv6 == true)
+            {
+                ip = ip.MapToIPv4();
+            }
+
+            var effectiveScheme = settings.ForceClientHttps ? "https" : Request.Scheme;
+
+            _logger.LogInformation(
+                "Started client download via {methodName}.  Effective Scheme: {scheme}.  Effective Host: {host}.  Remote IP: {ip}.",
+                methodName,
+                effectiveScheme,
+                Request.Host,
+                $"{ip}");
+        }
+    }
+
+    private async Task<string> GetServerUrl()
+    {
+        var settings = await _dataService.GetSettings();
+        var effectiveScheme = settings.ForceClientHttps ? "https" : Request.Scheme;
+        var host = Request.Host.Value;
+        
+        // Map Vite dev server proxy port 3000 to ASP.NET Core backend port 5000
+        if (host.Contains(":3000"))
+        {
+            host = host.Replace(":3000", ":5000");
+        }
+        
+        return $"{effectiveScheme}://{host}";
+    }
+}

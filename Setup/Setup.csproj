@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Zepwire_Agent</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('zepwireIcon.ico')">zepwireIcon.ico</ApplicationIcon>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>AnyCPU;x64</Platforms>
+  </PropertyGroup>
+
+  <Target Name="ZipPayloads" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <DesktopFiles Include="$(MSBuildProjectDirectory)\..\Desktop.Win\bin\$(Configuration)\net8.0-windows\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DesktopFiles)" DestinationFolder="$(MSBuildProjectDirectory)\..\Agent\bin\$(Configuration)\net8.0-windows\Desktop\%(RecursiveDir)" Condition="Exists('$(MSBuildProjectDirectory)\..\Desktop.Win\bin\$(Configuration)\net8.0-windows')" />
+    
+    <PropertyGroup>
+      <AgentPublishDir>$(MSBuildProjectDirectory)\..\Agent\bin\$(Configuration)\net8.0-windows\win-x64\publish</AgentPublishDir>
+      <AgentBuildDir>$(MSBuildProjectDirectory)\..\Agent\bin\$(Configuration)\net8.0-windows</AgentBuildDir>
+      <AgentSourceDir Condition="Exists('$(AgentPublishDir)')">$(AgentPublishDir)</AgentSourceDir>
+      <AgentSourceDir Condition="!Exists('$(AgentPublishDir)') AND Exists('$(AgentBuildDir)')">$(AgentBuildDir)</AgentSourceDir>
+      <AgentSourceDir Condition="!Exists('$(AgentPublishDir)') AND !Exists('$(AgentBuildDir)')">$(AgentBuildDir)</AgentSourceDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(AgentSourceDir)" />
+
+    <ZipDirectory SourceDirectory="$(AgentSourceDir)" DestinationFile="$(MSBuildProjectDirectory)\AgentPayload.zip" Overwrite="true" />
+  </Target>
+
+  <ItemGroup>
+    <EmbeddedResource Include="AgentPayload.zip" LogicalName="Zepwire.Setup.AgentPayload.zip" />
+    <EmbeddedResource Include="zepwireLogo.png" Condition="Exists('zepwireLogo.png')" />
+  </ItemGroup>
+
+  <Target Name="PublishToContent" AfterTargets="Publish">
+    <Copy SourceFiles="$(PublishDir)Zepwire_Agent.exe" DestinationFolder="$(MSBuildProjectDirectory)\..\Server\wwwroot\Content\" ContinueOnError="true" />
+    <Copy SourceFiles="$(PublishDir)Zepwire_Agent.exe" DestinationFolder="$(MSBuildProjectDirectory)\..\Zepwire.Web\public\Content\" ContinueOnError="true" />
+  </Target>
+
+</Project>

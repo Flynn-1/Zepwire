@@ -1,0 +1,237 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+using Zepwire.Server.API;
+using Zepwire.Server.Data;
+using Zepwire.Server.Hubs;
+using Zepwire.Server.Services;
+using Zepwire.Shared.Entities;
+using System.Security.Claims;
+using System.Threading.Tasks;
+
+namespace Zepwire.Server.Tests;
+
+#pragma warning disable CS0618 // Type or member is obsolete
+
+[TestClass]
+public class LoginControllerTests
+{
+    private TestData _testData = null!;
+    private LoginController _controller = null!;
+    private UserManager<ZepwireUser> _userManager = null!;
+
+    [TestInitialize]
+    public async Task Init()
+    {
+        _testData = new TestData();
+        await _testData.Init();
+
+        _userManager = IoCActivator.ServiceProvider.GetRequiredService<UserManager<ZepwireUser>>();
+        var signInManager = IoCActivator.ServiceProvider.GetRequiredService<SignInManager<ZepwireUser>>();
+        var dataService = IoCActivator.ServiceProvider.GetRequiredService<IDataService>();
+        var desktopHub = new Mock<IHubContext<DesktopHub>>().Object;
+        var viewerHub = new Mock<IHubContext<ViewerHub>>().Object;
+        var rcCache = new Mock<IRemoteControlSessionCache>().Object;
+        var logger = new Mock<ILogger<LoginController>>().Object;
+        var appDbFactory = IoCActivator.ServiceProvider.GetRequiredService<IAppDbFactory>();
+        var cache = new Mock<IDistributedCache>().Object;
+        var emailSender = new Mock<IEmailSenderEx>().Object;
+
+        _controller = new LoginController(signInManager, dataService, desktopHub, rcCache, viewerHub, logger, appDbFactory, cache, emailSender);
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+    }
+
+    [TestMethod]
+    public async Task ResetPassword_Unauthenticated_ReturnsUnauthorized()
+    {
+        // Act
+        var result = await _controller.ResetPassword(new LoginController.ResetPasswordDto
+        {
+            Email = _testData.Org1Admin1.UserName!,
+            NewPassword = "NewPassword123!"
+        });
+
+        // Assert
+        Assert.IsInstanceOfType(result, typeof(UnauthorizedResult));
+    }
+
+    [TestMethod]
+    public async Task ResetPassword_NonAdmin_ReturnsForbid()
+    {
+        // Arrange
+        var user = new ClaimsPrincipal(new ClaimsIdentity(new Claim[]
+        {
+            new Claim(ClaimTypes.Name, _testData.Org2Admin1.UserName!)
+        }, "mock"));
+
+        _controller.ControllerContext.HttpContext.User = user;
+
+        // Act
+        var result = await _controller.ResetPassword(new LoginController.ResetPasswordDto
+        {
+            Email = _testData.Org1Admin1.UserName!,
+            NewPassword = "NewPassword123!"
+        });
+
+        // Assert
+        Assert.IsInstanceOfType(result, typeof(ForbidResult));
+    }
+
+    [TestMethod]
+    public async Task VerifyResetEmail_NonexistentUser_Returns200()
+    {
+        // Act
+        var result = await _controller.VerifyResetEmail("nonexistent@test.com") as OkObjectResult;
+
+        // Assert
+        Assert.IsNotNull(result);
+        Assert.AreEqual(200, result.StatusCode);
+        
+        var jsonProp = result.Value?.GetType().GetProperty("name");
+        var nameValue = jsonProp?.GetValue(result.Value, null) as string;
+
+        Assert.AreEqual("User", nameValue, "Should return generic name for nonexistent user.");
+    }
+
+    [TestMethod]
+    public async Task Register_WhenPublicRegistrationDisabled_ReturnsBadRequest()
+    {
+        // Arrange — public registration must be off by default.
+        var dataService = IoCActivator.ServiceProvider.GetRequiredService<IDataService>();
+        var settings = await dataService.GetSettings();
+        settings.AllowPublicRegistration = false;
+        await dataService.SaveSettings(settings);
+
+        var request = new LoginController.PublicRegisterRequest
+        {
+            Email = "newuser@test.com",
+            Password = "Password123!",
+            Name = "New User"
+        };
+
+        // Act
+        var result = await _controller.Register(request);
+
+        // Assert
+        Assert.IsInstanceOfType(result, typeof(BadRequestObjectResult), "Registration must be rejected when AllowPublicRegistration is disabled.");
+    }
+
+    [TestMethod]
+    public async Task Register_WhenEnabled_DoesNotCreateServerAdmin()
+    {
+        // Arrange
+        var dataService = IoCActivator.ServiceProvider.GetRequiredService<IDataService>();
+        var settings = await dataService.GetSettings();
+        settings.AllowPublicRegistration = true;
+        await dataService.SaveSettings(settings);
+
+        var request = new LoginController.PublicRegisterRequest
+        {
+            Email = "operator@test.com",
+            Password = "Password123!",
+            Name = "Operator",
+            Role = "System Administrator" // attacker-supplied claim must be ignored
+        };
+
+        // Act
+        var result = await _controller.Register(request);
+
+        // Assert
+        Assert.IsInstanceOfType(result, typeof(OkObjectResult));
+
+        var created = await _userManager.FindByEmailAsync("operator@test.com");
+        Assert.IsNotNull(created, "User should be created when registration is enabled.");
+        Assert.IsFalse(created.IsServerAdmin, "Self-registration must never grant server-admin privileges.");
+        Assert.IsFalse(created.IsAdministrator, "Self-registration must never grant administrator privileges.");
+    }
+
+    [TestMethod]
+    public async Task CompleteAdminPasswordSetup_MissingSetupToken_ReturnsBadRequest()
+    {
+        var request = new LoginController.CompleteAdminPasswordSetupRequest
+        {
+            Email = _testData.Org1Admin1.Email!,
+            SetupToken = "",
+            NewPassword = "NewComplexPassword123!"
+        };
+
+        var result = await _controller.CompleteAdminPasswordSetup(request) as ObjectResult;
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+        Assert.IsTrue(result.Value!.ToString()!.Contains("Email, setup token, and new password are required."));
+    }
+
+    [TestMethod]
+    public async Task CompleteAdminPasswordSetup_InvalidSetupToken_ReturnsBadRequest()
+    {
+        var user = await _userManager.FindByNameAsync(_testData.Org1Admin1.UserName!);
+        Assert.IsNotNull(user);
+        user.Email = user.UserName;
+        user.IsServerAdminApproved = true;
+        await _userManager.UpdateAsync(user);
+
+        var request = new LoginController.CompleteAdminPasswordSetupRequest
+        {
+            Email = user.Email!,
+            SetupToken = "InvalidBogusToken12345",
+            NewPassword = "AttackerPassword123!"
+        };
+
+        var result = await _controller.CompleteAdminPasswordSetup(request) as ObjectResult;
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+        Assert.AreEqual("Invalid or expired setup token.", result.Value);
+    }
+
+    [TestMethod]
+    public async Task CompleteAdminPasswordSetup_ValidSetupToken_SucceedsAndRequiresSignIn()
+    {
+        var user = await _userManager.FindByNameAsync(_testData.Org1Admin1.UserName!);
+        Assert.IsNotNull(user);
+        user.Email = user.UserName;
+        user.IsServerAdminApproved = true;
+        await _userManager.UpdateAsync(user);
+
+        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(token));
+
+        var request = new LoginController.CompleteAdminPasswordSetupRequest
+        {
+            Email = user.Email!,
+            SetupToken = token,
+            NewPassword = "NewValidComplexPassword123!"
+        };
+
+        var actionResult = await _controller.CompleteAdminPasswordSetup(request);
+        var okResult = actionResult as OkObjectResult;
+
+        Assert.IsNotNull(okResult);
+        Assert.AreEqual(StatusCodes.Status200OK, okResult.StatusCode);
+
+        var responseData = okResult.Value;
+        Assert.IsNotNull(responseData);
+        var requiresSignInProp = responseData.GetType().GetProperty("requiresSignIn")?.GetValue(responseData);
+        Assert.AreEqual(true, requiresSignInProp);
+
+        var updatedUser = await _userManager.FindByNameAsync(user.UserName!);
+        Assert.IsNotNull(updatedUser);
+        Assert.IsTrue(updatedUser.EmailConfirmed);
+        Assert.IsFalse(updatedUser.MustChangePasswordOnLogin);
+        Assert.IsNull(updatedUser.TempPassword);
+        Assert.IsNull(updatedUser.TempPasswordExpiresAt);
+
+        var passwordCheck = await _userManager.CheckPasswordAsync(updatedUser, "NewValidComplexPassword123!");
+        Assert.IsTrue(passwordCheck, "User password must be successfully updated to new password.");
+    }
+}

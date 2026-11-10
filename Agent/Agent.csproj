@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+    <OutputType>WinExe</OutputType>
+  </PropertyGroup>
+  
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net8.0-windows</TargetFrameworks>
+    <StartupObject>Zepwire.Agent.Program</StartupObject>
+    <TargetLatestRuntimePatch>true</TargetLatestRuntimePatch>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <Copyright>Copyright © 2026 Zepwire</Copyright>
+    <Description>Background service that maintains a connection to the Zepwire server.  The service is used for remote support and maintenance by this computer's administrators.</Description>
+    <Authors>Zepwire</Authors>
+    <Product>Zepwire Agent</Product>
+    <PackageId>Zepwire_Agent</PackageId>
+    <Company>Zepwire</Company>
+    
+    <Platforms>AnyCPU;x86;x64</Platforms>
+    <AssemblyName>Zepwire_Agent</AssemblyName>
+    <ApplicationIcon>Assets\favicon.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\favicon.ico" />
+    <Content Include="ConnectionInfo.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Hosting.WindowsServices" Version="8.0.28" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" Version="8.0.32" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" Version="$(CodeAnalysisVersion)" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(CodeAnalysisVersion)" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="$(CodeAnalysisVersion)" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="$(CodeAnalysisVersion)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="$(EfCoreVersion)">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCoreVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging.EventLog" Version="8.0.1" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.28" />
+    <PackageReference Include="Microsoft.PowerShell.SDK" Version="$(PowerShellSdkVersion)" />
+    <PackageReference Include="Microsoft.WSMan.Management" Version="$(PowerShellSdkVersion)" />
+    <PackageReference Include="Microsoft.WSMan.Runtime" Version="$(PowerShellSdkVersion)" />
+    <PackageReference Include="Porta.Pty" Version="1.0.7" />
+    <PackageReference Include="System.Management.Automation" Version="7.4.7" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Desktop.Native\Desktop.Native.csproj" />
+    <ProjectReference Include="..\Shared\Shared.csproj" />
+    <ProjectReference Include="..\Updater\Updater.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+    <ProjectReference Include="..\Desktop.Win\Desktop.Win.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <IsMacOSBuild Condition="'$(IsMacOSBuild)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">true</IsMacOSBuild>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IsMacOSBuild)' == 'true' and '$(TargetFramework)' == 'net8.0'">
+    <DefineConstants>$(DefineConstants);MACOS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsMacOSBuild)' == 'true' and '$(TargetFramework)' == 'net8.0'">
+    <ProjectReference Include="..\Desktop.Mac\Desktop.Mac.csproj" Publish="false" />
+  </ItemGroup>
+
+</Project>
+

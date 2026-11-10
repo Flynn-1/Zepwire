@@ -1,0 +1,34 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+        x:Class="Zepwire.Desktop.UI.Views.HostNamePrompt"
+		x:DataType="vm:IHostNamePromptViewModel"
+        xmlns:vm="clr-namespace:Zepwire.Desktop.UI.ViewModels"
+		xmlns:fakes="clr-namespace:Zepwire.Desktop.UI.ViewModels.Fakes"
+        Title="Connection Configuration" 
+        Icon="{Binding WindowIcon}"
+        Height="220" Width="380"
+		x:Name="HostNamePromptWindow"
+        WindowStartupLocation="CenterScreen">
+
+	<Design.DataContext>
+		<fakes:FakeHostNamePromptViewModel />
+	</Design.DataContext>
+	
+  <StackPanel Margin="15" Spacing="10">
+    <StackPanel>
+      <TextBlock Margin="0,0,0,5" Text="Server URL:" Classes="SectionHeader"/>
+      <TextBox Name="HostTextBox" Height="30" Text="{Binding Host, Mode=TwoWay}"/>
+    </StackPanel>
+    <StackPanel>
+      <TextBlock Margin="0,0,0,5" Text="Organization ID:" Classes="SectionHeader"/>
+      <TextBox Name="OrgIdTextBox" Height="30" Text="{Binding OrganizationId, Mode=TwoWay}"/>
+    </StackPanel>
+    <Button Classes="NormalButton" HorizontalAlignment="Right" Width="60" Height="30" Margin="0,10,0,0" IsDefault="True" 
+            Command="{Binding OKCommand}" 
+            CommandParameter="{Binding #HostNamePromptWindow}" 
+			Content="OK"/>
+  </StackPanel>
+</Window>

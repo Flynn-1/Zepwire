@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+
+  <!-- Define Agent Product Details -->
+  <Product Id="*" 
+            Name="Zepwire Remote Management Agent" 
+            Language="1033" 
+            Version="$(var.Version)" 
+            Manufacturer="Zepwire Networks" 
+            UpgradeCode="d2d5a37f-856c-48be-8f31-50e50e82c5f2">
+
+    <!-- Enforce Per-Machine (requires Admin) and require Windows Installer 5.0+ -->
+    <Package InstallerVersion="500" 
+             Platform="x64"
+             Compressed="yes" 
+             InstallScope="perMachine" 
+             InstallPrivileges="elevated"
+             Description="Zepwire Resident Agent Installer" />
+
+    <!-- Major Upgrade Support -->
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of [ProductName] is already installed." AllowSameVersionUpgrades="yes" />
+
+    <!-- Ensure running tray apps and agents are closed to prevent file locks -->
+    <util:CloseApplication Id="CloseAgentTray"   Target="Zepwire_Desktop.exe" CloseMessage="yes" RebootPrompt="no" TerminateProcess="1" />
+    <util:CloseApplication Id="CloseAgentBinary" Target="Zepwire_Agent.exe"   CloseMessage="yes" RebootPrompt="no" TerminateProcess="1" />
+
+    <!-- Embed all source files into the MSI -->
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Configuration Properties for Silent Deployment -->
+    <Property Id="HOSTURL" Secure="yes" />
+    <Property Id="ORGID"   Secure="yes" />
+
+    <!-- Application Icon in Add/Remove Programs -->
+    <Icon Id="ZepwireIcon" SourceFile="Setup/zepwireIcon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ZepwireIcon" />
+    <Property Id="ARPHELPLINK" Value="https://zepwire.com" />
+    <Property Id="ARPURLINFOABOUT" Value="https://zepwire.com" />
+
+    <!-- Directory Layout -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Zepwire">
+          <Directory Id="AgentBinFolder" Name="Agent" />
+        </Directory>
+      </Directory>
+      <!-- ProgramData folder mapping for complete cleanup -->
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="ProgramDataZepwire" Name="Zepwire">
+          <Directory Id="ProgramDataLogs" Name="Logs" />
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <!-- Component Group definitions -->
+    <ComponentGroup Id="ProductComponents">
+
+      <!-- Registry entries: HostUrl, OrgId, InstallPath, Tray autostart (Permanent to preserve DeviceId and Tokens during upgrades) -->
+      <Component Id="RegistryEntries" Guid="a87a8b3d-127e-419b-a010-85f028886ab9" Directory="INSTALLFOLDER" Permanent="yes" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\Zepwire" Name="InstallPath"  Type="string"  Value="[AgentBinFolder]" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Zepwire" Name="HostUrl"      Type="string"  Value="[HOSTURL]" />
+        <RegistryValue Root="HKLM" Key="Software\Zepwire" Name="OrgId"        Type="string"  Value="[ORGID]" />
+        <RegistryValue Root="HKLM" Key="Software\Zepwire" Name="MsiPath"      Type="string"  Value="[OriginalDatabase]" />
+        <!-- Launch Zepwire_Agent.exe in Tray mode on user login -->
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+                       Name="ZepwireTray" Type="string"
+                       Value="&quot;[AgentBinFolder]Zepwire_Agent.exe&quot; --mode Tray" />
+      </Component>
+
+      <!-- Complete ProgramData cleanup on uninstall -->
+      <Component Id="CleanupAppData" Guid="b48325cb-e867-427f-94ad-73602ee50be4" Directory="ProgramDataZepwire" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\Zepwire" Name="CleanupAppData" Type="integer" Value="1" KeyPath="yes" />
+        <util:RemoveFolderEx On="uninstall" Property="ZEPWIREPROGRAMDATA" />
+        <util:RemoveFolderEx On="uninstall" Property="ZEPWIREPROGRAMFILES" />
+      </Component>
+
+    </ComponentGroup>
+
+    <!-- Properties mapped to directories for forceful cleanup -->
+    <Property Id="ZEPWIREPROGRAMDATA" Secure="yes">
+      <RegistrySearch Id="ProgramDataRegistry" Root="HKLM" Key="Software\Zepwire" Name="ProgramDataPath" Type="raw" />
+    </Property>
+    <Property Id="ZEPWIREPROGRAMFILES" Secure="yes">
+      <RegistrySearch Id="ProgramFilesRegistry" Root="HKLM" Key="Software\Zepwire" Name="InstallPath" Type="raw" />
+    </Property>
+    <SetProperty Id="ZEPWIREPROGRAMDATA"   Value="[ProgramDataZepwire]" Before="CostFinalize" Sequence="both" />
+    <SetProperty Id="ZEPWIREPROGRAMFILES"  Value="[INSTALLFOLDER]"      Before="CostFinalize" Sequence="both" />
+
+    <!-- Executables and Windows Service -->
+    <DirectoryRef Id="AgentBinFolder">
+      <Component Id="ZepwireAgentService" Guid="c7b137a1-8d2c-47b2-bd12-f12b1c850cba" Win64="yes">
+
+        <!-- Single unified executable -->
+        <File Id="Zepwire_Agent.exe" Source="$(var.AgentPublishDir)\Zepwire_Agent.exe" KeyPath="yes" />
+
+        <!-- Register as standard Windows Service -->
+        <ServiceInstall Id="AgentServiceInstaller"
+                        Type="ownProcess"
+                        Name="Zepwire_Service"
+                        DisplayName="Zepwire Service"
+                        Description="Zepwire Management and Background Command Agent"
+                        Start="auto"
+                        Account="LocalSystem"
+                        ErrorControl="normal" />
+
+        <!-- Service auto-recovery: restart on failure (3 attempts, 60s delay) -->
+        <util:ServiceConfig
+          ServiceName="Zepwire_Service"
+          FirstFailureActionType="restart"
+          SecondFailureActionType="restart"
+          ThirdFailureActionType="restart"
+          RestartServiceDelayInSeconds="60" />
+
+        <!-- Control service lifetime during install/uninstall -->
+        <ServiceControl Id="AgentServiceControl"
+                        Name="Zepwire_Service"
+                        Start="install"
+                        Stop="both"
+                        Remove="uninstall"
+                        Wait="yes" />
+
+      </Component>
+    </DirectoryRef>
+
+    <!-- Configure Features to install -->
+    <Feature Id="MainApplication" Title="Zepwire Agent" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentRef Id="ZepwireAgentService" />
+      <ComponentRef Id="CleanupAppData" />
+    </Feature>
+
+    <UIRef Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="Setup/Eula.rtf" />
+
+  </Product>
+</Wix>

@@ -1,0 +1,78 @@
+# Non-server projects & code directories (NOT needed for Server Docker build)
+Agent/
+Desktop.Linux/
+Desktop.Native/
+Desktop.Shared/
+Desktop.UI/
+Desktop.Win/
+Setup/
+Updater/
+Utilities/
+Tests/
+Assets/
+docs/
+scratch/
+docker-compose/
+
+# Frontend source code & node_modules (Server/wwwroot holds pre-compiled bundle)
+Zepwire.Web/
+
+# Build outputs & temporary publish folders
+**/build_output/**
+**/publish/**
+**/bin/**
+**/obj/**
+*.log
+*.tmp
+*.pdb
+*.wixpdb
+**/Backups/**
+# IDE, repo metadata, & AI config folders
+.git
+.git/**
+.github
+.github/**
+.kilo
+.kilo/**
+.vscode
+.vscode/**
+.idea
+.idea/**
+.editorconfig
+.gitattributes
+.gitmodules
+.agents/
+.gemini/
+
+# Root scripts, solutions extras, & markdown docs
+/*.ps1
+/*.sh
+/*.md
+/*.slnLaunch
+/*.startup.json
+
+# Root installer payloads & local database files
+Zepwire.msi
+**/*.db
+**/*.db-journal
+**/*.sqlite
+**/publish
+**/publish/**
+!Server/publish/**
+Server/publish/wwwroot/Content/**
+Server/publish/**/*.msi
+Server/publish/**/*.exe
+Server/publish/**/*.zip
+**/Backups
+**/Backups/**
+**/AppData
+**/AppData/**
+
+# CRITICAL WHITELIST: Scripts in Content/ are included in image; large binaries are mounted via docker-compose volume
+!Server/wwwroot/Content/**
+Server/wwwroot/Content/*.msi
+Server/wwwroot/Content/*.exe
+Server/wwwroot/Content/*.zip
+Server/wwwroot/Content/Win-x64/**
+Server/wwwroot/Content/Win-x86/**
+Server/wwwroot/Content/Linux-x64/**

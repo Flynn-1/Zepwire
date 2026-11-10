@@ -1,0 +1,84 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Zepwire.Desktop.UI.Views"
+        x:Class="Zepwire.Desktop.UI.Views.TroubleshootWindow"
+        x:DataType="views:TroubleshootWindow"
+        Title="Zepwire Diagnostics &amp; Troubleshoot"
+        Width="600" Height="450"
+        WindowStartupLocation="CenterScreen"
+        Background="#F8FAFC"
+        Foreground="#1E293B"
+        FontFamily="Inter, Segoe UI, sans-serif"
+        CanResize="False"
+        Icon="avares://Desktop.UI/Assets/ZepwireIcon.ico">
+
+  <Border Padding="20">
+    <Grid RowDefinitions="Auto, *, Auto">
+      <!-- Header -->
+      <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
+        <TextBlock Text="System Diagnostics &amp; Troubleshoot" FontSize="18" FontWeight="SemiBold" Foreground="#0F172A"/>
+        <TextBlock Text="Review agent status, test network connections, and retrieve logs." FontSize="12" Foreground="#64748B"/>
+      </StackPanel>
+
+      <!-- Main Info Area -->
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="16">
+          
+          <!-- Section 1: Agent & Connection Status -->
+          <Border Background="White" CornerRadius="8" BorderBrush="#E2E8F0" BorderThickness="1" Padding="16">
+            <StackPanel Spacing="12">
+              <TextBlock Text="Agent Status" FontSize="13" FontWeight="SemiBold" Foreground="#334155"/>
+              
+              <Grid ColumnDefinitions="150, *" RowDefinitions="Auto, Auto, Auto">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Service State:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center"/>
+                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Ellipse Width="10" Height="10" Fill="#10B981" VerticalAlignment="Center"/>
+                  <TextBlock Text="Running (LocalSystem)" FontSize="12" FontWeight="Medium" Foreground="#0F172A" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Server Endpoint:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ServerUrl}" FontSize="12" FontWeight="Medium" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,8,0,0"/>
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="Device ID:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DeviceId}" FontSize="12" FontFamily="Consolas" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,8,0,0"/>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Section 2: Connection Tester -->
+          <Border Background="White" CornerRadius="8" BorderBrush="#E2E8F0" BorderThickness="1" Padding="16">
+            <StackPanel Spacing="12">
+              <TextBlock Text="Network Diagnostic Link" FontSize="13" FontWeight="SemiBold" Foreground="#334155"/>
+              
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Content="Run Connectivity Test" Click="TestConnection_Click" Background="#3B82F6" Foreground="White" CornerRadius="6" Padding="14,6" FontSize="12" FontWeight="Medium" Cursor="Hand"/>
+                <TextBlock Text="{Binding DiagnosticResult}" VerticalAlignment="Center" FontSize="12" Foreground="{Binding DiagnosticColor}" FontWeight="Medium"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Section 3: Log Management -->
+          <Border Background="White" CornerRadius="8" BorderBrush="#E2E8F0" BorderThickness="1" Padding="16">
+            <StackPanel Spacing="12">
+              <TextBlock Text="Agent Logs &amp; Event History" FontSize="13" FontWeight="SemiBold" Foreground="#334155"/>
+              <TextBlock Text="Export log files locally to review agent actions or send to support." FontSize="11" Foreground="#64748B"/>
+              
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Content="Show Logs Folder" Click="OpenLogsFolder_Click" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" Foreground="#334155" CornerRadius="6" Padding="14,6" FontSize="12" FontWeight="Medium" Cursor="Hand"/>
+                <Button Content="Compress &amp; Export Logs" Click="ExportLogs_Click" Background="#10B981" Foreground="White" CornerRadius="6" Padding="14,6" FontSize="12" FontWeight="Medium" Cursor="Hand"/>
+              </StackPanel>
+              
+              <TextBlock Text="{Binding ExportStatus}" FontSize="11" Foreground="#64748B" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Border>
+
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Footer Buttons -->
+      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12" Margin="0,16,0,0">
+        <Button Content="Close" Click="Close_Click" Background="#F1F5F9" Foreground="#334155" CornerRadius="6" Padding="16,8" FontSize="13" FontWeight="Medium" Cursor="Hand"/>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>

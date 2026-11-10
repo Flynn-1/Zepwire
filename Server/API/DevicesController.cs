@@ -1,0 +1,312 @@
+using Zepwire.Shared.Extensions;
+using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Mvc;
+using Zepwire.Server.Auth;
+using Zepwire.Server.Extensions;
+using Zepwire.Server.Services;
+using Zepwire.Shared.Entities;
+using Zepwire.Shared.Models;
+
+namespace Zepwire.Server.API;
+
+[ApiController]
+[Route("api/[controller]")]
+public class DevicesController : ControllerBase
+{
+    private readonly IDataService _dataService;
+    private readonly ILogger<DevicesController> _logger;
+    private readonly Microsoft.AspNetCore.SignalR.IHubContext<Zepwire.Server.Hubs.AgentHub, Zepwire.Shared.Interfaces.IAgentHubClient> _agentHubContext;
+    private readonly IAgentHubSessionCache _serviceSessionCache;
+
+    public DevicesController(
+        IDataService dataService,
+        Microsoft.AspNetCore.SignalR.IHubContext<Zepwire.Server.Hubs.AgentHub, Zepwire.Shared.Interfaces.IAgentHubClient> agentHubContext,
+        IAgentHubSessionCache serviceSessionCache,
+        ILogger<DevicesController> logger)
+    {
+        _dataService = dataService;
+        _agentHubContext = agentHubContext;
+        _serviceSessionCache = serviceSessionCache;
+        _logger = logger;
+    }
+
+
+    [HttpGet("force-agent-update")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> ForceAgentUpdate()
+    {
+        var agentCleanPath = System.IO.Path.Combine(AppContext.BaseDirectory, "AgentClean", "*");
+        var cmd = "$targetDir = if (Test-Path 'C:\\Program Files\\Zepwire\\Agent') { 'C:\\Program Files\\Zepwire\\Agent\\' } else { 'C:\\Program Files (x86)\\Zepwire\\Agent\\' }; " +
+                  $"Copy-Item -Path '{agentCleanPath}' -Destination $targetDir -Force; Restart-Service Zepwire_Service";
+        await _agentHubContext.Clients.All.ExecuteCommand(
+            Zepwire.Shared.Enums.ScriptingShell.WinPS,
+            cmd,
+            "internal",
+            "system",
+            "internal",
+            true
+        );
+        return Ok("Force agent update command dispatched.");
+    }
+
+    [HttpGet("trigger-update")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("deploy")]
+    public async Task<IActionResult> TriggerUpdate()
+    {
+        await _agentHubContext.Clients.All.ReinstallAgent();
+        return Ok("Agent update triggered for all connected devices.");
+    }
+
+    [HttpGet]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    public IEnumerable<Device> Get()
+    {
+        if (Request.Headers.TryGetOrganizationId(out var orgId) && !string.IsNullOrWhiteSpace(orgId))
+        {
+            return _dataService.GetAllDevices(orgId);
+        }
+
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            return _dataService.GetDevicesForUser($"{User.Identity.Name}");
+        }
+
+        return Array.Empty<Device>();
+    }
+
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    [HttpGet("{id}")]
+    public async Task<ActionResult<Device>> Get(string id)
+    {
+        string? orgId = null;
+
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            var userResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+            _logger.LogResult(userResult);
+
+            if (!userResult.IsSuccess)
+            {
+                return Unauthorized();
+            }
+
+            if (!_dataService.DoesUserHaveAccessToDevice(id, userResult.Value))
+            {
+                return Unauthorized();
+            }
+            
+            orgId = userResult.Value.OrganizationID;
+        }
+        else if (!Request.Headers.TryGetOrganizationId(out orgId))
+        {
+            return Unauthorized();
+        }
+
+        var deviceResult = await _dataService.GetDevice(orgId, id);
+        _logger.LogResult(deviceResult);
+
+        if (!deviceResult.IsSuccess)
+        {
+            return NotFound();
+        }
+
+        return deviceResult.Value;
+    }
+
+    [HttpPut]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> Update([FromBody] DeviceSetupOptions deviceOptions)
+    {
+        if (string.IsNullOrWhiteSpace(deviceOptions?.DeviceID))
+        {
+            return BadRequest("DeviceId is required.");
+        }
+
+        string? orgId = null;
+
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            var userResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+            _logger.LogResult(userResult);
+
+            if (!userResult.IsSuccess)
+            {
+                return Unauthorized();
+            }
+
+            if (!_dataService.DoesUserHaveAccessToDevice(deviceOptions.DeviceID, userResult.Value))
+            {
+                return Unauthorized();
+            }
+            
+            orgId = userResult.Value.OrganizationID;
+
+        }
+        else if (!Request.Headers.TryGetOrganizationId(out orgId))
+        {
+            return Unauthorized();
+        }
+
+        var deviceResult = await _dataService.UpdateDevice(deviceOptions, orgId);
+        _logger.LogResult(deviceResult);
+
+        if (!deviceResult.IsSuccess)
+        {
+            return BadRequest();
+        }
+        return Created(Request.GetDisplayUrl(), deviceResult.Value);
+    }
+
+    [HttpPost]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    [Obsolete("Manual device creation is discontinued. Devices enroll automatically via the Zepwire Agent service.")]
+    public async Task<IActionResult> Create([FromBody] DeviceSetupOptions deviceOptions)
+    {
+        if (deviceOptions == null || string.IsNullOrWhiteSpace(deviceOptions.DeviceID))
+        {
+            return BadRequest("DeviceID is required.");
+        }
+
+        var result = await _dataService.CreateDevice(deviceOptions);
+        _logger.LogResult(result);
+
+        if (!result.IsSuccess)
+        {
+            return BadRequest("Device already exists.  Use Put with authorization to update the device.");
+        }
+        return Created(Request.GetDisplayUrl(), result.Value);
+    }
+    [HttpPost("bulk-import")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:import")]
+    public async Task<IActionResult> BulkImport([FromBody] List<DeviceSetupOptions> devices)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+            return Unauthorized();
+
+        var successCount = 0;
+        foreach (var device in devices)
+        {
+            var result = await _dataService.CreateDevice(device);
+            if (result.IsSuccess)
+            {
+                successCount++;
+            }
+        }
+        return Ok(new { Message = $"Successfully imported {successCount} out of {devices.Count} devices." });
+    }
+
+    [HttpDelete("{id}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:delete")]
+    public async Task<IActionResult> Delete(string id)
+    {
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            var userResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+            if (!userResult.IsSuccess || !_dataService.DoesUserHaveAccessToDevice(id, userResult.Value))
+            {
+                return Unauthorized();
+            }
+        }
+        else if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            if (_serviceSessionCache.TryGetConnectionId(id, out var connectionId))
+            {
+                await _agentHubContext.Clients.Client(connectionId).UninstallAgent();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send uninstall command to agent {DeviceId} before deletion (non-fatal).", id);
+        }
+
+        _dataService.RemoveDevices(new[] { id });
+        return Ok();
+    }
+
+    [HttpPost("{deviceId}/winget-upgrade")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> TriggerWingetUpgrade(string deviceId)
+    {
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            var userResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+            if (!userResult.IsSuccess || !_dataService.DoesUserHaveAccessToDevice(deviceId, userResult.Value))
+            {
+                return Unauthorized();
+            }
+        }
+        else if (!Request.Headers.TryGetOrganizationId(out _))
+        {
+            return Unauthorized();
+        }
+
+        if (_serviceSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+        {
+            await _agentHubContext.Clients.Client(connectionId).RunWingetUpgrade(string.Empty);
+            return Ok(new { Message = "Winget upgrade command sent to agent." });
+        }
+
+        return NotFound("Agent is offline or not found.");
+    }
+
+    [HttpPost("{deviceId}/scan")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [ValidateDeviceAccess("deviceId")]
+    [RequiresPermission("inventory:view")]
+    public async Task<IActionResult> TriggerScan(string deviceId)
+    {
+        if (_serviceSessionCache.TryGetConnectionId(deviceId, out var connectionId))
+        {
+            await _agentHubContext.Clients.Client(connectionId).TriggerHeartbeat();
+            return Ok(new { Message = "Scan command sent to agent." });
+        }
+
+        return NotFound("Agent is offline or not found.");
+    }
+
+    [HttpPut("{id}/Tags")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> UpdateTags(string id, [FromBody] string tags)
+    {
+        if (User.Identity?.IsAuthenticated != true)
+            return Unauthorized();
+
+        var userResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+        if (!userResult.IsSuccess || !_dataService.DoesUserHaveAccessToDevice(id, userResult.Value))
+            return Unauthorized();
+
+        await _dataService.UpdateTags(id, tags ?? string.Empty);
+        return NoContent();
+    }
+
+    [HttpPut("{id}/Notes")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> UpdateNotes(string id, [FromBody] string notes)
+    {
+        if (User.Identity?.IsAuthenticated != true)
+            return Unauthorized();
+
+        var userResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+        if (!userResult.IsSuccess || !_dataService.DoesUserHaveAccessToDevice(id, userResult.Value))
+            return Unauthorized();
+
+        await _dataService.UpdateDevice(id, null, null, null, notes);
+        return NoContent();
+    }
+}

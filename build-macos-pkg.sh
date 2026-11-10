@@ -1,0 +1,857 @@
+#!/bin/bash
+# =============================================================================
+#  Zepwire macOS Package Builder
+#  Version  : 7.8.0
+#  Output   : Zepwire-7.8.0-macOS-{arch}.pkg  +  Zepwire-7.8.0-macOS-{arch}.dmg
+#
+#  Requirements (run on macOS):
+#    - Xcode Command Line Tools (pkgbuild, productbuild, hdiutil)
+#    - Published Zepwire Agent binaries for the target arch
+#
+#  Usage:
+#    chmod +x build-macos-pkg.sh
+#    ./build-macos-pkg.sh                    # builds for host arch
+#    ./build-macos-pkg.sh arm64              # build for Apple Silicon (M1/M2/M3/M4)
+#    ./build-macos-pkg.sh x86_64             # build for Intel (or x64)
+#    ./build-macos-pkg.sh all                # build BOTH Apple Silicon and Intel
+# =============================================================================
+set -euo pipefail
+
+ZEPWIRE_VERSION="7.8.0"
+BUNDLE_ID="com.zepwire.agent"
+IDENTIFIER_PREFIX="com.zepwire"
+INSTALL_LOCATION="/"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# ── Colour helpers ────────────────────────────────────────────────────────────
+CYAN='\033[0;36m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
+info()    { echo -e "${CYAN}[INFO]${NC}  $*"; }
+success() { echo -e "${GREEN}[OK]${NC}    $*"; }
+warn()    { echo -e "${YELLOW}[WARN]${NC}  $*"; }
+die()     { echo -e "${RED}[ERROR]${NC} $*" >&2; exit 1; }
+
+# ── Verify tools ──────────────────────────────────────────────────────────────
+for tool in pkgbuild productbuild hdiutil unzip; do
+    command -v "$tool" >/dev/null 2>&1 || die "'$tool' not found. Run on macOS with command line tools installed."
+done
+
+build_arch() {
+    local TARGET_ARCH="$1"
+    local PKG_ARCH_TAG=""
+    local DIST_ARCH=""
+    local ZIP_NAME=""
+
+    if [ "$TARGET_ARCH" = "arm64" ]; then
+        ZIP_NAME="Zepwire-MacOS-arm64.zip"
+        PKG_ARCH_TAG="arm64"
+        DIST_ARCH="arm64"
+    else
+        ZIP_NAME="Zepwire-MacOS-x64.zip"
+        PKG_ARCH_TAG="x64"
+        DIST_ARCH="x86_64"
+    fi
+
+    local PKG_NAME="Zepwire-${ZEPWIRE_VERSION}-macOS-${PKG_ARCH_TAG}.pkg"
+    local DMG_NAME="Zepwire-${ZEPWIRE_VERSION}-macOS-${PKG_ARCH_TAG}.dmg"
+    local BUILD_DIR="$SCRIPT_DIR/macos_build_${PKG_ARCH_TAG}"
+
+    echo ""
+    echo -e "${CYAN}============================================================${NC}"
+    echo -e "${CYAN}  Zepwire macOS Package Builder v$ZEPWIRE_VERSION${NC}"
+    echo -e "${CYAN}  Architecture : $DIST_ARCH ($PKG_ARCH_TAG)${NC}"
+    echo -e "${CYAN}============================================================${NC}"
+    echo ""
+
+    # ── Prepare staging area ──────────────────────────────────────────────────
+    info "Preparing build directory: $BUILD_DIR"
+    rm -rf "$BUILD_DIR"
+    local APP_STAGING="$BUILD_DIR/payload/Applications/Zepwire Agent.app"
+    mkdir -p "$APP_STAGING/Contents/MacOS"
+    mkdir -p "$APP_STAGING/Contents/Resources"
+    mkdir -p "$BUILD_DIR/payload/Library/Application Support/Zepwire/Agent"
+    mkdir -p "$BUILD_DIR/payload/Library/Application Support/Zepwire/Server"
+    mkdir -p "$BUILD_DIR/payload/Library/Application Support/Zepwire/Tray"
+    mkdir -p "$BUILD_DIR/payload/Library/LaunchDaemons"
+    mkdir -p "$BUILD_DIR/payload/Library/LaunchAgents"
+    mkdir -p "$BUILD_DIR/scripts"
+    mkdir -p "$BUILD_DIR/resources"
+    mkdir -p "$BUILD_DIR/pkg_components"
+    mkdir -p "$BUILD_DIR/dmg_staging"
+
+    # ── Stage Agent binaries (from source or archive) ─────────────────────────
+    local AGENT_SRC=""
+    if [ -f "$SCRIPT_DIR/Agent/Agent.csproj" ]; then
+        info "Publishing Zepwire Agent from source for osx-${PKG_ARCH_TAG} ..."
+        local PUBLISH_DIR="$BUILD_DIR/agent_publish"
+        mkdir -p "$PUBLISH_DIR"
+        dotnet publish "$SCRIPT_DIR/Agent/Agent.csproj" \
+            -c Release -f net8.0 -r "osx-${PKG_ARCH_TAG}" \
+            -o "$PUBLISH_DIR" \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -nodeReuse:false
+        AGENT_SRC="$PUBLISH_DIR"
+
+        info "Publishing Zepwire Tray from source for osx-${PKG_ARCH_TAG} ..."
+        local TRAY_PUBLISH_DIR="$BUILD_DIR/tray_publish"
+        mkdir -p "$TRAY_PUBLISH_DIR"
+        dotnet publish "$SCRIPT_DIR/Desktop.Mac/Desktop.Mac.csproj" \
+            -c Release -f net8.0 -r "osx-${PKG_ARCH_TAG}" \
+            -o "$TRAY_PUBLISH_DIR" \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -nodeReuse:false
+        if command -v zip &>/dev/null; then
+            info "Updating $ZIP_NAME with fresh build ..."
+            (cd "$AGENT_SRC" && zip -rq "$SCRIPT_DIR/$ZIP_NAME" .) || true
+        fi
+    else
+        local ZIP_PATH=""
+        for candidate in \
+            "$SCRIPT_DIR/$ZIP_NAME" \
+            "$SCRIPT_DIR/Server/wwwroot/Content/$ZIP_NAME" \
+            "$SCRIPT_DIR/../Server/wwwroot/Content/$ZIP_NAME" \
+            "$SCRIPT_DIR/Zepwire.Web/public/Content/$ZIP_NAME"; do
+            if [ -f "$candidate" ]; then
+                ZIP_PATH="$candidate"
+                break
+            fi
+        done
+
+        [ -z "$ZIP_PATH" ] && die "Cannot find $ZIP_NAME. Please publish agent or place zip in Server/wwwroot/Content/."
+        info "Using archive: $ZIP_PATH"
+        local EXTRACT_DIR="$BUILD_DIR/extracted"
+        mkdir -p "$EXTRACT_DIR"
+        unzip -q "$ZIP_PATH" -d "$EXTRACT_DIR"
+
+        AGENT_SRC="$EXTRACT_DIR"
+        if [ -d "$EXTRACT_DIR/Agent" ]; then
+            AGENT_SRC="$EXTRACT_DIR/Agent"
+        elif [ -d "$EXTRACT_DIR/MacOS-${PKG_ARCH_TAG}" ]; then
+            AGENT_SRC="$EXTRACT_DIR/MacOS-${PKG_ARCH_TAG}"
+        fi
+
+        # Copy Server if present in archive
+        [ -d "$EXTRACT_DIR/Server" ] && cp -Rf "$EXTRACT_DIR/Server/." "$BUILD_DIR/payload/Library/Application Support/Zepwire/Server/"
+    fi
+
+    # Stage Agent into /Applications/Zepwire Agent.app
+    cp -Rf "$AGENT_SRC/." "$APP_STAGING/Contents/MacOS/"
+    chmod +x "$APP_STAGING/Contents/MacOS/Zepwire_Agent" 2>/dev/null || true
+
+    # Compile native ScreenCaptureKit library
+    clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -arch "$DIST_ARCH" -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$APP_STAGING/Contents/MacOS/libZepwireMacNative.dylib" || warn "Failed to compile libZepwireMacNative.dylib"
+
+    # ── Create standalone Zepwire Tray.app ─────────────────────────────────────
+    # Installed separately at /Library/Application Support/Zepwire/Tray/Zepwire Tray.app
+    # (same pattern as ManageEngine UEMS dcagenttrayicon.app under bin/)
+    # The key is it must be OUTSIDE the Agent.app bundle so macOS treats it as
+    # a completely independent process with its own LSUIElement=true policy.
+    info "Creating standalone Zepwire Tray.app bundle..."
+    local TRAY_DIR="$BUILD_DIR/payload/Library/Application Support/Zepwire/Tray"
+    local TRAY_APP_STAGING="$TRAY_DIR/Zepwire Tray.app"
+    mkdir -p "$TRAY_APP_STAGING/Contents/MacOS"
+    mkdir -p "$TRAY_APP_STAGING/Contents/Resources"
+
+    if [ -d "$BUILD_DIR/tray_publish" ]; then
+        cp -Rf "$BUILD_DIR/tray_publish/." "$TRAY_APP_STAGING/Contents/MacOS/"
+    fi
+
+    # Rename binary
+    if [ -f "$TRAY_APP_STAGING/Contents/MacOS/Zepwire_Desktop_Mac" ]; then
+        mv "$TRAY_APP_STAGING/Contents/MacOS/Zepwire_Desktop_Mac" "$TRAY_APP_STAGING/Contents/MacOS/Zepwire_Tray"
+    fi
+    chmod +x "$TRAY_APP_STAGING/Contents/MacOS/Zepwire_Tray" 2>/dev/null || true
+
+    # Copy native dylib into tray bundle
+    cp -f "$APP_STAGING/Contents/MacOS/libZepwireMacNative.dylib" "$TRAY_APP_STAGING/Contents/MacOS/libZepwireMacNative.dylib" 2>/dev/null || true
+
+    # Create symlink in Library/Application Support/Zepwire/Agent/ so legacy paths work
+    ln -sf "/Applications/Zepwire Agent.app/Contents/MacOS/Zepwire_Agent" "$BUILD_DIR/payload/Library/Application Support/Zepwire/Agent/Zepwire_Agent"
+    chmod +x "$BUILD_DIR/payload/Library/Application Support/Zepwire/Server/Zepwire_Server" 2>/dev/null || true
+    success "Binaries staged into application bundle."
+
+
+    # ── Write App Bundle metadata (Info.plist, PkgInfo, AppIcon.icns) ─────────
+    info "Creating macOS Application Bundle metadata ..."
+    echo "APPL????" > "$APP_STAGING/Contents/PkgInfo"
+
+    if [ -f "$SCRIPT_DIR/Assets/AppIcon.icns" ]; then
+        cp -f "$SCRIPT_DIR/Assets/AppIcon.icns" "$APP_STAGING/Contents/Resources/AppIcon.icns"
+        chmod 644 "$APP_STAGING/Contents/Resources/AppIcon.icns" 2>/dev/null || true
+    fi
+
+    cat > "$APP_STAGING/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.zepwire.agent</string>
+    <key>CFBundleName</key>
+    <string>Zepwire Agent</string>
+    <key>CFBundleDisplayName</key>
+    <string>Zepwire Agent</string>
+    <key>CFBundleExecutable</key>
+    <string>Zepwire_Agent</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
+    <key>LSBackgroundOnly</key>
+    <true/>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Zepwire requires screen recording permission to allow remote screen viewing and remote control by your administrator.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Zepwire requires system automation permissions to simulate keyboard and mouse input during remote control.</string>
+    <key>NSAccessibilityUsageDescription</key>
+    <string>Zepwire requires Accessibility permission to simulate keyboard and mouse input during remote control sessions.</string>
+</dict>
+</plist>
+EOF
+
+    # Create Tray Info.plist
+    echo "APPL????" > "$TRAY_APP_STAGING/Contents/PkgInfo"
+    if [ -f "$SCRIPT_DIR/Assets/AppIcon.icns" ]; then
+        cp -f "$SCRIPT_DIR/Assets/AppIcon.icns" "$TRAY_APP_STAGING/Contents/Resources/AppIcon.icns"
+    fi
+    cat > "$TRAY_APP_STAGING/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.zepwire.tray</string>
+    <key>CFBundleName</key>
+    <string>Zepwire Tray</string>
+    <key>CFBundleDisplayName</key>
+    <string>Zepwire Tray</string>
+    <key>CFBundleExecutable</key>
+    <string>Zepwire_Tray</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>
+EOF
+
+    # ── Sign Application Bundle with stable identifier and designated requirement ─
+    info "Signing macOS Application Bundle with stable identifier $BUNDLE_ID ..."
+    rm -rf "$APP_STAGING/Contents/MacOS/runtimes/win" "$APP_STAGING/Contents/MacOS/runtimes/linux" 2>/dev/null || true
+    rm -f "$APP_STAGING/Contents/MacOS/"*.pdb 2>/dev/null || true
+    mkdir -p "$APP_STAGING/Contents/Resources"
+    if [ -d "$APP_STAGING/Contents/MacOS/runtimes" ]; then
+        mv "$APP_STAGING/Contents/MacOS/runtimes" "$APP_STAGING/Contents/Resources/runtimes"
+        ln -sf "../Resources/runtimes" "$APP_STAGING/Contents/MacOS/runtimes"
+    fi
+    for f in "$APP_STAGING/Contents/MacOS/"*.json "$APP_STAGING/Contents/MacOS/"*.xml "$APP_STAGING/Contents/MacOS/"*.txt; do
+        if [ -f "$f" ]; then
+            fname=$(basename "$f")
+            mv -f "$f" "$APP_STAGING/Contents/Resources/$fname"
+            ln -sf "../Resources/$fname" "$APP_STAGING/Contents/MacOS/$fname"
+        fi
+    done
+    cat > "$BUILD_DIR/entitlements.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+</dict>
+</plist>
+EOF
+
+    find "$APP_STAGING/Contents/MacOS" -type f -name "*.dylib" -exec codesign --force --sign - --options runtime --identifier "$BUNDLE_ID" -r "=designated => identifier \"$BUNDLE_ID\"" {} \; 2>/dev/null || true
+
+    # Sign the main executable explicitly
+    codesign --force --sign - --options runtime --entitlements "$BUILD_DIR/entitlements.plist" --identifier "$BUNDLE_ID" -r "=designated => identifier \"$BUNDLE_ID\"" "$APP_STAGING/Contents/MacOS/Zepwire_Agent"
+    
+    # Sign the bundle
+    codesign --force --sign - --options runtime --entitlements "$BUILD_DIR/entitlements.plist" --identifier "$BUNDLE_ID" -r "=designated => identifier \"$BUNDLE_ID\"" "$APP_STAGING"
+    
+    # Sign Tray app
+    rm -rf "$TRAY_APP_STAGING/Contents/MacOS/runtimes/win" "$TRAY_APP_STAGING/Contents/MacOS/runtimes/linux" 2>/dev/null || true
+    rm -f "$TRAY_APP_STAGING/Contents/MacOS/"*.pdb 2>/dev/null || true
+    if [ -d "$TRAY_APP_STAGING/Contents/MacOS/runtimes" ]; then
+        mv "$TRAY_APP_STAGING/Contents/MacOS/runtimes" "$TRAY_APP_STAGING/Contents/Resources/runtimes"
+        ln -sf "../Resources/runtimes" "$TRAY_APP_STAGING/Contents/MacOS/runtimes"
+    fi
+    for f in "$TRAY_APP_STAGING/Contents/MacOS/"*.json "$TRAY_APP_STAGING/Contents/MacOS/"*.xml "$TRAY_APP_STAGING/Contents/MacOS/"*.txt; do
+        if [ -f "$f" ]; then
+            fname=$(basename "$f")
+            mv -f "$f" "$TRAY_APP_STAGING/Contents/Resources/$fname"
+            ln -sf "../Resources/$fname" "$TRAY_APP_STAGING/Contents/MacOS/$fname"
+        fi
+    done
+    find "$TRAY_APP_STAGING/Contents/MacOS" -type f -name "*.dylib" -exec codesign --force --sign - --options runtime --identifier "com.zepwire.tray" -r "=designated => identifier \"com.zepwire.tray\"" {} \; 2>/dev/null || true
+    
+    # Sign the tray executable explicitly
+    codesign --force --sign - --options runtime --entitlements "$BUILD_DIR/entitlements.plist" --identifier "com.zepwire.tray" -r "=designated => identifier \"com.zepwire.tray\"" "$TRAY_APP_STAGING/Contents/MacOS/Zepwire_Tray"
+    
+    # Sign the tray bundle
+    codesign --force --sign - --options runtime --entitlements "$BUILD_DIR/entitlements.plist" --identifier "com.zepwire.tray" -r "=designated => identifier \"com.zepwire.tray\"" "$TRAY_APP_STAGING"
+    
+    success "Signed Application Bundle ($BUNDLE_ID)."
+
+    # ── Copy plists into payload and resources ────────────────────────────────
+    for plist in com.zepwire.agent.plist com.zepwire.server.plist com.zepwire.tray.plist; do
+        for candidate in \
+            "$SCRIPT_DIR/$plist" \
+            "$SCRIPT_DIR/Setup/$plist" \
+            "$SCRIPT_DIR/../Setup/$plist" \
+            "$SCRIPT_DIR/Server/wwwroot/Content/$plist" \
+            "$SCRIPT_DIR/../Server/wwwroot/Content/$plist"; do
+            if [ -f "$candidate" ]; then
+                cp "$candidate" "$BUILD_DIR/resources/$plist"
+                if [ "$plist" = "com.zepwire.tray.plist" ]; then
+                    cp "$candidate" "$BUILD_DIR/payload/Library/LaunchAgents/$plist"
+                else
+                    cp "$candidate" "$BUILD_DIR/payload/Library/LaunchDaemons/$plist"
+                fi
+                if [ "$plist" = "com.zepwire.agent.plist" ]; then
+                    cp "$candidate" "$BUILD_DIR/payload/Library/Application Support/Zepwire/Agent/$plist"
+                fi
+                if [ "$plist" = "com.zepwire.server.plist" ] && [ -d "$BUILD_DIR/payload/Library/Application Support/Zepwire/Server" ]; then
+                    cp "$candidate" "$BUILD_DIR/payload/Library/Application Support/Zepwire/Server/$plist"
+                fi
+                break
+            fi
+        done
+    done
+
+    # ── Write PKG preinstall script ───────────────────────────────────────────
+    cat > "$BUILD_DIR/scripts/preinstall" <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+# Stop existing daemons gracefully before install
+launchctl bootout system /Library/LaunchDaemons/com.zepwire.agent.plist  2>/dev/null || true
+launchctl bootout system /Library/LaunchDaemons/com.zepwire.server.plist 2>/dev/null || true
+launchctl unload /Library/LaunchDaemons/com.zepwire.agent.plist  2>/dev/null || true
+launchctl unload /Library/LaunchDaemons/com.zepwire.server.plist 2>/dev/null || true
+
+# Stop existing LaunchAgent for active GUI users
+ACTIVE_UID=$(id -u $(stat -f "%Su" /dev/console 2>/dev/null || echo "") 2>/dev/null || echo "")
+if [ -n "$ACTIVE_UID" ] && [ "$ACTIVE_UID" != "0" ]; then
+    launchctl bootout "gui/$ACTIVE_UID" /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
+    launchctl asuser "$ACTIVE_UID" launchctl unload /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
+fi
+
+pkill -f Zepwire_Tray  2>/dev/null || true
+pkill -f Zepwire_Agent  2>/dev/null || true
+pkill -f Zepwire_Server 2>/dev/null || true
+sleep 1
+exit 0
+SCRIPT
+
+    # ── Write PKG postinstall script ──────────────────────────────────────────
+    cat > "$BUILD_DIR/scripts/postinstall" <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+
+APP_DIR="/Applications/Zepwire Agent.app"
+INSTALL_DIR="/Library/Application Support/Zepwire"
+AGENT_DIR="$INSTALL_DIR/Agent"
+SERVER_DIR="$INSTALL_DIR/Server"
+LAUNCH_DAEMONS="/Library/LaunchDaemons"
+LAUNCH_AGENTS="/Library/LaunchAgents"
+
+# Ensure directories exist
+mkdir -p "$AGENT_DIR"
+mkdir -p "$LAUNCH_DAEMONS"
+mkdir -p "$LAUNCH_AGENTS"
+
+# Remove legacy loose binary in /Library/Application Support/Zepwire/Agent/
+# so macOS only registers the bundled "Zepwire Agent" app (with proper icon)
+if [ -f "$AGENT_DIR/Zepwire_Agent" ] && [ ! -L "$AGENT_DIR/Zepwire_Agent" ]; then
+    rm -f "$AGENT_DIR/Zepwire_Agent"
+fi
+rm -rf "$AGENT_DIR/runtimes" 2>/dev/null || true
+ln -sf "$APP_DIR/Contents/MacOS/Zepwire_Agent" "$AGENT_DIR/Zepwire_Agent"
+
+# Fix permissions so regular GUI user and daemons can execute
+chmod -R 755 "$APP_DIR" 2>/dev/null || true
+chmod 755 "$INSTALL_DIR" 2>/dev/null || true
+chmod -R 755 "$AGENT_DIR" 2>/dev/null || true
+chmod 644 "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null || true
+chmod 644 "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
+
+chown -R root:wheel "$APP_DIR" 2>/dev/null || true
+chown -R root:wheel "$INSTALL_DIR" 2>/dev/null || true
+chown root:wheel "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null || true
+chown root:wheel "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
+
+# Remove quarantine flags
+xattr -rd com.apple.quarantine "$APP_DIR" 2>/dev/null || true
+xattr -rd com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
+
+# Re-sign installed bundle with stable designated requirement
+rm -rf "$APP_DIR/Contents/MacOS/runtimes/win" "$APP_DIR/Contents/MacOS/runtimes/linux" 2>/dev/null || true
+rm -f "$APP_DIR/Contents/MacOS/"*.pdb 2>/dev/null || true
+mkdir -p "$APP_DIR/Contents/Resources"
+if [ -d "$APP_DIR/Contents/MacOS/runtimes" ] && [ ! -L "$APP_DIR/Contents/MacOS/runtimes" ]; then
+    mv "$APP_DIR/Contents/MacOS/runtimes" "$APP_DIR/Contents/Resources/runtimes" 2>/dev/null || true
+    ln -sf "../Resources/runtimes" "$APP_DIR/Contents/MacOS/runtimes" 2>/dev/null || true
+fi
+for f in "$APP_DIR/Contents/MacOS/"*.json "$APP_DIR/Contents/MacOS/"*.xml "$APP_DIR/Contents/MacOS/"*.txt; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+        fname=$(basename "$f")
+        mv -f "$f" "$APP_DIR/Contents/Resources/$fname" 2>/dev/null || true
+        ln -sf "../Resources/$fname" "$APP_DIR/Contents/MacOS/$fname" 2>/dev/null || true
+    fi
+done
+find "$APP_DIR/Contents/MacOS" -type f -name "*.dylib" -exec codesign --force --sign - {} \; 2>/dev/null || true
+codesign --force --sign - --identifier "com.zepwire.agent" -r '=designated => identifier "com.zepwire.agent"' "$APP_DIR" 2>/dev/null || true
+if [ -f "$SERVER_DIR/Zepwire_Server" ]; then
+    chmod +x "$SERVER_DIR/Zepwire_Server" 2>/dev/null || true
+    xattr -rd com.apple.quarantine "$SERVER_DIR/Zepwire_Server" 2>/dev/null || true
+    if [ -f "$LAUNCH_DAEMONS/com.zepwire.server.plist" ]; then
+        chmod 644 "$LAUNCH_DAEMONS/com.zepwire.server.plist"
+        chown root:wheel "$LAUNCH_DAEMONS/com.zepwire.server.plist" 2>/dev/null || true
+    fi
+fi
+
+TRAY_DIR="$INSTALL_DIR/Tray"
+TRAY_APP="$TRAY_DIR/Zepwire Tray.app"
+
+# Fix permissions so regular GUI user can execute the tray app
+mkdir -p "$TRAY_DIR"
+chmod -R 755 "$TRAY_APP" 2>/dev/null || true
+chown -R root:wheel "$TRAY_APP" 2>/dev/null || true
+xattr -rd com.apple.quarantine "$TRAY_APP" 2>/dev/null || true
+
+# Re-sign the standalone tray bundle
+find "$TRAY_APP/Contents/MacOS" -type f -name "*.dylib" -exec codesign --force --sign - {} \; 2>/dev/null || true
+codesign --force --sign - --identifier "com.zepwire.tray" -r '=designated => identifier "com.zepwire.tray"' "$TRAY_APP" 2>/dev/null || true
+
+# Also register the tray app with LaunchServices so macOS recognises it
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$TRAY_APP" 2>/dev/null || true
+
+# Preserve or generate ConnectionInfo.json / identity.json
+CONN_INFO="$AGENT_DIR/ConnectionInfo.json"
+IDENTITY_FILE="$INSTALL_DIR/identity.json"
+
+if [ -f "$IDENTITY_FILE" ]; then
+    cp -f "$IDENTITY_FILE" "$CONN_INFO" 2>/dev/null || true
+elif [ -f "$CONN_INFO" ]; then
+    cp -f "$CONN_INFO" "$IDENTITY_FILE" 2>/dev/null || true
+elif [ ! -f "$CONN_INFO" ]; then
+    DEVICE_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+    cat > "$CONN_INFO" <<EOF
+{
+  "DeviceID": "$DEVICE_ID",
+  "Host": "http://localhost:5000",
+  "OrganizationID": "0"
+}
+EOF
+    cat > "$IDENTITY_FILE" <<EOF
+{
+  "DeviceID": "$DEVICE_ID",
+  "Host": "http://localhost:5000",
+  "OrganizationID": "0"
+}
+EOF
+fi
+chmod 644 "$IDENTITY_FILE" 2>/dev/null || true
+chmod 644 "$CONN_INFO" 2>/dev/null || true
+chmod 755 "$INSTALL_DIR" "$AGENT_DIR" 2>/dev/null || true
+
+# Also sync ConnectionInfo to the app bundle and ensure world-readable for GUI user
+cp -f "$CONN_INFO" "$APP_DIR/Contents/MacOS/ConnectionInfo.json" 2>/dev/null || true
+cp -f "$CONN_INFO" "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
+chmod 644 "$APP_DIR/Contents/MacOS/ConnectionInfo.json" 2>/dev/null || true
+chmod 644 "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
+
+
+
+# Load daemon(s)
+if [ -f "$LAUNCH_DAEMONS/com.zepwire.server.plist" ] && [ -f "$SERVER_DIR/Zepwire_Server" ]; then
+    launchctl bootout system "$LAUNCH_DAEMONS/com.zepwire.server.plist" 2>/dev/null || true
+    launchctl bootstrap system "$LAUNCH_DAEMONS/com.zepwire.server.plist" 2>/dev/null \
+      || launchctl load -w "$LAUNCH_DAEMONS/com.zepwire.server.plist" 2>/dev/null || true
+fi
+
+if [ -f "$LAUNCH_DAEMONS/com.zepwire.agent.plist" ]; then
+    launchctl bootout system "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null || true
+    launchctl bootstrap system "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null \
+      || launchctl load -w "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null || true
+fi
+
+# ── Register bundle and prompt for permissions in active GUI user session ──────
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DIR" 2>/dev/null || true
+
+ACTIVE_USER=$(stat -f "%Su" /dev/console 2>/dev/null || echo "")
+ACTIVE_UID=$(id -u "$ACTIVE_USER" 2>/dev/null || echo "")
+
+if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]; then
+    # Bootstrap tray LaunchAgent in active user session
+    if [ -f "$LAUNCH_AGENTS/com.zepwire.tray.plist" ]; then
+        launchctl bootout "gui/$ACTIVE_UID" "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
+        launchctl bootstrap "gui/$ACTIVE_UID" "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null \
+          || launchctl asuser "$ACTIVE_UID" launchctl load -w "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
+    fi
+
+    # Do a quick asynchronous permission request to register the app in TCC databases via LaunchServices
+    launchctl asuser "$ACTIVE_UID" open -n -a "$APP_DIR" --args --request-permissions 2>/dev/null || true
+
+    # Create an AppleScript Permissions Wizard and run it in the background
+    # This prevents the macOS Installer from freezing at "Running package scripts..."
+    cat > "/tmp/ZepwireSetupWizard.scpt" <<'EOF'
+    delay 2
+    repeat
+        set isAx to false
+        set isSr to false
+        
+        try
+            do shell script "open -W -n -a '/Applications/Zepwire Agent.app' --args --check-permissions-file /tmp/zep_perms.txt"
+            set axCheck to do shell script "cat /tmp/zep_perms.txt"
+            if axCheck contains "[2] Accessibility Permission    : GRANTED" then set isAx to true
+            if axCheck contains "[1] Screen Recording Permission : GRANTED" then set isSr to true
+        end try
+        
+        if isAx and isSr then
+            display dialog "✅ Screen Recording\n✅ Accessibility\n\nAll permissions granted! Zepwire Agent is ready." with title "Zepwire Setup" buttons {"Finish"} default button "Finish" with icon note
+            exit repeat
+        else
+            set msg to "Zepwire needs permissions to enable Remote Control:\n\n"
+            if isSr then
+                set msg to msg & "✅ Screen Recording\n"
+            else
+                set msg to msg & "❌ Screen Recording (Required for viewing screen)\n"
+            end if
+            if isAx then
+                set msg to msg & "✅ Accessibility\n"
+            else
+                set msg to msg & "❌ Accessibility (Required for keyboard/mouse control)\n"
+            end if
+            
+            set btn to button returned of (display dialog msg with title "Zepwire Setup" buttons {"Open System Settings", "Check Again"} default button "Check Again" with icon caution)
+            
+            if btn is "Open System Settings" then
+                if not isSr then
+                    try
+                        do shell script "open 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture'"
+                    end try
+                else if not isAx then
+                    try
+                        do shell script "open 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility'"
+                    end try
+                end if
+            end if
+        end if
+    end repeat
+EOF
+    # Launch the setup wizard asynchronously as the active user so the installer can finish
+    launchctl asuser "$ACTIVE_UID" osascript "/tmp/ZepwireSetupWizard.scpt" >/dev/null 2>&1 &
+fi
+
+exit 0
+SCRIPT
+
+    chmod +x "$BUILD_DIR/scripts/preinstall" "$BUILD_DIR/scripts/postinstall"
+
+    # ── Write Distribution.xml ────────────────────────────────────────────────
+    cat > "$BUILD_DIR/Distribution.xml" <<XML
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Zepwire Remote Management Agent ${ZEPWIRE_VERSION}</title>
+    <organization>com.zepwire</organization>
+    <domains enable_localSystem="true"/>
+    <options customize="never" require-scripts="true" rootVolumeOnly="true" hostArchitectures="arm64,x86_64"/>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <license file="LICENSE.txt" mime-type="text/plain"/>
+    <choices-outline>
+        <line choice="com.zepwire.agent.pkg"/>
+    </choices-outline>
+    <choice id="com.zepwire.agent.pkg" visible="true" title="Zepwire Agent" description="Installs the Zepwire remote management agent." start_selected="true">
+        <pkg-ref id="com.zepwire.agent.pkg"/>
+    </choice>
+    <pkg-ref id="com.zepwire.agent.pkg" version="${ZEPWIRE_VERSION}" onConclusion="none">ZepwireAgent.pkg</pkg-ref>
+</installer-gui-script>
+XML
+
+    # Architecture display label
+    local ARCH_LABEL="Intel (x86_64)"
+    [ "$DIST_ARCH" = "arm64" ] && ARCH_LABEL="Apple Silicon (arm64)"
+
+    # ── Write welcome HTML (with dark mode support) ───────────────────────────
+    cat > "$BUILD_DIR/resources/welcome.html" <<HTML
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<meta name="color-scheme" content="light dark"/>
+<style>
+:root {
+  color-scheme: light dark;
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Helvetica, Arial, sans-serif;
+  margin: 12px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #1e293b;
+}
+.version-tag {
+  display: inline-block;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.06);
+  color: #334155;
+  margin-bottom: 14px;
+}
+p {
+  margin: 0 0 10px 0;
+  color: inherit;
+}
+ul {
+  margin: 8px 0 14px 0;
+  padding-left: 20px;
+}
+li {
+  margin-bottom: 8px;
+  color: inherit;
+}
+code {
+  font-family: Menlo, Monaco, "SF Mono", monospace;
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.07);
+  color: #0f172a;
+  word-break: break-all;
+}
+@media (prefers-color-scheme: dark) {
+  body {
+    color: #e2e8f0;
+  }
+  .version-tag {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #e2e8f0;
+  }
+  code {
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #f1f5f9;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+  }
+}
+</style>
+</head>
+<body>
+<div class="version-tag">Version ${ZEPWIRE_VERSION} (${ARCH_LABEL})</div>
+<p>This package installs the Zepwire Agent service on your Mac. After installation:</p>
+<ul>
+<li>Grant <strong>Accessibility</strong> and <strong>Screen Recording</strong> permissions when prompted by macOS.</li>
+<li>The agent will automatically start and connect in the background.</li>
+<li>Remote control keyboard and mouse input is natively supported via macOS CoreGraphics — no extra software needed.</li>
+<li>To adjust server settings, edit: <code>/Library/Application Support/Zepwire/Agent/ConnectionInfo.json</code></li>
+</ul>
+<p style="margin-top: 14px; font-size: 12px; opacity: 0.85;">Requires macOS 12 Monterey or later.</p>
+</body>
+</html>
+HTML
+
+    # Copy LICENSE
+    for lic in "$SCRIPT_DIR/LICENSE" "$SCRIPT_DIR/../LICENSE"; do
+        if [ -f "$lic" ]; then
+            cp "$lic" "$BUILD_DIR/resources/LICENSE.txt"
+            break
+        fi
+    done
+    [ -f "$BUILD_DIR/resources/LICENSE.txt" ] || echo "Zepwire Networks. All rights reserved." > "$BUILD_DIR/resources/LICENSE.txt"
+
+    # ── Build component PKG ───────────────────────────────────────────────────
+    info "Building component package ..."
+    pkgbuild \
+        --root "$BUILD_DIR/payload" \
+        --scripts "$BUILD_DIR/scripts" \
+        --identifier "$BUNDLE_ID" \
+        --version "$ZEPWIRE_VERSION" \
+        --install-location "$INSTALL_LOCATION" \
+        "$BUILD_DIR/pkg_components/ZepwireAgent.pkg"
+
+    success "Component package built."
+
+    # ── Build product PKG ─────────────────────────────────────────────────────
+    info "Building product package: $PKG_NAME ..."
+    productbuild \
+        --distribution "$BUILD_DIR/Distribution.xml" \
+        --resources "$BUILD_DIR/resources" \
+        --package-path "$BUILD_DIR/pkg_components" \
+        "$SCRIPT_DIR/$PKG_NAME"
+
+    # ── Sign Product PKG (Production) ─────────────────────────────────────────
+    if [ -n "${DEVELOPER_ID_INSTALLER:-}" ]; then
+        info "Signing package with Developer ID: $DEVELOPER_ID_INSTALLER ..."
+        productsign --sign "$DEVELOPER_ID_INSTALLER" "$SCRIPT_DIR/$PKG_NAME" "$BUILD_DIR/signed.pkg"
+        mv -f "$BUILD_DIR/signed.pkg" "$SCRIPT_DIR/$PKG_NAME"
+        success "Signed PKG with Developer ID."
+
+        if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            info "Submitting PKG to Apple Notary Service (notarytool) ..."
+            xcrun notarytool submit "$SCRIPT_DIR/$PKG_NAME" \
+                --apple-id "$APPLE_ID" \
+                --password "$APPLE_PASSWORD" \
+                --team-id "$APPLE_TEAM_ID" \
+                --wait
+            xcrun stapler staple "$SCRIPT_DIR/$PKG_NAME"
+            success "Notarized and stapled PKG."
+        else
+            warn "APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID not set. Skipping Apple Notarization."
+        fi
+    fi
+
+    # ── Build DMG ─────────────────────────────────────────────────────────────
+    info "Building DMG: $DMG_NAME ..."
+    local DMG_STAGING="$BUILD_DIR/dmg_staging"
+    cp "$SCRIPT_DIR/$PKG_NAME" "$DMG_STAGING/"
+
+    # Copy install-mac.sh into DMG for CLI installs
+    for sh in \
+        "$SCRIPT_DIR/Server/wwwroot/Content/install-mac.sh" \
+        "$SCRIPT_DIR/../Server/wwwroot/Content/install-mac.sh" \
+        "$SCRIPT_DIR/Setup/install-mac.sh"; do
+        [ -f "$sh" ] && cp "$sh" "$DMG_STAGING/Install.sh" && chmod +x "$DMG_STAGING/Install.sh" && break
+    done
+
+    # Copy uninstall-mac.sh into DMG for easy uninstallation
+    for sh in \
+        "$SCRIPT_DIR/Server/wwwroot/Content/uninstall-mac.sh" \
+        "$SCRIPT_DIR/../Server/wwwroot/Content/uninstall-mac.sh" \
+        "$SCRIPT_DIR/Zepwire.Web/public/Content/uninstall-mac.sh"; do
+        [ -f "$sh" ] && cp "$sh" "$DMG_STAGING/Uninstall.sh" && chmod +x "$DMG_STAGING/Uninstall.sh" && break
+    done
+
+    cat > "$DMG_STAGING/README.txt" <<README
+Zepwire Remote Management Agent v${ZEPWIRE_VERSION} (${DIST_ARCH})
+====================================================
+
+QUICK INSTALL (recommended):
+  Double-click ${PKG_NAME} and follow on-screen instructions.
+
+CLI INSTALL (optional custom host):
+  sudo ZEPWIRE_HOST=http://your-server-ip:5000 bash Install.sh
+
+COMPLETE UNINSTALL (if needed):
+  sudo bash Uninstall.sh
+
+After installation:
+  1. Grant Accessibility and Screen Recording permissions when macOS prompts.
+  2. Configuration file: /Library/Application Support/Zepwire/Agent/ConnectionInfo.json
+
+Platform: macOS 12 Monterey or later (${DIST_ARCH}).
+README
+
+    local TEMP_DMG="$BUILD_DIR/temp.dmg"
+    rm -f "$SCRIPT_DIR/$DMG_NAME" "$TEMP_DMG"
+    hdiutil create \
+        -volname "Zepwire ${ZEPWIRE_VERSION}" \
+        -srcfolder "$DMG_STAGING" \
+        -ov \
+        -format UDRW \
+        -size 300m \
+        "$TEMP_DMG"
+
+    hdiutil convert "$TEMP_DMG" \
+        -format UDZO \
+        -imagekey zlib-level=9 \
+        -o "$SCRIPT_DIR/$DMG_NAME"
+
+    rm -f "$TEMP_DMG"
+    success "DMG created: $SCRIPT_DIR/$DMG_NAME"
+
+    # ── Sign & Notarize DMG (Production) ──────────────────────────────────────
+    if [ -n "${DEVELOPER_ID_APPLICATION:-}" ]; then
+        info "Signing DMG with Developer ID: $DEVELOPER_ID_APPLICATION ..."
+        codesign --sign "$DEVELOPER_ID_APPLICATION" --timestamp "$SCRIPT_DIR/$DMG_NAME"
+        success "Signed DMG."
+
+        if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            info "Submitting DMG to Apple Notary Service (notarytool) ..."
+            xcrun notarytool submit "$SCRIPT_DIR/$DMG_NAME" \
+                --apple-id "$APPLE_ID" \
+                --password "$APPLE_PASSWORD" \
+                --team-id "$APPLE_TEAM_ID" \
+                --wait
+            xcrun stapler staple "$SCRIPT_DIR/$DMG_NAME"
+            success "Notarized and stapled DMG."
+        fi
+    fi
+
+    # ── Move to Zepwire.Web/public/Content directory ───────────────────────────
+    local TARGET_WEB_DIR="$SCRIPT_DIR/Zepwire.Web/public/Content"
+    local TARGET_SERVER_DIR="$SCRIPT_DIR/Server/wwwroot/Content"
+    mkdir -p "$TARGET_WEB_DIR"
+    mkdir -p "$TARGET_SERVER_DIR"
+    
+    # Copy to Server wwwroot so the backend can serve updates
+    cp -f "$SCRIPT_DIR/$PKG_NAME" "$TARGET_SERVER_DIR/"
+    cp -f "$SCRIPT_DIR/$DMG_NAME" "$TARGET_SERVER_DIR/"
+    [ -f "$SCRIPT_DIR/$ZIP_NAME" ] && cp -f "$SCRIPT_DIR/$ZIP_NAME" "$TARGET_SERVER_DIR/"
+
+    # Move to Web public so the frontend can serve direct downloads
+    mv "$SCRIPT_DIR/$PKG_NAME" "$TARGET_WEB_DIR/"
+    mv "$SCRIPT_DIR/$DMG_NAME" "$TARGET_WEB_DIR/"
+    [ -f "$SCRIPT_DIR/$ZIP_NAME" ] && mv "$SCRIPT_DIR/$ZIP_NAME" "$TARGET_WEB_DIR/"
+    
+    success "Synced $PKG_NAME, $DMG_NAME, and $ZIP_NAME to both Zepwire.Web and Server Content directories"
+
+    # ── Cleanup temporary build directory ─────────────────────────────────────
+    rm -rf "$BUILD_DIR"
+
+    # ── Summary ───────────────────────────────────────────────────────────────
+    echo ""
+    echo -e "${GREEN}============================================================${NC}"
+    echo -e "${GREEN}  Build complete for $DIST_ARCH!${NC}"
+    echo -e "${GREEN}  PKG : $SCRIPT_DIR/$PKG_NAME${NC}"
+    echo -e "${GREEN}  DMG : $SCRIPT_DIR/$DMG_NAME${NC}"
+    echo -e "${GREEN}============================================================${NC}"
+    echo ""
+}
+
+# ── Entry point ───────────────────────────────────────────────────────────────
+TARGET="${1:-$(uname -m)}"
+
+if [ "$TARGET" = "all" ]; then
+    info "Building both Apple Silicon (arm64) and Intel (x86_64) packages..."
+    build_arch "arm64"
+    build_arch "x86_64"
+elif [ "$TARGET" = "arm64" ]; then
+    build_arch "arm64"
+elif [ "$TARGET" = "x86_64" ] || [ "$TARGET" = "x64" ]; then
+    build_arch "x86_64"
+else
+    # Default to host arch
+    if [ "$TARGET" = "arm64" ]; then
+        build_arch "arm64"
+    else
+        build_arch "x86_64"
+    fi
+fi
+
+chmod +x "$SCRIPT_DIR/build-macos-pkg.sh" 2>/dev/null || true

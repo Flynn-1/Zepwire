@@ -1,0 +1,293 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Zepwire.Desktop.UI.Views"
+        x:Class="Zepwire.Desktop.UI.Views.SelfServiceWindow"
+        x:DataType="views:SelfServiceWindow"
+        Title="Zepwire Self Service Portal"
+        Width="1050" Height="680"
+        WindowStartupLocation="CenterScreen"
+        Background="#FFFFFF"
+        Foreground="#1E293B"
+        FontFamily="Inter, Segoe UI, sans-serif"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="40"
+        ExtendClientAreaChromeHints="PreferSystemChrome"
+        Icon="avares://Desktop.UI/Assets/ZepwireIcon.ico">
+
+  <Window.Styles>
+    <!-- Filter Dropdown ComboBox Style -->
+    <Style Selector="ComboBox.filterCombo">
+      <Setter Property="Background" Value="#FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#CBD5E1"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Padding" Value="8,4"/>
+    </Style>
+
+    <!-- Top Action Buttons -->
+    <Style Selector="Button.topBtn">
+      <Setter Property="Background" Value="#F1F5F9"/>
+      <Setter Property="BorderBrush" Value="#CBD5E1"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#334155"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.topBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#E2E8F0"/>
+      <Setter Property="BorderBrush" Value="#94A3B8"/>
+    </Style>
+
+    <!-- macOS / Modern Toolbar Action Buttons -->
+    <Style Selector="Button.syncBtn">
+      <Setter Property="Background" Value="#F8FAFC"/>
+      <Setter Property="BorderBrush" Value="#CBD5E1"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.syncBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#F1F5F9"/>
+      <Setter Property="BorderBrush" Value="#94A3B8"/>
+    </Style>
+
+    <Style Selector="Button.restartBtn">
+      <Setter Property="Background" Value="#FEF2F2"/>
+      <Setter Property="BorderBrush" Value="#FECACA"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.restartBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#FEE2E2"/>
+      <Setter Property="BorderBrush" Value="#F87171"/>
+    </Style>
+
+    <!-- Grid Install Action Button -->
+    <Style Selector="Button.gridInstallBtn">
+      <Setter Property="Background" Value="#F8FAFC"/>
+      <Setter Property="BorderBrush" Value="#CBD5E1"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#2563EB"/>
+      <Setter Property="Padding" Value="12,4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.gridInstallBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#EFF6FF"/>
+      <Setter Property="BorderBrush" Value="#3B82F6"/>
+      <Setter Property="TextBlock.Foreground" Value="#1D4ED8"/>
+    </Style>
+
+    <!-- Window Chrome Buttons -->
+    <Style Selector="Button.WinBtn">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.WinBtn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#E2E8F0"/>
+    </Style>
+    <Style Selector="Button.WinCloseBtn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#EF4444"/>
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="40, Auto, Auto, *, Auto">
+    
+    <!-- Row 0: WINDOW TITLE BAR -->
+    <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" PointerPressed="TitleBar_PointerPressed">
+      <Grid ColumnDefinitions="*, Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="{Binding TitleBarMargin}">
+          <Image Source="{Binding BrandingLogo}" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding !ShowDefaultIcon}"/>
+          <Image Source="avares://Desktop.UI/Assets/ZepwireIcon.png" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding ShowDefaultIcon}"/>
+          <TextBlock Text="{Binding ProductTitle}" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
+          <TextBlock Text="— Self Service Portal" FontSize="12" Foreground="#64748B" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding !IsMacOS}">
+          <Button Classes="WinBtn" Click="MinimizeWindow" Width="40" Height="40">
+            <Path Data="M20 12H4" Stroke="#64748B" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
+          </Button>
+          <Button Classes="WinBtn" Click="MaximizeWindow" Width="40" Height="40">
+            <Path Data="M4 4h16v16H4z" Stroke="#64748B" StrokeThickness="1.5" Fill="Transparent" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
+          </Button>
+          <Button Classes="WinBtn WinCloseBtn" Click="CloseWindow" Width="40" Height="40" Opacity="{Binding CloseButtonOpacity}">
+            <Path Data="M18 6L6 18M6 6l12 12" Stroke="#64748B" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 1: MANAGEENGINE STYLE TOP TABS (Apps / Updates) -->
+    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="16,0">
+      <StackPanel Orientation="Horizontal" Spacing="24">
+        <!-- Apps Tab -->
+        <Button Background="Transparent" BorderThickness="0" Padding="0,10" Cursor="Hand" Click="OnAppsTabClick">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Data="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z" 
+                  Fill="{Binding AllTabForeground}" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"/>
+            <TextBlock Text="Apps" FontSize="13" FontWeight="{Binding AllTabFontWeight}" Foreground="{Binding AllTabForeground}" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding AllAppsCountText}" FontSize="13" Foreground="{Binding AllTabCountForeground}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+
+        <!-- Updates Tab -->
+        <Button Background="Transparent" BorderThickness="0" Padding="0,10" Cursor="Hand" Click="OnUpdatesTabClick">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Data="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z" 
+                  Fill="{Binding UpdatesTabForeground}" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"/>
+            <TextBlock Text="Updates" FontSize="13" FontWeight="{Binding UpdatesTabFontWeight}" Foreground="{Binding UpdatesTabForeground}" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding UpdatesAvailableCountText}" FontSize="13" Foreground="{Binding UpdatesTabCountForeground}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Border>
+
+    <!-- Row 2: MANAGEENGINE TOOLBAR (Search, Filters, Sync Info) -->
+    <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="16,10">
+      <Grid ColumnDefinitions="Auto, Auto, Auto, *, Auto, Auto">
+        
+        <!-- Search Box -->
+        <TextBox Grid.Column="0" Width="180" Height="30" Watermark="Application Name.." Text="{Binding SearchText, Mode=TwoWay}" CornerRadius="4" VerticalContentAlignment="Center" BorderBrush="#CBD5E1" Background="#FFFFFF" FontSize="12">
+          <TextBox.InnerLeftContent>
+            <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" 
+                  Fill="#94A3B8" Width="12" Height="12" Stretch="Uniform" Margin="8,0,4,0"/>
+          </TextBox.InnerLeftContent>
+        </TextBox>
+
+        <!-- Status Filter Dropdown -->
+        <ComboBox Grid.Column="1" Classes="filterCombo" SelectedIndex="0" Margin="8,0,0,0" Width="150">
+          <ComboBoxItem>Status - All</ComboBoxItem>
+          <ComboBoxItem>Yet To Install</ComboBoxItem>
+          <ComboBoxItem>Installed</ComboBoxItem>
+        </ComboBox>
+
+        <!-- Action Buttons -->
+        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="topBtn" Command="{Binding RefreshCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Path Data="M5 4v2h14V4H5zm0 10h4v-2H5v2zm0 6h8v-2H5v2zm10 0h4v-6h-4v6z" Fill="#334155" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
+              <TextBlock Text="Install All" FontSize="11.5" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Classes="topBtn" Command="{Binding RefreshCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Path Data="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" Fill="#334155" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
+              <TextBlock Text="Download only" FontSize="11.5" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+
+        <!-- Sync info & Restart -->
+        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Button Classes="syncBtn" Click="OnSyncNowClick" ToolTip.Tip="Click to synchronize with server">
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Path Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" 
+                    Fill="#16A34A" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
+              <TextBlock Text="Last Sync:" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding LastUpdated}" FontSize="11" Foreground="#0F172A" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Classes="restartBtn" Click="OnRestartNowClick" ToolTip.Tip="Restart this device">
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Path Data="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8z" 
+                    Fill="#DC2626" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
+              <TextBlock Text="Restart Now" FontSize="11.5" Foreground="#DC2626" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 3: MANAGEENGINE DATA GRID TABLE -->
+    <ScrollViewer Grid.Row="3" Background="#FFFFFF" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+      <StackPanel>
+        <!-- Table Header Row (Slate Blue #506475) -->
+        <Border Background="#506475" Height="36" Padding="12,0">
+          <Grid ColumnDefinitions="30, 240, 100, 170, 160, 130, 100, *">
+            <CheckBox Grid.Column="0" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="Application Name ▲" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Text="App ID" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="Installation Status" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="4" Text="Download Status" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="5" Text="Scheduled Time" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="6" Text="Action" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            <TextBlock Grid.Column="7" Text="Remarks" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+
+        <!-- Table Data Rows -->
+        <ItemsControl ItemsSource="{Binding FilteredApps}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="views:AppModelItem">
+              <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Height="40" Padding="12,0" Background="#FFFFFF">
+                <Grid ColumnDefinitions="30, 240, 100, 170, 160, 130, 100, *">
+                  
+                  <!-- Column 0: Checkbox -->
+                  <CheckBox Grid.Column="0" VerticalAlignment="Center"/>
+
+                  <!-- Column 1: Application Name -->
+                  <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="#0F172A" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+
+                  <!-- Column 2: App ID -->
+                  <TextBlock Grid.Column="2" Text="{Binding DisplayId}" Foreground="#475569" FontSize="11.5" VerticalAlignment="Center"/>
+
+                  <!-- Column 3: Installation Status -->
+                  <TextBlock Grid.Column="3" Text="{Binding StatusText}" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center"/>
+
+                  <!-- Column 4: Download Status -->
+                  <TextBlock Grid.Column="4" Text="{Binding DownloadStatusText}" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
+
+                  <!-- Column 5: Scheduled Time -->
+                  <TextBlock Grid.Column="5" Text="--" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center"/>
+
+                  <!-- Column 6: Action Buttons -->
+                  <Grid Grid.Column="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <!-- If Installed: Show Open button + Uninstall button side by side -->
+                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsInstalled}">
+                      <Button Classes="openBtn" Command="{Binding InstallCommand}" Padding="8,3">
+                        <TextBlock Text="Open" FontSize="11" FontWeight="SemiBold"/>
+                      </Button>
+                      <Button Classes="optionsBtn" Command="{Binding UninstallCommand}" Padding="6,3" ToolTip.Tip="Uninstall application">
+                        <Path Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Fill="#EF4444" Width="10" Height="10" Stretch="Uniform" VerticalAlignment="Center"/>
+                      </Button>
+                    </StackPanel>
+
+                    <!-- If Not Installed: Show Install Button -->
+                    <Button Classes="gridInstallBtn" Command="{Binding InstallCommand}" IsVisible="{Binding !IsInstalled}">
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <Path Data="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" Fill="#2563EB" Width="10" Height="10" Stretch="Uniform" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding ActionText}" FontSize="11" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                  </Grid>
+
+                  <!-- Column 7: Remarks -->
+                  <TextBlock Grid.Column="7" Text="--" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Row 4: FOOTER STATUS BAR -->
+    <Border Grid.Row="4" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="16,8">
+      <Grid ColumnDefinitions="*, Auto">
+        <TextBlock Grid.Column="1" Text="{Binding FooterText}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+      </Grid>
+    </Border>
+
+  </Grid>
+</Window>

@@ -247,12 +247,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 // Idempotent thread-safe timer re-arming without memory/delegate leakage
                 StartOrResetTimers();
 
-                // Trigger initial scan and sync in background
+                // Trigger initial scan and sync in background with random jitter to prevent thundering herd on mass reconnect
                 _ = Task.Run(async () =>
                 {
                     try
                     {
-                        await Task.Delay(3000);
+                        var initialJitterMs = Random.Shared.Next(3_000, 60_000);
+                        await Task.Delay(initialJitterMs);
                         await ScanAndSyncSoftwareInventory();
                     }
                     catch { }
@@ -313,6 +314,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
     }
 
+    private static double GetNextSoftwareScanIntervalMs()
+    {
+        // Base interval: 2 hours (7200s) ± random jitter (-300s to +300s) to prevent thundering herd across 1M+ devices
+        var jitterSeconds = Random.Shared.Next(-300, 301);
+        return (TimeSpan.FromHours(2) + TimeSpan.FromSeconds(jitterSeconds)).TotalMilliseconds;
+    }
+
     private void StartOrResetTimers()
     {
         lock (_timerLock)
@@ -330,16 +338,17 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 _heartbeatTimer.Start();
             }
 
+            var nextSoftwareScanMs = GetNextSoftwareScanIntervalMs();
             if (_softwareScanTimer == null)
             {
-                _softwareScanTimer = new Timer(TimeSpan.FromMinutes(15).TotalMilliseconds);
+                _softwareScanTimer = new Timer(nextSoftwareScanMs);
                 _softwareScanTimer.Elapsed += SoftwareScanTimer_Elapsed;
                 _softwareScanTimer.Start();
             }
             else
             {
                 _softwareScanTimer.Stop();
-                _softwareScanTimer.Interval = TimeSpan.FromMinutes(15).TotalMilliseconds;
+                _softwareScanTimer.Interval = nextSoftwareScanMs;
                 _softwareScanTimer.Start();
             }
         }
@@ -1619,6 +1628,14 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
     {
         try
         {
+            lock (_timerLock)
+            {
+                if (_softwareScanTimer != null)
+                {
+                    _softwareScanTimer.Interval = GetNextSoftwareScanIntervalMs();
+                }
+            }
+
             await ScanAndSyncSoftwareInventory();
         }
         catch (Exception ex)

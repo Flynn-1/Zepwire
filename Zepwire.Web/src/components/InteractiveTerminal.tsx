@@ -94,9 +94,12 @@ export default function InteractiveTerminal({ deviceId, shellMode, signalRConnec
       try {
         const data = decodeURIComponent(escape(atob(base64Data)));
         term.write(data);
-      } catch (e) {
-        // fallback
-        term.write(atob(base64Data));
+      } catch {
+        try {
+          term.write(atob(base64Data));
+        } catch {
+          term.write(base64Data);
+        }
       }
     };
 

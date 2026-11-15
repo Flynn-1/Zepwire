@@ -34,6 +34,10 @@ import {
   HeartPulse,
   ShieldCheck,
   Network,
+  Play,
+  FileCode,
+  Loader2,
+  Search,
   X
 } from 'lucide-react';
 import { Asset, MaintenanceLog, DevicePatch, comparePatchesLatestFirst } from '../types';
@@ -339,8 +343,10 @@ export default function HardwareDetailsView({
     }
   }, [isOnline, isTerminalActive, deactivateTerminal]);
 
+  const currentAssetId = asset?.id;
+
   useEffect(() => {
-    // Lazy activation: when device changes or view unmounts, clean up any active connection
+    // Lazy activation: when selected device ID changes or view unmounts, clean up any active connection
     const prevConn = signalRConnectionRef.current;
     const prevDevId = activeDeviceIdRef.current;
     if (prevConn) {
@@ -355,6 +361,7 @@ export default function HardwareDetailsView({
     setIsTerminalActive(false);
     setIsTerminalConnecting(false);
     setIsInteractiveSessionActive(false);
+    setShellMode(defaultShell);
     setTerminalOutput([
       { text: `${asset ? asset.brandModel.toUpperCase() : 'DEVICE'} @ ${new Date().toLocaleString()}`, cls: 'font-weight-bold' },
       { text: terminalBannerLine, cls: '' },
@@ -376,9 +383,12 @@ export default function HardwareDetailsView({
           api.leaveTerminalSession(conn, devId).catch(() => {});
         }
         conn.stop().catch(() => {});
+        signalRConnectionRef.current = null;
+        activeDeviceIdRef.current = null;
       }
     };
-  }, [asset, isOnline, terminalBannerLine]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentAssetId]);
 
   const executeTerminalCommand = async function () {
     if (!asset || !terminalInput.trim() || !isOnline) return;
@@ -469,6 +479,124 @@ export default function HardwareDetailsView({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  // Quick Scripts state & handlers
+  const [isQuickScriptsOpen, setIsQuickScriptsOpen] = useState<boolean>(false);
+  const [savedScripts, setSavedScripts] = useState<Array<{ id: string; name: string; folderPath?: string | null; shell: number; isQuickScript?: boolean }>>([]);
+  const [isLoadingQuickScripts, setIsLoadingQuickScripts] = useState<boolean>(false);
+  const [runningQuickScriptId, setRunningQuickScriptId] = useState<string | null>(null);
+  const [quickScriptSearch, setQuickScriptSearch] = useState<string>('');
+  const quickScriptsMenuRef = useRef<HTMLDivElement>(null);
+
+  const getScriptShellBadge = (shell: number | string | undefined) => {
+    if (shell === 0 || shell === 'PSCore') return 'PSCore';
+    if (shell === 1 || shell === 'WinPS') return 'WinPS';
+    if (shell === 2 || shell === 'Bash') return 'Bash';
+    if (shell === 3 || shell === 'CMD') return 'CMD';
+    return 'Shell';
+  };
+
+  const handleToggleQuickScripts = async () => {
+    const nextOpen = !isQuickScriptsOpen;
+    setIsQuickScriptsOpen(nextOpen);
+    if (nextOpen) {
+      setIsLoadingQuickScripts(true);
+      try {
+        const list = await api.getSavedScripts();
+        const sorted = Array.isArray(list)
+          ? [...list].sort((a, b) => {
+              if (Boolean(a.isQuickScript) !== Boolean(b.isQuickScript)) {
+                return a.isQuickScript ? -1 : 1;
+              }
+              return (a.name || '').localeCompare(b.name || '');
+            })
+          : [];
+        setSavedScripts(sorted);
+      } catch (err) {
+        console.error('Failed to load saved scripts:', err);
+      } finally {
+        setIsLoadingQuickScripts(false);
+      }
+    }
+  };
+
+  const handleRunQuickScript = async (script: { id: string; name: string; shell: number }) => {
+    if (!asset) return;
+    setRunningQuickScriptId(script.id);
+    setIsQuickScriptsOpen(false);
+    setIsInteractiveSessionActive(false);
+
+    let conn = signalRConnectionRef.current;
+    if (isOnline && (!conn || !isTerminalActive)) {
+      conn = await activateTerminal();
+    }
+    if (conn && asset.id) {
+      await api.joinTerminalSession(conn, asset.id);
+    }
+
+    const shellBadge = getScriptShellBadge(script.shell);
+    setTerminalOutput(prev => [
+      ...prev,
+      { text: '', cls: '' },
+      { text: `[Quick Script] Running "${script.name}" (${shellBadge})...`, cls: 'text-info' }
+    ]);
+
+    if (isOnline) {
+      setIsExecutingCommand(true);
+      if (executionTimeoutRef.current) clearTimeout(executionTimeoutRef.current);
+      executionTimeoutRef.current = setTimeout(() => {
+        setIsExecutingCommand(false);
+      }, 30000);
+    }
+
+    try {
+      const res = await api.runScript(
+        script.id,
+        [asset.id],
+        [],
+        !isOnline,
+        true,
+        conn?.connectionId
+      );
+      const onlineCount = res?.onlineCount ?? (isOnline ? 1 : 0);
+      if (onlineCount === 0) {
+        setIsExecutingCommand(false);
+        setTerminalOutput(prev => [
+          ...prev,
+          { text: `[Queued] Device is offline. "${script.name}" will execute automatically when it comes online.`, cls: 'text-info' }
+        ]);
+      }
+      api.addActivity({
+        type: 'maintenance',
+        text: `Executed saved script '${script.name}' (${shellBadge})`,
+        entityName: asset.brandModel || asset.id,
+        statusLabel: onlineCount > 0 ? 'Script Dispatched' : 'Script Queued'
+      });
+      addToast({
+        message: onlineCount > 0 ? `Running "${script.name}" on ${asset.hostname || asset.id}` : `Queued "${script.name}" for next connect`,
+        type: 'success'
+      });
+    } catch (err: any) {
+      setIsExecutingCommand(false);
+      if (executionTimeoutRef.current) {
+        clearTimeout(executionTimeoutRef.current);
+        executionTimeoutRef.current = null;
+      }
+      const msg = err?.message || 'Failed to run script';
+      setTerminalOutput(prev => [
+        ...prev,
+        { text: `[Error] Failed to run "${script.name}": ${msg}`, cls: 'text-danger' }
+      ]);
+      addToast({ message: msg, type: 'error' });
+    } finally {
+      setRunningQuickScriptId(null);
+      setTimeout(() => {
+        if (terminalContainerRef.current) {
+          terminalContainerRef.current.scrollTop = terminalContainerRef.current.scrollHeight;
+        }
+      }, 50);
+    }
+  };
+
   // Device Group state & handlers
   const [isGroupSelectOpen, setIsGroupSelectOpen] = useState<boolean>(false);
   const [isGroupMenuOpen, setIsGroupMenuOpen] = useState<boolean>(false);
@@ -484,6 +612,9 @@ export default function HardwareDetailsView({
       }
       if (groupSelectDropdownRef.current && !groupSelectDropdownRef.current.contains(e.target as Node)) {
         setIsGroupSelectOpen(false);
+      }
+      if (quickScriptsMenuRef.current && !quickScriptsMenuRef.current.contains(e.target as Node)) {
+        setIsQuickScriptsOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -861,174 +992,118 @@ export default function HardwareDetailsView({
 
         {/* System Information - full width theme-reactive card */}
         <section className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 md:p-8 shadow-xs text-[var(--text-primary)] flex flex-col transition-colors">
-          <div className="pb-6 border-b border-[var(--border)] mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div>
-              <h3 className="font-sans text-xl font-bold text-[var(--text-primary)] tracking-tight m-0">System Information</h3>
-              <p className="font-sans text-xs text-[var(--text-muted)] mt-1">Detailed hardware and software specifications for this workstation.</p>
+          <div className="pb-5 border-b border-[var(--border)] mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+              <span className="font-medium text-[var(--text-secondary)]">Last synced</span>
+              <span className="text-[var(--border-hover)] select-none">·</span>
+              <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                {(() => {
+                  if (!asset.lastSync || asset.lastSync === 'N/A') return 'N/A';
+                  const parsed = new Date(asset.lastSync);
+                  return Number.isNaN(parsed.getTime())
+                    ? asset.lastSync
+                    : parsed.toLocaleString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit'
+                      });
+                })()}
+              </span>
             </div>
 
-            <div className="text-[var(--text-muted)] text-[11px] self-end sm:auto font-mono">
-              Last Sync: {asset.lastSync || 'N/A'}
-            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {/* Organization Device Group Selector */}
+              <div className="relative" ref={groupSelectDropdownRef}>
+                <button
+                  onClick={() => setIsGroupSelectOpen(!isGroupSelectOpen)}
+                  title="Select or change device group"
+                  className="h-8 px-3 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-hover)] cursor-pointer transition-colors flex items-center gap-2"
+                  type="button"
+                >
+                  <Layers size={13} strokeWidth={1.5} className="text-[var(--text-muted)] shrink-0" />
+                  <span className="text-[var(--text-muted)]">Group:</span>
+                  <span className="font-medium text-[var(--text-primary)]">{asset?.group || 'Unassigned'}</span>
+                  <ChevronDown size={12} strokeWidth={1.5} className={`text-[var(--text-muted)] transition-transform duration-150 shrink-0 ${isGroupSelectOpen ? 'rotate-180' : ''}`} />
+                </button>
 
-            <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-              {/* Organization Device Group Selector + 3-dots Menu */}
-              <div className="relative flex items-center gap-1.5">
-                {/* Theme-Reactive Custom Group Selector Button */}
-                <div className="relative" ref={groupSelectDropdownRef}>
-                  <button
-                    onClick={() => setIsGroupSelectOpen(!isGroupSelectOpen)}
-                    title="Click to select or change device group"
-                    className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shadow-2xs group"
-                    type="button">
-                    <Layers size={14} className="text-[var(--sidebar-active-ind)] shrink-0" />
-                    <span>{asset?.group ? `Group: ${asset.group}` : 'No Group Assigned'}</span>
-                    <ChevronDown size={12} className={`text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-transform duration-150 shrink-0 ${isGroupSelectOpen ? 'rotate-180' : ''}`} />
-                  </button>
+                {/* Custom Group Dropdown Popover */}
+                {isGroupSelectOpen && (
+                  <div className="absolute right-0 mt-1.5 min-w-full w-48 bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg shadow-lg z-50 py-1 text-xs text-[var(--text-primary)] animate-in fade-in duration-100">
+                    <button
+                      onClick={async () => {
+                        setIsGroupSelectOpen(false);
+                        try {
+                          await onUpdateSpecs(asset.id, { group: '' });
+                          addToast({ message: 'Removed from group', type: 'success' });
+                        } catch (err: any) {
+                          addToast({ message: err.message || 'Failed to update group', type: 'error' });
+                        }
+                      }}
+                      className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 transition-colors cursor-pointer ${!asset?.group ? 'bg-[var(--sidebar-active-bg)] text-[var(--text-primary)] font-medium' : 'hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      type="button"
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <FolderX size={13} strokeWidth={1.5} className="text-[var(--text-muted)] shrink-0" />
+                        <span className="truncate">Unassigned</span>
+                      </span>
+                      {!asset?.group && <Check size={13} strokeWidth={1.5} className="text-[var(--text-primary)] shrink-0" />}
+                    </button>
 
-                  {/* Custom Group Dropdown Popover */}
-                  {isGroupSelectOpen && (
-                    <div className="absolute left-0 mt-2 w-56 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xl z-50 py-1.5 text-xs text-[var(--text-primary)] animate-in fade-in duration-100">
-                      <div className="px-3.5 py-1 text-[10px] font-mono text-[var(--text-muted)]  font-bold">
-                        Select Device Group
-                      </div>
-
-                      <button
-                        onClick={async () => {
-                          setIsGroupSelectOpen(false);
-                          try {
-                            await onUpdateSpecs(asset.id, { group: '' });
-                            addToast({ message: 'Removed from group', type: 'success' });
-                          } catch (err: any) {
-                            addToast({ message: err.message || 'Failed to update group', type: 'error' });
-                          }
-                        }}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${!asset?.group ? 'bg-[var(--sidebar-active-bg)] text-[var(--sidebar-active-txt)] font-bold' : 'hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
-                          }`}
-                        type="button"
-                      >
-                        <span className="flex items-center gap-2">
-                          <FolderX size={14} className="text-[var(--text-muted)] shrink-0" />
-                          No Group Assigned
-                        </span>
-                        {!asset?.group && <Check size={14} className="text-[var(--sidebar-active-ind)]" />}
-                      </button>
-
-                      {groups.map(g => {
-                        const isSelected = asset?.group === g.name;
-                        return (
-                          <button
-                            key={g.id}
-                            onClick={async () => {
-                              setIsGroupSelectOpen(false);
-                              try {
-                                await onUpdateSpecs(asset.id, { group: g.name });
-                                addToast({ message: `Moved to group '${g.name}'`, type: 'success' });
-                              } catch (err: any) {
-                                addToast({ message: err.message || 'Failed to update group', type: 'error' });
-                              }
-                            }}
-                            className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${isSelected ? 'bg-[var(--sidebar-active-bg)] text-[var(--sidebar-active-txt)] font-bold' : 'hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
-                              }`}
-                            type="button"
-                          >
-                            <span className="flex items-center gap-2 truncate">
-                              <Layers size={14} className={isSelected ? 'text-[var(--sidebar-active-ind)]' : 'text-[var(--text-muted)]'} />
-                              <span className="truncate">{g.name}</span>
-                            </span>
-                            {isSelected && <Check size={14} className="text-[var(--sidebar-active-ind)] shrink-0" />}
-                          </button>
-                        );
-                      })}
-
-                      <div className="my-1 border-t border-[var(--border)]"></div>
-
-                      <button
-                        onClick={() => {
-                          setIsGroupSelectOpen(false);
-                          if (onTabChange) onTabChange('groups');
-                        }}
-                        className="w-full text-left px-3.5 py-2 flex items-center gap-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                        type="button"
-                      >
-                        <ExternalLink size={14} className="text-[var(--text-muted)]" />
-                        <span>Manage Organization Groups</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Theme-Reactive 3 Horizontal Dots Action Button */}
-                <div className="relative" ref={groupMenuRef}>
-                  <button
-                    onClick={() => setIsGroupMenuOpen(!isGroupMenuOpen)}
-                    title="Group Actions"
-                    className="p-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shadow-2xs flex items-center justify-center"
-                    type="button"
-                  >
-                    <MoreHorizontal size={14} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]" />
-                  </button>
-
-                  {/* Dropdown Menu */}
-                  {isGroupMenuOpen && (
-                    <div className="absolute right-0 mt-2 w-52 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xl z-50 py-1 text-xs text-[var(--text-primary)] animate-in fade-in duration-100">
-                      <button
-                        onClick={() => {
-                          setIsGroupMenuOpen(false);
-                          setTargetMoveGroup(asset?.group || '');
-                          setIsMoveGroupModalOpen(true);
-                        }}
-                        className="w-full text-left px-3.5 py-2 flex items-center gap-2 text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                        type="button"
-                      >
-                        <FolderInput size={14} className="text-[var(--sidebar-active-ind)]" />
-                        <span>Move to Group...</span>
-                      </button>
-
-                      {asset?.group && (
+                    {groups.map(g => {
+                      const isSelected = asset?.group === g.name;
+                      return (
                         <button
+                          key={g.id}
                           onClick={async () => {
-                            setIsGroupMenuOpen(false);
+                            setIsGroupSelectOpen(false);
                             try {
-                              await onUpdateSpecs(asset.id, { group: '' });
-                              addToast({ message: 'Device removed from group.', type: 'success' });
+                              await onUpdateSpecs(asset.id, { group: g.name });
+                              addToast({ message: `Moved to group '${g.name}'`, type: 'success' });
                             } catch (err: any) {
-                              addToast({ message: err.message || 'Failed to remove from group.', type: 'error' });
+                              addToast({ message: err.message || 'Failed to update group', type: 'error' });
                             }
                           }}
-                          className="w-full text-left px-3.5 py-2 flex items-center gap-2 text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                          className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 transition-colors cursor-pointer ${isSelected ? 'bg-[var(--sidebar-active-bg)] text-[var(--text-primary)] font-medium' : 'hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
                           type="button"
                         >
-                          <FolderX size={14} className="text-rose-500" />
-                          <span>Remove from Group</span>
+                          <span className="flex items-center gap-2 truncate">
+                            <Layers size={13} strokeWidth={1.5} className="text-[var(--text-muted)] shrink-0" />
+                            <span className="truncate">{g.name}</span>
+                          </span>
+                          {isSelected && <Check size={13} strokeWidth={1.5} className="text-[var(--text-primary)] shrink-0" />}
                         </button>
-                      )}
+                      );
+                    })}
 
-                      <div className="my-1 border-t border-[var(--border)]"></div>
+                    <div className="my-1 border-t border-[var(--border)]"></div>
 
-                      <button
-                        onClick={() => {
-                          setIsGroupMenuOpen(false);
-                          if (onTabChange) onTabChange('groups');
-                        }}
-                        className="w-full text-left px-3.5 py-2 flex items-center gap-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                        type="button"
-                      >
-                        <ExternalLink size={14} className="text-[var(--text-muted)]" />
-                        <span>Manage Organization Groups</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                    <button
+                      onClick={() => {
+                        setIsGroupSelectOpen(false);
+                        if (onTabChange) onTabChange('groups');
+                      }}
+                      className="w-full text-left px-3 py-1.5 flex items-center gap-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                      type="button"
+                    >
+                      <ExternalLink size={13} strokeWidth={1.5} className="text-[var(--text-muted)] shrink-0" />
+                      <span>Manage groups</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               <button
                 onClick={() => onTabChange && onTabChange('device-logs')}
-                className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shadow-2xs"
+                className="h-8 px-3 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-hover)] cursor-pointer transition-colors flex items-center gap-2"
                 type="button"
               >
-                <History size={14} className="text-amber-500" />
-                <span>Change Logs</span>
+                <History size={13} strokeWidth={1.5} className="text-[var(--text-muted)] shrink-0" />
+                <span>Change logs</span>
               </button>
             </div>
           </div>
@@ -1405,9 +1480,9 @@ export default function HardwareDetailsView({
         <div className="flex flex-col gap-6 items-stretch">
 
           {/* Remote Diagnostic Terminal - Matches Old UI */}
-          <section className="bg-[#2d2d2d] rounded-xl shadow-md flex flex-col overflow-hidden border border-[#3e3e42]">
+          <section className="bg-[#2d2d2d] rounded-xl shadow-md flex flex-col border border-[#3e3e42]">
             {/* Terminal Header */}
-            <div className="flex items-center justify-between bg-[#1e1e1e] text-slate-300 px-3.5 py-2.5 border-b border-[#3e3e42] text-xs">
+            <div className="flex items-center justify-between bg-[#1e1e1e] text-slate-300 px-3.5 py-2.5 border-b border-[#3e3e42] text-xs rounded-t-xl">
               <div className="flex items-center gap-2.5 font-semibold">
                 <Terminal size={14} className="text-slate-400" />
                 <span className="font-mono text-xs  font-bold text-slate-200">Terminal</span>
@@ -1493,16 +1568,104 @@ export default function HardwareDetailsView({
                   </Button>
                 )}
 
-                <div className="flex items-center gap-1.5 pl-2 border-l border-[#3e3e42]">
-                  <Badge variant={isOnline ? 'success' : 'danger'} size="sm" dot dotPulse={isOnline}>
-                    {isOnline ? 'Online' : 'Offline'}
-                  </Badge>
-                </div>
+                <div className="relative" ref={quickScriptsMenuRef}>
+                  <button
+                    type="button"
+                    onClick={handleToggleQuickScripts}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors cursor-pointer text-xs ${
+                      isQuickScriptsOpen
+                        ? 'bg-[#2d2d2d] text-white border-[#555]'
+                        : 'border-transparent hover:bg-[#2a2a2d] hover:text-white text-slate-300'
+                    }`}
+                    title="Select and run a saved script on this device"
+                  >
+                    <Terminal size={14} className="opacity-70 shrink-0" />
+                    <span className="whitespace-nowrap">Quick Scripts</span>
+                    <ChevronDown size={12} className={`opacity-70 shrink-0 transition-transform duration-150 ${isQuickScriptsOpen ? 'rotate-180' : ''}`} />
+                  </button>
 
-                <button className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer text-xs">
-                  <Terminal size={14} className="opacity-70" />
-                  <span>Quick Scripts</span>
-                </button>
+                  {isQuickScriptsOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 w-full bg-[#1e1e1e] border border-[#3e3e42] rounded-lg shadow-2xl z-50 overflow-hidden text-xs text-slate-200 animate-in fade-in duration-100">
+                      <div className="px-2.5 py-2 border-b border-[#3e3e42] flex items-center justify-between gap-1.5 bg-[#252526]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <FileCode size={12} className="text-sky-400 shrink-0" />
+                          <span className="font-semibold text-slate-100 truncate text-[11px]">Saved Scripts</span>
+                        </div>
+                        <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#1e1e1e] text-slate-400 border border-[#3e3e42] shrink-0">
+                          {savedScripts.length}
+                        </span>
+                      </div>
+
+                      {savedScripts.length > 4 && (
+                        <div className="p-1.5 border-b border-[#2d2d2d] bg-[#1e1e1e]">
+                          <div className="relative">
+                            <Search size={11} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={quickScriptSearch}
+                              onChange={e => setQuickScriptSearch(e.target.value)}
+                              placeholder="Filter..."
+                              className="w-full h-6 pl-6 pr-1.5 rounded bg-[#252526] border border-[#3e3e42] text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-500/60"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="max-h-56 overflow-y-auto divide-y divide-[#2d2d2d]">
+                        {isLoadingQuickScripts ? (
+                          <div className="px-2.5 py-4 flex items-center justify-center gap-1.5 text-slate-400 text-[11px]">
+                            <Loader2 size={12} className="animate-spin text-sky-400 shrink-0" />
+                            <span className="truncate">Loading...</span>
+                          </div>
+                        ) : (() => {
+                          const q = quickScriptSearch.trim().toLowerCase();
+                          const filteredScripts = q
+                            ? savedScripts.filter(s =>
+                                s.name.toLowerCase().includes(q) ||
+                                (s.folderPath && s.folderPath.toLowerCase().includes(q))
+                              )
+                            : savedScripts;
+
+                          if (filteredScripts.length === 0) {
+                            return (
+                              <div className="px-2.5 py-4 text-center">
+                                <p className="text-slate-400 text-[11px] m-0">
+                                  {savedScripts.length === 0 ? 'No scripts' : 'No matches'}
+                                </p>
+                              </div>
+                            );
+                          }
+
+                          return filteredScripts.map(script => {
+                            const isRunningThis = runningQuickScriptId === script.id;
+                            return (
+                              <button
+                                key={script.id}
+                                type="button"
+                                disabled={isRunningThis}
+                                onClick={() => handleRunQuickScript(script)}
+                                title={`Run ${script.name} (${getScriptShellBadge(script.shell)})`}
+                                className="w-full text-left px-2.5 py-2 hover:bg-[#2a2a2d] transition-colors flex items-center justify-between gap-1.5 cursor-pointer group"
+                              >
+                                <span className="font-medium text-slate-100 truncate group-hover:text-white text-xs">
+                                  {script.name}
+                                </span>
+
+                                <span className="inline-flex items-center justify-center w-5 h-5 rounded bg-sky-500/15 text-sky-400 group-hover:bg-sky-500 group-hover:text-white border border-sky-500/30 shrink-0 transition-colors">
+                                  {isRunningThis ? (
+                                    <Loader2 size={10} className="animate-spin" />
+                                  ) : (
+                                    <Play size={9} className="fill-current" />
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          });
+                        })()}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1623,34 +1786,6 @@ export default function HardwareDetailsView({
                 }}
                 disabled={isExecutingCommand || isInteractiveSessionActive || !isTerminalActive || isTerminalConnecting || !isOnline}
               />
-              {!isInteractiveSessionActive && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isTerminalActive && terminalInput.trim()) {
-                      executeTerminalCommand();
-                    } else if (!isTerminalActive && isOnline) {
-                      activateTerminal();
-                    }
-                  }}
-                  disabled={isExecutingCommand || isTerminalConnecting || !isOnline}
-                  className={`px-3 py-1.5 text-xs font-bold rounded shadow transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 ${
-                    !isTerminalActive
-                      ? 'bg-emerald-700/80 hover:bg-emerald-600 text-white'
-                      : 'bg-[#007acc] hover:bg-[#005f9e] text-white'
-                  }`}
-                >
-                  {isExecutingCommand ? (
-                    'Running...'
-                  ) : isTerminalConnecting ? (
-                    'Connecting...'
-                  ) : !isTerminalActive ? (
-                    'Turn ON'
-                  ) : (
-                    'Run'
-                  )}
-                </button>
-              )}
             </div>
           </section>
 

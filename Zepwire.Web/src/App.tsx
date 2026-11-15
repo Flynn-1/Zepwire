@@ -495,84 +495,6 @@ export default function App() {
     await refreshData();
   };
 
-  // Retirement update
-  const handleDecommissionAsset = async (assetId: string) => {
-    try {
-      const updatedAsset = {
-        status: 'Retired',
-        assignedTo: 'Storage Room B',
-        assignedToAvatar: null,
-        duration: 'Expired'
-      };
-      await api.updateAsset(assetId, updatedAsset);
-
-      const targetAsset = assets.find(a => a.id === assetId);
-      if (targetAsset) {
-        await api.addActivity({
-          type: 'maintenance',
-          text: `Asset decommissioned: ${targetAsset.brandModel} (#${targetAsset.id}) moved to`,
-          entityName: 'Retired',
-          statusLabel: 'Retired',
-          timeAgo: 'Just now'
-        });
-      }
-
-      await refreshData();
-    } catch (err: any) {
-      setGlobalError(err.message || 'Decommission asset failed');
-    }
-  };
-
-  // Custody assignment updates
-  const handleReassignAsset = async (assetId: string, teamUserId: string | 'unassigned') => {
-    try {
-      const targetUser = teamMembers.find(t => t.id === teamUserId);
-      let updatedAsset: Partial<Asset> = {};
-
-      if (teamUserId === 'unassigned') {
-        updatedAsset = {
-          status: 'Available',
-          assignedTo: 'Unassigned',
-          assignedToAvatar: undefined,
-          assignedDate: '',
-          duration: '',
-          department: undefined
-        };
-      } else if (targetUser) {
-        updatedAsset = {
-          status: 'Assigned',
-          assignedTo: targetUser.name,
-          assignedToAvatar: targetUser.avatar,
-          assignedDate: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }),
-          duration: '0 Months',
-          department: targetUser.department
-        };
-      }
-
-      await api.updateAsset(assetId, updatedAsset);
-
-      const targetAsset = assets.find(a => a.id === assetId);
-      if (targetAsset) {
-        const activeText = teamUserId === 'unassigned' 
-          ? `Asset unassigned: ${targetAsset.brandModel} (#${targetAsset.id}) returned to` 
-          : `${targetAsset.brandModel} (#${targetAsset.id}) reassigned to`;
-        
-        const activeEntity = teamUserId === 'unassigned' ? 'Available pool' : (targetUser?.name || 'User');
-        
-        await api.addActivity({
-          type: teamUserId === 'unassigned' ? 'return' : 'assignment',
-          text: activeText,
-          entityName: activeEntity,
-          timeAgo: 'Just now'
-        });
-      }
-
-      await refreshData();
-    } catch (err: any) {
-      setGlobalError(err.message || 'Reassign asset failed');
-    }
-  };
-
   // Inline Spec editor
   const handleUpdateSpecs = async (assetId: string, updatedSpecs: Partial<Asset>) => {
     try {
@@ -668,9 +590,6 @@ export default function App() {
             selectedAssetId={selectedAssetId}
             assets={assets}
             logs={logs}
-            teamMembers={teamMembers}
-            onDecommissionAsset={handleDecommissionAsset}
-            onReassignAsset={handleReassignAsset}
             onUpdateSpecs={handleUpdateSpecs}
             onAddMaintenanceLog={handleAddMaintenanceLog}
             onTabChange={setCurrentTab}
@@ -846,6 +765,7 @@ export default function App() {
               logs={logs}
               onAddMaintenanceLog={handleAddMaintenanceLog}
               onBack={() => setCurrentTab('hardware-details')}
+              onTabChange={setCurrentTab}
             />
           );
         }

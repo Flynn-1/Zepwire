@@ -35,7 +35,6 @@ import {
   Film
 } from 'lucide-react';
 import { Asset, AdminUser } from '../types';
-import BulkImportModal from './BulkImportModal';
 import ExportCSVModal from './ExportCSVModal';
 import RecordingsModal from './RecordingsModal';
 import InteractiveTerminal from './InteractiveTerminal';
@@ -64,12 +63,12 @@ type SortOrder = 'asc' | 'desc';
 // eslint-disable-next-line react-refresh/only-export-components
 export const getOsDisplay = (asset: Asset) => {
   const osRaw = (asset.os || asset.specSummary || '').trim();
-  const osLower = osRaw.toLowerCase();
+  const osLower = `${osRaw} ${asset.brandModel || ''} ${asset.manufacturer || ''}`.toLowerCase();
 
-  let osType = 'Windows';
+  let osType: 'Windows' | 'macOS' | 'Linux' = 'Windows';
   if (osLower.includes('mac') || osLower.includes('darwin') || osLower.includes('osx') || osLower.includes('apple')) {
     osType = 'macOS';
-  } else if (osLower.includes('linux') || osLower.includes('ubuntu') || osLower.includes('debian') || osLower.includes('fedora') || osLower.includes('centos') || osLower.includes('redhat') || osLower.includes('arch')) {
+  } else if (osLower.includes('linux') || osLower.includes('ubuntu') || osLower.includes('debian') || osLower.includes('fedora') || osLower.includes('centos') || osLower.includes('redhat') || osLower.includes('arch') || osLower.includes('kali') || osLower.includes('mint')) {
     osType = 'Linux';
   } else if (osLower.includes('win') || osLower.includes('microsoft')) {
     osType = 'Windows';
@@ -155,6 +154,59 @@ export const getOsDisplay = (asset: Asset) => {
   return { osType, detail };
 };
 
+export function OsPlatformIcon({ osType, size = 16, className = '' }: { osType: string; size?: number; className?: string }) {
+  const normalized = (osType || '').toLowerCase();
+  if (normalized.includes('mac') || normalized.includes('apple') || normalized.includes('darwin') || normalized.includes('osx')) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        className={className}
+        aria-label="macOS"
+      >
+        <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.08-.52 2.72-1.3" />
+      </svg>
+    );
+  }
+
+  if (normalized.includes('linux') || normalized.includes('ubuntu') || normalized.includes('debian')) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        aria-label="Linux"
+      >
+        <path d="M12 3c-2.5 0-4 1.8-4 4.5 0 1.4.4 2.6.4 3.5 0 1.3-2.4 3.2-2.4 5.8 0 2.2 1.6 3.7 3.8 3.7.8 0 1.5-.2 2.2-.2s1.4.2 2.2.2c2.2 0 3.8-1.5 3.8-3.7 0-2.6-2.4-4.5-2.4-5.8 0-.9.4-2.1.4-3.5C16 4.8 14.5 3 12 3z" />
+        <path d="M10.5 8.5L12 9.5l1.5-1" />
+        <circle cx="10.5" cy="6.5" r="0.6" fill="currentColor" />
+        <circle cx="13.5" cy="6.5" r="0.6" fill="currentColor" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-label="Windows"
+    >
+      <path d="M3 5.557L10.355 4.5v7.11H3V5.557zm0 12.886L10.355 19.5v-7.02H3v5.963zm8.188 1.18L21 21v-8.52h-9.812v7.143zm0-15.246v7.233H21V3l-9.812 1.377z" />
+    </svg>
+  );
+}
+
 export default function InventoryView({
   assets,
   searchQuery,
@@ -166,9 +218,6 @@ export default function InventoryView({
   adminUser
 }: InventoryViewProps) {
 
-  // Bulk CSV Import Modal State
-  const [showBulkImport, setShowBulkImport] = useState<boolean>(false);
-
   // Export CSV Modal State
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
 
@@ -179,7 +228,6 @@ export default function InventoryView({
   // Permission guards
   const { disabledProps: deleteProps } = usePermissionProps(PERMISSIONS.INVENTORY_DELETE);
   const { disabledProps: exportProps } = usePermissionProps(PERMISSIONS.INVENTORY_EXPORT);
-  const { disabledProps: importProps } = usePermissionProps(PERMISSIONS.INVENTORY_IMPORT);
   const { disabledProps: uninstallProps } = usePermissionProps(PERMISSIONS.INVENTORY_UNINSTALL_AGENT);
   const { disabledProps: remoteControlProps } = usePermissionProps(PERMISSIONS.INVENTORY_REMOTE_CONTROL);
   const { disabledProps: viewOnlyProps } = usePermissionProps(PERMISSIONS.REMOTE_CONTROL_VIEW_ONLY);
@@ -188,47 +236,17 @@ export default function InventoryView({
   const { disabledProps: chatProps } = usePermissionProps(PERMISSIONS.REMOTE_CONTROL_TERMINAL);
 
   // Local Filter States
-  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [sortField, setSortField] = useState<SortField>('id');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
 
-  useEffect(() => {
-    async function loadCategories() {
-      try {
-        const cats = await api.getCategories();
-        setCategories(cats || []);
-      } catch (err) {
-        console.error('Failed to load categories in InventoryView:', err);
-      }
-    }
-    loadCategories();
-  }, []);
-
-  const categoryOptions = useMemo(() => {
-    const dynamicCats = categories.map(cat => ({
-      value: cat.name.toLowerCase(),
-      label: cat.name
-    }));
-
-    const assetCats = Array.from(new Set(assets.map(a => a.category).filter(Boolean))).map(catName => ({
-      value: catName.toLowerCase(),
-      label: catName
-    }));
-
-    const mergedMap = new Map<string, string>();
-    mergedMap.set('all', 'All Categories');
-
-    dynamicCats.forEach(c => mergedMap.set(c.value, c.label));
-    assetCats.forEach(c => {
-      if (!mergedMap.has(c.value)) {
-        mergedMap.set(c.value, c.label);
-      }
-    });
-
-    return Array.from(mergedMap.entries()).map(([value, label]) => ({ value, label }));
-  }, [categories, assets]);
+  const categoryOptions = useMemo(() => [
+    { value: 'all', label: 'All categories' },
+    { value: 'windows', label: 'Windows', icon: <OsPlatformIcon osType="Windows" size={14} className="text-[var(--text-secondary)]" /> },
+    { value: 'macos', label: 'macOS', icon: <OsPlatformIcon osType="macOS" size={14} className="text-[var(--text-secondary)]" /> },
+    { value: 'linux', label: 'Linux', icon: <OsPlatformIcon osType="Linux" size={14} className="text-[var(--text-secondary)]" /> },
+  ], []);
 
   // Selection States
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(new Set());
@@ -689,7 +707,7 @@ export default function InventoryView({
 
     // 2. Select Category Filter
     if (selectedCategory !== 'all') {
-      result = result.filter(asset => asset.category.toLowerCase() === selectedCategory.toLowerCase());
+      result = result.filter(asset => getOsDisplay(asset).osType.toLowerCase() === selectedCategory.toLowerCase());
     }
 
     // 3. Select Status Filter (Online / Offline)
@@ -825,79 +843,28 @@ export default function InventoryView({
   return (
  <div className="w-full space-y-4">
 
-      {/* Interactive Breadcrumb Trail Navigation matching Reference Screenshot */}
- <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
- <button onClick={() => onTabChange('inventory')} className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium">
+      {/* Interactive Breadcrumb Trail Navigation */}
+      <div className="flex items-center gap-2 text-xs font-semibold pb-1 select-none" style={{ color: 'var(--text-muted)' }}>
+        <button
+          type="button"
+          onClick={() => onTabChange('inventory')}
+          className="hover:underline transition-colors cursor-pointer text-sky-600 dark:text-sky-400 font-bold"
+        >
           Devices
         </button>
- <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
- <span className="text-[var(--text-muted)] font-medium">All</span>
+        <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>\</span>
+        <span className="font-bold" style={{ color: 'var(--text-primary)' }}>All</span>
       </div>
 
-      {/* View Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-sans text-xl font-semibold text-[var(--text-primary)] tracking-tight">Asset Inventory</h2>
-          <p className="font-sans text-xs text-[var(--text-muted)] mt-0.5">Manage and track all hardware assets in circulation.</p>
-        </div>
+      {/* Consolidated Filter & Action Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Left: Compact Filters */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Bulk actions menu */}
-          {selectedAssetIds.size > 0 && (
-            <button
-              onClick={handleBulkDelete}
-              className="h-9 px-3.5 flex items-center gap-2 bg-rose-500/10 text-rose-500 hover:bg-rose-500/15 font-sans text-xs font-medium rounded-lg border border-rose-500/20 transition-colors cursor-pointer"
-              type="button"
-              {...deleteProps}
-            >
-              <Trash2 size={14} />
-              <span>Delete Selected ({selectedAssetIds.size})</span>
-            </button>
-          )}
-
-          <button
-            onClick={handleExportCSV}
-            className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
-            type="button"
-            {...exportProps}
-          >
-            <Download size={14} />
-            <span>Export CSV</span>
-          </button>
-
-          <button
-            onClick={() => setShowBulkImport(true)}
-            className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
-            type="button"
-            {...importProps}
-          >
-            <Upload size={14} />
-            <span>Import CSV</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setSelectedRecordingDevice(null);
-              setShowRecordingsModal(true);
-            }}
-            className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
-            type="button"
-            title="View Remote Control Session Recordings"
-          >
-            <Film size={14} className="text-[var(--ring)]" />
-            <span>Recordings</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Structured Filter Bar */}
-      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-3.5 shadow-xs">
-        <div className="flex flex-wrap items-end gap-3">
-          {/* Category Dropdown */}
-          <div className="min-w-[180px] flex-1 space-y-1">
-            <span className="font-sans text-[11px] font-medium text-[var(--text-muted)]">Category</span>
+          <div className="w-44">
             <CustomSelect
               value={selectedCategory}
               options={categoryOptions}
+              searchable={false}
               onChange={(val) => {
                 setSelectedCategory(val);
                 setCurrentPage(1);
@@ -905,16 +872,15 @@ export default function InventoryView({
             />
           </div>
 
-          {/* Status Dropdown */}
-          <div className="min-w-[180px] flex-1 space-y-1">
-            <span className="font-sans text-[11px] font-medium text-[var(--text-muted)]">Status</span>
+          <div className="w-36">
             <CustomSelect
               value={selectedStatus}
               options={[
-                { value: 'all', label: 'All Statuses' },
+                { value: 'all', label: 'All statuses' },
                 { value: 'online', label: 'Online' },
                 { value: 'offline', label: 'Offline' }
               ]}
+              searchable={false}
               onChange={(val) => {
                 setSelectedStatus(val);
                 setCurrentPage(1);
@@ -922,18 +888,55 @@ export default function InventoryView({
             />
           </div>
 
-          {/* Filter Clean action button */}
-          <div className="flex gap-2">
+          {(selectedCategory !== 'all' || selectedStatus !== 'all' || Boolean(searchQuery)) && (
             <button
               onClick={handleResetFilters}
-              className="h-9 px-3.5 flex items-center justify-center bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+              className="h-9 px-3 flex items-center gap-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] font-sans text-xs font-medium rounded-lg transition-colors cursor-pointer"
               type="button"
+              title="Reset filters"
             >
-              <RefreshCw size={13} className="mr-1.5" />
-              Reset Filters
+              <RefreshCw size={14} strokeWidth={1.5} />
+              <span>Reset</span>
             </button>
-          </div>
+          )}
+        </div>
 
+        {/* Right: Actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedAssetIds.size > 0 && (
+            <button
+              onClick={handleBulkDelete}
+              className="h-9 px-3.5 flex items-center gap-2 bg-rose-500/10 text-rose-400 hover:bg-rose-500/15 font-sans text-xs font-medium rounded-lg border border-rose-500/20 transition-colors cursor-pointer"
+              type="button"
+              {...deleteProps}
+            >
+              <Trash2 size={15} strokeWidth={1.5} />
+              <span>Delete selected ({selectedAssetIds.size})</span>
+            </button>
+          )}
+
+          <button
+            onClick={handleExportCSV}
+            className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+            type="button"
+            {...exportProps}
+          >
+            <Download size={15} strokeWidth={1.5} className="text-[var(--text-muted)]" />
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setSelectedRecordingDevice(null);
+              setShowRecordingsModal(true);
+            }}
+            className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+            type="button"
+            title="View remote control session recordings"
+          >
+            <Film size={15} strokeWidth={1.5} className="text-[var(--text-muted)]" />
+            <span>Recordings</span>
+          </button>
         </div>
       </div>
 
@@ -1077,12 +1080,21 @@ export default function InventoryView({
                                 )}
  <span className="truncate">{asset.hostname || asset.brandModel || asset.id}</span>
                               </div>
- <div className="w-28 text-xs truncate hidden md:block px-2" style={{ color: 'var(--text-muted)' }}>
-                                {getOsDisplay(asset).osType}
+                              <div
+                                className="w-28 hidden md:flex items-center px-2 text-[var(--text-primary)]"
+                                title={`${getOsDisplay(asset).osType} — ${getOsDisplay(asset).detail}`}
+                              >
+                                <OsPlatformIcon osType={getOsDisplay(asset).osType} size={16} />
                               </div>
- <div className="w-24 hidden lg:block px-2">
- <span className={`text-xs px-2 py-0.5 rounded border font-semibold ${badgeStyle}`}>
-                                  {asset.status || 'Unknown'}
+                              <div className="w-24 hidden lg:flex items-center px-2">
+                                <span
+                                  className={`text-xs font-medium ${
+                                    getOnlineStatus(asset.lastSeen) === 'Online'
+                                      ? 'text-emerald-400'
+                                      : 'text-[var(--text-muted)]'
+                                  }`}
+                                >
+                                  {getOnlineStatus(asset.lastSeen) === 'Online' ? 'Online' : 'Offline'}
                                 </span>
                               </div>
  <div className="w-32 text-xs truncate hidden xl:block px-2" style={{ color: 'var(--text-muted)' }}>
@@ -1168,54 +1180,51 @@ export default function InventoryView({
                         </td>
 
                         {/* OS Type Display */}
- <td className="px-4 py-3">
- <div className="flex flex-col">
- <span className="font-sans text-xs font-medium text-[var(--text-primary)] leading-tight flex items-center gap-1.5">
-                              {getOsDisplay(asset).osType}
-                            </span>
- <span className="font-sans text-[11px] text-[var(--text-muted)] mt-0.5 leading-none">
-                              {getOsDisplay(asset).detail}
-                            </span>
-                          </div>
+                        <td className="px-4 py-3 align-middle">
+                          <span
+                            className="inline-flex items-center text-[var(--text-primary)]"
+                            title={`${getOsDisplay(asset).osType} — ${getOsDisplay(asset).detail}`}
+                          >
+                            <OsPlatformIcon osType={getOsDisplay(asset).osType} size={16} />
+                          </span>
                         </td>
 
                         {/* Device Group Column */}
- <td className="px-4 py-3">
+                        <td className="px-4 py-3 align-middle">
                           {asset.group ? (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
- <Layers size={12} className="text-indigo-400 shrink-0" />
-                              <span>{asset.group}</span>
+                            <span className="font-sans text-xs font-medium text-[var(--text-primary)]">
+                              {asset.group}
                             </span>
                           ) : (
- <span className="font-sans text-xs text-[var(--text-muted)] italic">
+                            <span className="font-sans text-xs text-[var(--text-muted)]">
                               Unassigned
                             </span>
                           )}
                         </td>
 
                         {/* Serial Display */}
- <td className="px-4 py-3">
- <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] font-medium">
+                        <td className="px-4 py-3 align-middle">
+                          <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] font-medium">
                             {asset.serial}
                           </span>
                         </td>
 
-                        {/* Status Badging Column (Online / Offline Telemetry) */}
- <td className="px-4 py-3">
+                        {/* Status Column (Online / Offline Telemetry) */}
+                        <td className="px-4 py-3 align-middle">
                           {getOnlineStatus(asset.lastSeen) === 'Online' ? (
- <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[11px] font-medium border bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20">
+                            <span className="font-sans text-xs font-medium text-emerald-400">
                               Online
                             </span>
                           ) : (
- <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[11px] font-medium border bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]">
+                            <span className="font-sans text-xs font-medium text-[var(--text-muted)]">
                               Offline
                             </span>
                           )}
                         </td>
 
                         {/* Last User Column */}
- <td className="px-4 py-3">
- <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] font-semibold italic">
+                        <td className="px-4 py-3 align-middle">
+                          <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] font-medium">
                             {asset.lastUser || (asset.status === 'Assigned' ? asset.assignedTo : 'Unassigned')}
                           </span>
                         </td>
@@ -1792,19 +1801,6 @@ export default function InventoryView({
             </div>
           </div>
         </div>
-      )}
-
-      {/* Bulk CSV Import Modal */}
-      {showBulkImport && (
-        <BulkImportModal
-          onClose={() => setShowBulkImport(false)}
-          onImportComplete={() => {
-            setShowBulkImport(false);
-            if (onRefreshData) {
-              onRefreshData();
-            }
-          }}
-        />
       )}
 
       {/* Export CSV Field-Selector Modal */}

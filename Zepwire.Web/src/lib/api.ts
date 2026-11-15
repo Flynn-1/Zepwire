@@ -369,7 +369,7 @@ export const api = {
         return {
           id: u.id,
           email: u.email,
-          name: u.userOptions?.displayName || combinedName || u.userName || u.email,
+          name: u.userOptions?.displayName || combinedName || u.email,
           firstName,
           lastName,
           username: u.userName ?? undefined,
@@ -414,7 +414,6 @@ export const api = {
     firstName: string;
     lastName: string;
     email: string;
-    username: string;
   }) {
     const res = await fetch(`${API_URL}/api/OrganizationManagement/UpdateUserProfile`, getFetchOptions('PUT', {
       UserId: payload.userId || '',
@@ -422,7 +421,6 @@ export const api = {
       FirstName: payload.firstName,
       LastName: payload.lastName,
       Email: payload.email,
-      Username: payload.username,
     }));
     if (!res.ok) {
       const errText = await res.text();
@@ -582,6 +580,12 @@ export const api = {
       const ramGB = d.totalMemory ? Math.round(d.totalMemory) : 0;
       const storageGB = d.totalStorage ? Math.round(d.totalStorage) : 0;
       const ov = overrides[d.id] || {};
+      const rawOs = `${ov.os ?? d.osDescription ?? d.platform ?? ''} ${d.manufacturer ?? ''} ${d.deviceModel ?? ''}`.toLowerCase();
+      const osCategory = rawOs.includes('mac') || rawOs.includes('darwin') || rawOs.includes('osx') || rawOs.includes('apple')
+        ? 'macOS'
+        : rawOs.includes('linux') || rawOs.includes('ubuntu') || rawOs.includes('debian') || rawOs.includes('fedora') || rawOs.includes('centos') || rawOs.includes('arch')
+          ? 'Linux'
+          : 'Windows';
 
       return {
         id: d.id,
@@ -591,7 +595,7 @@ export const api = {
         status: ov.status ?? 'Available',
         assignedTo: ov.assignedTo ?? (d.currentUser || 'Unassigned'),
         assignedToAvatar: ov.assignedToAvatar,
-        category: ov.category ?? (d.platform === "Windows" ? "Desktops" : "Laptops"),
+        category: osCategory,
         group: d.deviceGroup?.name || undefined,
         cpu: d.processorCount ? `${d.processorCount} Cores` : 'Unknown',
         ram: `${ramGB} GB`,
@@ -608,7 +612,7 @@ export const api = {
         tags: ov.tags,
         notes: ov.notes,
         lastSeen: d.isOnline ? new Date().toISOString() : (d.lastOnline ? new Date(d.lastOnline).toISOString() : new Date(0).toISOString()),
-        os: ov.os ?? d.osDescription ?? (d.osType || "Unknown"),
+        os: ov.os ?? d.osDescription ?? d.platform ?? (d.osType || "Unknown"),
         architecture: ov.architecture ?? (d.is64Bit ? "64 bit" : "32 bit"),
         windowsVersion: ov.windowsVersion ?? d.windowsVersion ?? null,
         windowsDisplayVersion: ov.windowsDisplayVersion ?? d.windowsDisplayVersion ?? null,
@@ -782,72 +786,6 @@ export const api = {
     }
     return true;
   },
-  async bulkImportAssets(assets: any[]) {
-    // Save imported assets to localStorage so they appear in inventory immediately
-    const manualRaw = localStorage.getItem('zep_manual_assets');
-    const existing: any[] = manualRaw ? JSON.parse(manualRaw) : [];
-
-    const existingMap = new Map(existing.map((a: any) => [a.id, a]));
-    let created = 0;
-    let updated = 0;
-
-    for (const asset of assets) {
-      const id = (asset.id || asset.hostname || `IMPORT-${Date.now()}`).trim();
-      const fullAsset = {
-        id,
-        hostname: asset.hostname || id,
-        brandModel: asset.brandModel || 'Unknown Device',
-        specSummary: asset.specSummary || `${asset.os || 'Windows'}, ${asset.ram || ''}`,
-        serial: asset.serial || `SN-${id}`,
-        category: asset.category || 'Desktops',
-        status: asset.status || 'Available',
-        assignedTo: asset.assignedTo || 'Unassigned',
-        group: asset.group || undefined,
-        department: asset.department || undefined,
-        cpu: asset.cpu || '',
-        ram: asset.ram || '',
-        storage: asset.storage || '',
-        macAddress: asset.macAddress || 'N/A',
-        purchaseDate: asset.purchaseDate || new Date().toLocaleDateString(),
-        warrantyExpiration: asset.warrantyExpiration || 'N/A',
-        cost: Number(asset.cost) || 0,
-        notes: asset.notes || '',
-        os: asset.os || 'Windows',
-        lastSeen: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString(), // mark as offline
-        _isManual: true,
-      };
-      if (existingMap.has(id)) {
-        existingMap.set(id, { ...existingMap.get(id), ...fullAsset });
-        updated++;
-      } else {
-        existingMap.set(id, fullAsset);
-        created++;
-      }
-    }
-
-    const merged = Array.from(existingMap.values());
-    localStorage.setItem('zep_manual_assets', JSON.stringify(merged));
-    window.dispatchEvent(new CustomEvent('zepwire_assets_updated'));
-    window.dispatchEvent(new Event('storage'));
-
-    // Also sync all imported devices to backend database
-    try {
-      const me = await this.getMe();
-      const payload = merged.map((a: any) => ({
-        DeviceID: a.id,
-        DeviceAlias: a.brandModel,
-        DeviceGroupName: a.group,
-        OrganizationID: me.organizationId
-      }));
-      await fetch(`${API_URL}/api/Devices/bulk-import`, {
-        ...getFetchOptions('POST', payload)
-      });
-    } catch (e) {
-      console.warn("Backend bulk import sync failed (saved locally):", e);
-    }
-
-    return { created, updated, total: assets.length };
-  },
 
   // Scripting / Terminal
   async executeCommand(deviceId: string, shell: string, command: string) {
@@ -1013,45 +951,12 @@ export const api = {
     return await res.json();
   },
   async getCategories(): Promise<{ id: string; name: string }[]> {
-    const raw = localStorage.getItem('zep_asset_categories');
-    if (!raw) {
-      const defaults = [
-        { id: crypto.randomUUID(), name: 'Laptops' },
-        { id: crypto.randomUUID(), name: 'Desktops' },
-        { id: crypto.randomUUID(), name: 'Monitors' },
-        { id: crypto.randomUUID(), name: 'Peripherals' },
-      ];
-      localStorage.setItem('zep_asset_categories', JSON.stringify(defaults));
-      return defaults;
-    }
-    return JSON.parse(raw);
-  },
-  async addCategory(data: { name: string }): Promise<{ id: string; name: string }> {
-    const existing: { id: string; name: string }[] = JSON.parse(localStorage.getItem('zep_asset_categories') || '[]');
-    if (existing.some(c => c.name.toLowerCase() === data.name.toLowerCase())) {
-      throw new Error('A category with that name already exists.');
-    }
-    const newCat = { id: crypto.randomUUID(), name: data.name };
-    existing.push(newCat);
-    localStorage.setItem('zep_asset_categories', JSON.stringify(existing));
-    return newCat;
-  },
-  async updateCategory(id: string, data: { name: string }): Promise<{ id: string; name: string }> {
-    const existing: { id: string; name: string }[] = JSON.parse(localStorage.getItem('zep_asset_categories') || '[]');
-    const idx = existing.findIndex(c => c.id === id);
-    if (idx === -1) throw new Error('Category not found.');
-    if (existing.some(c => c.id !== id && c.name.toLowerCase() === data.name.toLowerCase())) {
-      throw new Error('A category with that name already exists.');
-    }
-    existing[idx].name = data.name;
-    localStorage.setItem('zep_asset_categories', JSON.stringify(existing));
-    return existing[idx];
-  },
-  async deleteCategory(id: string): Promise<boolean> {
-    const existing: { id: string; name: string }[] = JSON.parse(localStorage.getItem('zep_asset_categories') || '[]');
-    const filtered = existing.filter(c => c.id !== id);
-    localStorage.setItem('zep_asset_categories', JSON.stringify(filtered));
-    return true;
+    localStorage.removeItem('zep_asset_categories');
+    return [
+      { id: 'windows', name: 'Windows' },
+      { id: 'macos', name: 'macOS' },
+      { id: 'linux', name: 'Linux' },
+    ];
   },
 
   // ── Asset Groups (localStorage-backed) ─────────────────────────────────

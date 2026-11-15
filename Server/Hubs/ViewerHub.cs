@@ -201,7 +201,9 @@ public class ViewerHub : Hub<IViewerHubClient>
             _logger.LogInformation("Terminal command received for offline device {deviceId}. Queueing for auto-execution when device comes online.", deviceId);
             var deviceResult = await _dataService.GetDevice(deviceId);
             var orgId = deviceResult.IsSuccess ? deviceResult.Value.OrganizationID : string.Empty;
-            var senderUser = Context.User?.Identity?.Name ?? "Technician";
+            var senderUser = !string.IsNullOrWhiteSpace(userResult.Value.Email)
+                ? userResult.Value.Email
+                : (Context.User?.Identity?.Name ?? "Technician");
 
             await _dataService.QueueCommand(deviceId, orgId, shell, command, senderUser, Context.ConnectionId, runAsSystem);
 
@@ -213,7 +215,9 @@ public class ViewerHub : Hub<IViewerHubClient>
         }
 
         var authTokenForUploadingResults = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
-        var senderUsername = Context.User?.Identity?.Name ?? "ReactUI";
+        var senderUsername = !string.IsNullOrWhiteSpace(userResult.Value.Email)
+            ? userResult.Value.Email
+            : (Context.User?.Identity?.Name ?? "ReactUI");
 
         await Groups.AddToGroupAsync(Context.ConnectionId, $"device-terminal-{deviceId}");
 

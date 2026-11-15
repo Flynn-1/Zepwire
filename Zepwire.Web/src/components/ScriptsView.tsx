@@ -1,21 +1,36 @@
-/* Legacy lint rules disabled for legacy code (pragmatic scoping) */
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/no-unused-vars */
- 
- 
- 
- 
- 
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import * as signalR from '@microsoft/signalr';
-import { 
-  Terminal, Folder, FileCode, Play, Calendar, Plus, Trash2, Save, 
-  ChevronDown, ChevronRight, ShieldAlert, RefreshCw
+import {
+  Terminal,
+  Folder,
+  FileCode,
+  Play,
+  Calendar,
+  Plus,
+  Trash2,
+  Save,
+  ChevronDown,
+  ChevronRight,
+  RefreshCw,
+  Search,
+  Check,
+  Copy,
+  RotateCcw,
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  Clock,
+  Laptop,
+  Layers,
 } from 'lucide-react';
-import { api } from '../lib/api';
-import { API_URL } from '../lib/api';
+import { api, API_URL } from '../lib/api';
 import CustomSelect from './CustomSelect';
+import { Button, Badge, Modal } from './ui';
 import { usePermissionProps } from '../hooks/usePermission';
 import { PERMISSIONS } from '../lib/permissions';
 
@@ -59,12 +74,29 @@ interface Device {
   deviceName: string;
 }
 
-// Tree view helper structures
+interface ScriptHistoryItem {
+  id: string;
+  timeStamp: string;
+  savedScriptId?: string;
+  scriptInput?: string;
+  deviceID: string;
+  senderUserName?: string;
+  runTime?: string;
+  hadErrors?: boolean;
+  shell?: number;
+  standardOutput?: string[];
+  errorOutput?: string[];
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 interface TreeNode {
   name: string;
   path: string;
   isFolder: boolean;
-  children: { [key: string]: TreeNode };
+  children: Record<string, TreeNode>;
   script?: SavedScript;
 }
 
@@ -72,7 +104,7 @@ const SHELLS = [
   { value: 0, label: 'PowerShell Core' },
   { value: 1, label: 'Windows PowerShell' },
   { value: 2, label: 'Bash' },
-  { value: 3, label: 'CMD' }
+  { value: 3, label: 'CMD' },
 ];
 
 const INTERVALS = [
@@ -80,64 +112,245 @@ const INTERVALS = [
   { value: 1, label: 'Daily' },
   { value: 2, label: 'Weekly' },
   { value: 3, label: 'Monthly' },
-  { value: 4, label: 'Once' }
+  { value: 4, label: 'Once' },
 ];
 
-// Tree Node Renderer Component
-const TreeNodeRenderer = ({ node, level, onSelect, activeId }: { 
-  node: TreeNode; 
-  level: number; 
-  onSelect: (scriptId: string) => void;
+const EMPTY_SCRIPT: SavedScript = {
+  id: '',
+  name: '',
+  folderPath: '',
+  content: '',
+  shell: 0,
+  isPublic: false,
+  isQuickScript: false,
+  creatorId: '',
+  sendEmailOnError: false,
+  sendErrorEmailTo: '',
+  generateAlertOnError: false,
+};
+
+function getShellLabel(shell: number | string | undefined): string {
+  if (typeof shell === 'string') {
+    const normalized = shell.trim().toLowerCase();
+    if (normalized === 'pscore' || normalized === '0') return 'PowerShell Core';
+    if (normalized === 'winps' || normalized === '1') return 'Windows PowerShell';
+    if (normalized === 'bash' || normalized === '2') return 'Bash';
+    if (normalized === 'cmd' || normalized === '3') return 'CMD';
+  }
+  return SHELLS.find(s => s.value === shell)?.label ?? 'Default';
+}
+
+function getIntervalLabel(interval: number): string {
+  return INTERVALS.find(i => i.value === interval)?.label ?? 'Custom';
+}
+
+/**
+ * Recursive folder/script tree item for the Saved Scripts explorer rail.
+ */
+function ScriptTreeNode({
+  node,
+  level,
+  activeId,
+  onSelect,
+}: {
+  node: TreeNode;
+  level: number;
   activeId: string;
-}) => {
-  const [isOpen, setIsOpen] = useState<boolean>(true);
-  const hasChildren = Object.keys(node.children).length > 0;
+  onSelect: (scriptId: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(true);
+  const sortedChildren = useMemo(
+    () =>
+      Object.values(node.children).sort((a, b) => {
+        if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      }),
+    [node.children]
+  );
+
+  const isSelected = !node.isFolder && node.script?.id === activeId;
 
   return (
- <div className="select-none" style={{ marginLeft: `${level * 12}px` }}>
-      <div 
+    <div className="select-none">
+      <button
+        type="button"
         onClick={() => {
           if (node.isFolder) {
-            setIsOpen(!isOpen);
+            setIsOpen(prev => !prev);
           } else if (node.script) {
             onSelect(node.script.id);
           }
         }}
- className={`flex items-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs cursor-pointer transition-colors ${
-          !node.isFolder && node.script?.id === activeId 
-            ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold shadow-xs' 
-            : 'hover:bg-[var(--input-bg)] text-[var(--text-muted)]'
+        style={{ paddingLeft: `${level * 12 + 8}px` }}
+        className={`w-full h-8 pr-2.5 rounded-md flex items-center gap-2 text-xs text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+          isSelected
+            ? 'bg-[var(--input-bg)] text-[var(--text-primary)] font-medium'
+            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
         }`}
       >
-        {node.isFolder ? (
-          <>
- {isOpen ? <ChevronDown size={14} className="text-[var(--text-muted)]" /> : <ChevronRight size={14} className="text-[var(--text-muted)]" />}
- <Folder size={14} className="text-amber-500 fill-amber-500/20" />
- <span className="font-semibold text-[var(--text-primary)] truncate">{node.name}</span>
-          </>
-        ) : (
-          <>
- <FileCode size={14} className="text-indigo-500" />
- <span className="truncate text-[var(--text-muted)]">{node.name}</span>
-          </>
+        <span className="w-4 flex items-center justify-center shrink-0 text-[var(--text-muted)]">
+          {node.isFolder ? (
+            isOpen ? <ChevronDown size={14} strokeWidth={1.5} /> : <ChevronRight size={14} strokeWidth={1.5} />
+          ) : (
+            <FileCode size={15} strokeWidth={1.5} className={isSelected ? 'text-[var(--accent)]' : ''} />
+          )}
+        </span>
+        {node.isFolder && (
+          <Folder size={15} strokeWidth={1.5} className="shrink-0 text-[var(--text-muted)]" />
         )}
-      </div>
-      {node.isFolder && isOpen && hasChildren && (
- <div className="border-l border-[var(--border)] ml-2.5 pl-1.5 space-y-0.5">
-          {Object.values(node.children).map(child => (
-            <TreeNodeRenderer 
-              key={child.path + '-' + child.name} 
-              node={child} 
-              level={level + 1} 
-              onSelect={onSelect}
+        <span className="truncate flex-1">{node.name}</span>
+        {!node.isFolder && node.script && (
+          <span className="text-[11px] font-mono text-[var(--text-muted)] shrink-0">
+            {node.script.shell === 2 ? 'sh' : node.script.shell === 3 ? 'cmd' : 'ps1'}
+          </span>
+        )}
+      </button>
+
+      {node.isFolder && isOpen && sortedChildren.length > 0 && (
+        <div className="mt-0.5 space-y-0.5">
+          {sortedChildren.map(child => (
+            <ScriptTreeNode
+              key={child.path}
+              node={child}
+              level={level + 1}
               activeId={activeId}
+              onSelect={onSelect}
             />
           ))}
         </div>
       )}
     </div>
   );
-};
+}
+
+/**
+ * Shared target selector for Device Groups and Individual Devices (used in Run Script & Schedules).
+ */
+function TargetPicker({
+  deviceGroups,
+  devices,
+  selectedGroupIds,
+  selectedDeviceIds,
+  onToggleGroup,
+  onToggleDevice,
+}: {
+  deviceGroups: DeviceGroup[];
+  devices: Device[];
+  selectedGroupIds: string[];
+  selectedDeviceIds: string[];
+  onToggleGroup: (id: string) => void;
+  onToggleDevice: (id: string) => void;
+}) {
+  const [targetSearch, setTargetSearch] = useState('');
+  const query = targetSearch.trim().toLowerCase();
+
+  const filteredGroups = useMemo(
+    () => (query ? deviceGroups.filter(g => g.name.toLowerCase().includes(query)) : deviceGroups),
+    [deviceGroups, query]
+  );
+  const filteredDevices = useMemo(
+    () => (query ? devices.filter(d => d.deviceName.toLowerCase().includes(query)) : devices),
+    [devices, query]
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-[var(--text-primary)]">Target endpoints</span>
+        <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+          {selectedGroupIds.length} groups · {selectedDeviceIds.length} devices
+        </span>
+      </div>
+
+      <div className="relative">
+        <Search size={15} strokeWidth={1.5} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+        <input
+          type="text"
+          value={targetSearch}
+          onChange={e => setTargetSearch(e.target.value)}
+          placeholder="Filter groups or devices"
+          className="w-full h-9 pl-9 pr-3 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="border border-[var(--border)] rounded-lg bg-[var(--bg-canvas)] overflow-hidden">
+          <div className="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between bg-[var(--bg-surface)]">
+            <span className="text-xs font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
+              <Layers size={14} strokeWidth={1.5} className="text-[var(--text-muted)]" />
+              Device groups
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">{filteredGroups.length}</span>
+          </div>
+          <div className="max-h-44 overflow-y-auto p-1.5 space-y-0.5">
+            {filteredGroups.length === 0 ? (
+              <p className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">No groups found</p>
+            ) : (
+              filteredGroups.map(group => {
+                const checked = selectedGroupIds.includes(group.id);
+                return (
+                  <label
+                    key={group.id}
+                    className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs cursor-pointer transition-colors ${
+                      checked
+                        ? 'bg-[var(--input-bg)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => onToggleGroup(group.id)}
+                      className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+                    />
+                    <span className="truncate">{group.name}</span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        <div className="border border-[var(--border)] rounded-lg bg-[var(--bg-canvas)] overflow-hidden">
+          <div className="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between bg-[var(--bg-surface)]">
+            <span className="text-xs font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
+              <Laptop size={14} strokeWidth={1.5} className="text-[var(--text-muted)]" />
+              Devices
+            </span>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">{filteredDevices.length}</span>
+          </div>
+          <div className="max-h-44 overflow-y-auto p-1.5 space-y-0.5">
+            {filteredDevices.length === 0 ? (
+              <p className="px-2 py-4 text-center text-xs text-[var(--text-muted)]">No devices found</p>
+            ) : (
+              filteredDevices.map(dev => {
+                const checked = selectedDeviceIds.includes(dev.id);
+                return (
+                  <label
+                    key={dev.id}
+                    className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs cursor-pointer transition-colors ${
+                      checked
+                        ? 'bg-[var(--input-bg)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => onToggleDevice(dev.id)}
+                      className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+                    />
+                    <span className="truncate">{dev.deviceName}</span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function ScriptsView() {
   const [activeTab, setActiveTab] = useState<'saved-scripts' | 'run-script' | 'script-schedules' | 'script-history'>('saved-scripts');
@@ -146,58 +359,46 @@ export default function ScriptsView() {
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroup[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
 
-  // Permission guards
-  const { disabledProps: runProps }      = usePermissionProps(PERMISSIONS.SCRIPTS_RUN);
-  const { disabledProps: createProps }   = usePermissionProps(PERMISSIONS.SCRIPTS_CREATE);
-  const { disabledProps: deleteProps }   = usePermissionProps(PERMISSIONS.SCRIPTS_DELETE);
+  const { disabledProps: runProps } = usePermissionProps(PERMISSIONS.SCRIPTS_RUN);
+  const { disabledProps: createProps } = usePermissionProps(PERMISSIONS.SCRIPTS_CREATE);
+  const { disabledProps: deleteProps } = usePermissionProps(PERMISSIONS.SCRIPTS_DELETE);
   const { disabledProps: scheduleProps } = usePermissionProps(PERMISSIONS.SCRIPTS_SCHEDULE);
-  
-  const [showOnlyMine, setShowOnlyMine] = useState<boolean>(false);
-  const [currentUserId, setCurrentUserId] = useState<string>('');
-  
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+
+  const [librarySearch, setLibrarySearch] = useState('');
+  const [showOnlyMine, setShowOnlyMine] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState('');
+  const [currentUserEmail, setCurrentUserEmail] = useState('');
+  const [usernameToEmailMap, setUsernameToEmailMap] = useState<Record<string, string>>({});
+
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
 
-  const [scriptHistory, setScriptHistory] = useState<any[]>([]);
-  const [selectedHistoryResult, setSelectedHistoryResult] = useState<any | null>(null);
-
-  // SignalR for live script output
-  const signalRRef = useRef<signalR.HubConnection | null>(null);
-  const [viewerConnectionId, setViewerConnectionId] = useState<string>('');
-  const [liveOutput, setLiveOutput] = useState<{ text: string; cls: string }[]>([]);
-  const terminalBottomRef = useRef<HTMLDivElement>(null);
-
-  // Failed device tracking for live execution & history
-  const [completedDeviceRuns, setCompletedDeviceRuns] = useState<{ deviceId: string; deviceName?: string; hadErrors: boolean; savedScriptId?: string }[]>([]);
-  const [failedDeviceIds, setFailedDeviceIds] = useState<string[]>([]);
+  const [scriptHistory, setScriptHistory] = useState<ScriptHistoryItem[]>([]);
+  const [selectedHistoryResult, setSelectedHistoryResult] = useState<ScriptHistoryItem | null>(null);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'failed' | 'success'>('all');
 
-  // Tab 1: Saved Scripts Form State
-  const [selectedScript, setSelectedScript] = useState<SavedScript>({
-    id: '',
-    name: '',
-    folderPath: '',
-    content: '',
-    shell: 0,
-    isPublic: false,
-    isQuickScript: false,
-    creatorId: '',
-    sendEmailOnError: false,
-    sendErrorEmailTo: '',
-    generateAlertOnError: false
-  });
-  const [showAlertOpts, setShowAlertOpts] = useState<boolean>(false);
-  const [showEnvVars, setShowEnvVars] = useState<boolean>(false);
+  const signalRRef = useRef<signalR.HubConnection | null>(null);
+  const [viewerConnectionId, setViewerConnectionId] = useState('');
+  const [liveOutput, setLiveOutput] = useState<{ text: string; cls: string }[]>([]);
+  const [copiedOutput, setCopiedOutput] = useState(false);
+  const terminalBottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Tab 2: Run Script State
-  const [runScriptId, setRunScriptId] = useState<string>('');
-  const [runOnNextConnect, setRunOnNextConnect] = useState<boolean>(true);
-  const [runAsSystem, setRunAsSystem] = useState<boolean>(true);
+  const [completedDeviceRuns, setCompletedDeviceRuns] = useState<
+    { deviceId: string; deviceName?: string; hadErrors: boolean; savedScriptId?: string }[]
+  >([]);
+  const [failedDeviceIds, setFailedDeviceIds] = useState<string[]>([]);
+
+  const [selectedScript, setSelectedScript] = useState<SavedScript>({ ...EMPTY_SCRIPT });
+  const [showAlertOpts, setShowAlertOpts] = useState(false);
+  const [showEnvVars, setShowEnvVars] = useState(false);
+
+  const [runScriptId, setRunScriptId] = useState('');
+  const [runOnNextConnect, setRunOnNextConnect] = useState(true);
+  const [runAsSystem, setRunAsSystem] = useState(true);
   const [selectedDevices, setSelectedDevices] = useState<string[]>([]);
   const [selectedDeviceGroups, setSelectedDeviceGroups] = useState<string[]>([]);
 
-  // Tab 3: Script Schedules State
   const [scheduleForm, setScheduleForm] = useState<{
     id: number;
     name: string;
@@ -211,23 +412,138 @@ export default function ScriptsView() {
     id: 0,
     name: '',
     startAt: new Date().toISOString().slice(0, 16),
-    interval: 1, // Daily default
+    interval: 1,
     savedScriptId: '',
     runOnNextConnect: true,
     deviceIds: [],
-    deviceGroupIds: []
+    deviceGroupIds: [],
   });
 
-  // Load initial data
+  const startSignalR = async () => {
+    try {
+      const conn = new signalR.HubConnectionBuilder()
+        .withUrl(`${API_URL}/hubs/viewer`, { withCredentials: true })
+        .configureLogging(signalR.LogLevel.Warning)
+        .withAutomaticReconnect()
+        .build();
+
+      conn.on('TerminalOutput', (text: string, cls: string) => {
+        setLiveOutput(prev => [...prev, { text, cls: cls || '' }]);
+      });
+
+      conn.on('ScriptCompleted', (data: { deviceId: string; deviceName?: string; hadErrors: boolean; savedScriptId?: string }) => {
+        if (data && data.deviceId) {
+          setCompletedDeviceRuns(prev => {
+            const next = prev.filter(p => p.deviceId !== data.deviceId);
+            return [...next, data];
+          });
+          if (data.hadErrors) {
+            setFailedDeviceIds(prev => Array.from(new Set([...prev, data.deviceId])));
+          }
+        }
+      });
+
+      conn.onreconnected(newConnectionId => {
+        if (newConnectionId) setViewerConnectionId(newConnectionId);
+      });
+
+      await conn.start();
+      signalRRef.current = conn;
+      setViewerConnectionId(conn.connectionId ?? '');
+    } catch (e) {
+      console.warn('ViewerHub SignalR failed to connect', e);
+    }
+  };
+
+  const fetchScriptHistory = async () => {
+    try {
+      setIsLoading(true);
+      const data = await api.getScriptHistory();
+      setScriptHistory(Array.isArray(data) ? data : data.$values || []);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to load script history'));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const fetchUserDataAndScripts = async () => {
+    try {
+      setIsLoading(true);
+      const [me, savedScripts, users] = await Promise.all([
+        api.getMe(),
+        api.getSavedScripts(),
+        api.getUsers().catch(() => []),
+      ]);
+      setCurrentUserId(me.id || '');
+      if (me.email) {
+        setCurrentUserEmail(me.email);
+      }
+      const nextMap: Record<string, string> = {};
+      if (Array.isArray(users)) {
+        for (const u of users) {
+          if (u.username && u.email) {
+            nextMap[String(u.username).trim().toLowerCase()] = u.email;
+          }
+          if (u.name && u.email) {
+            nextMap[String(u.name).trim().toLowerCase()] = u.email;
+          }
+        }
+      }
+      if (me.name && me.email) {
+        nextMap[String(me.name).trim().toLowerCase()] = me.email;
+      }
+      setUsernameToEmailMap(nextMap);
+      setScripts(savedScripts);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to load scripts'));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const resolveTriggeredBy = (senderUserName?: string): string => {
+    const raw = (senderUserName || '').trim();
+    if (!raw) return 'System';
+    const lower = raw.toLowerCase();
+    if (usernameToEmailMap[lower]) {
+      return usernameToEmailMap[lower];
+    }
+    if (!raw.includes('@') && lower !== 'system' && lower !== 'zepwire server' && currentUserEmail) {
+      return currentUserEmail;
+    }
+    return raw;
+  };
+
+  const fetchDeviceAndGroupData = async () => {
+    try {
+      const [groups, devList] = await Promise.all([api.getScriptDeviceGroups(), api.getScriptDevices()]);
+      setDeviceGroups(groups);
+      setDevices(devList);
+    } catch (err: unknown) {
+      console.error('Failed to load devices/groups', err);
+    }
+  };
+
+  const fetchSchedules = async () => {
+    try {
+      const list = await api.getScriptSchedules();
+      setSchedules(list);
+    } catch (err: unknown) {
+      console.error('Failed to load schedules', err);
+    }
+  };
+
   useEffect(() => {
     fetchUserDataAndScripts();
     fetchDeviceAndGroupData();
     fetchSchedules();
     startSignalR();
-    return () => { signalRRef.current?.stop(); };
+    return () => {
+      signalRRef.current?.stop();
+    };
   }, []);
 
-  // Reload data on organization switch
   useEffect(() => {
     const handleOrgSwitch = () => {
       fetchUserDataAndScripts();
@@ -241,44 +557,9 @@ export default function ScriptsView() {
     return () => window.removeEventListener('zepwire_org_switched', handleOrgSwitch);
   }, [activeTab]);
 
-  // Auto-scroll terminal to bottom
   useEffect(() => {
     terminalBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [liveOutput]);
-
-  const startSignalR = async () => {
-    try {
-      const conn = new signalR.HubConnectionBuilder()
-        .withUrl(`${API_URL}/hubs/viewer`, { withCredentials: true })
-        .configureLogging(signalR.LogLevel.Warning)
-        .withAutomaticReconnect()
-        .build();
-      conn.on('TerminalOutput', (text: string, cls: string) => {
-        setLiveOutput(prev => [...prev, { text, cls: cls || '' }]);
-      });
-      conn.on('ScriptCompleted', (data: { deviceId: string; deviceName?: string; hadErrors: boolean; savedScriptId?: string }) => {
-        if (data && data.deviceId) {
-          setCompletedDeviceRuns(prev => {
-            const next = prev.filter(p => p.deviceId !== data.deviceId);
-            return [...next, data];
-          });
-          if (data.hadErrors) {
-            setFailedDeviceIds(prev => Array.from(new Set([...prev, data.deviceId])));
-          }
-        }
-      });
-      conn.onreconnected((newConnectionId) => {
-        if (newConnectionId) {
-          setViewerConnectionId(newConnectionId);
-        }
-      });
-      await conn.start();
-      signalRRef.current = conn;
-      setViewerConnectionId(conn.connectionId ?? '');
-    } catch (e) {
-      console.warn('ViewerHub SignalR failed to connect', e);
-    }
-  };
 
   useEffect(() => {
     if (activeTab === 'script-history') {
@@ -286,51 +567,9 @@ export default function ScriptsView() {
     }
   }, [activeTab]);
 
-  const fetchScriptHistory = async () => {
-    try {
-      setIsLoading(true);
-      const data = await api.getScriptHistory();
-      setScriptHistory(Array.isArray(data) ? data : (data.$values || []));
-    } catch (err: any) {
-      setError(err.message || 'Failed to load script history');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const fetchUserDataAndScripts = async () => {
-    try {
-      setIsLoading(true);
-      const me = await api.getMe();
-      setCurrentUserId(me.id);
-      
-      const savedScripts = await api.getSavedScripts();
-      setScripts(savedScripts);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load scripts');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const fetchDeviceAndGroupData = async () => {
-    try {
-      const groups = await api.getScriptDeviceGroups();
-      const devList = await api.getScriptDevices();
-      setDeviceGroups(groups);
-      setDevices(devList);
-    } catch (err: any) {
-      console.error('Failed to load devices/groups', err);
-    }
-  };
-
-  const fetchSchedules = async () => {
-    try {
-      const list = await api.getScriptSchedules();
-      setSchedules(list);
-    } catch (err: any) {
-      console.error('Failed to load schedules', err);
-    }
+  const showToast = (msg: string, ms = 3500) => {
+    setSuccessInfo(msg);
+    setTimeout(() => setSuccessInfo(null), ms);
   };
 
   const handleSelectScript = async (scriptId: string) => {
@@ -338,33 +577,22 @@ export default function ScriptsView() {
       setIsLoading(true);
       const scriptDetail = await api.getSavedScript(scriptId);
       setSelectedScript(scriptDetail);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load script details');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to load script details'));
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleNewScript = () => {
-    setSelectedScript({
-      id: '',
-      name: '',
-      folderPath: '',
-      content: '',
-      shell: 0,
-      isPublic: false,
-      isQuickScript: false,
-      creatorId: currentUserId,
-      sendEmailOnError: false,
-      sendErrorEmailTo: '',
-      generateAlertOnError: false
-    });
+    setSelectedScript({ ...EMPTY_SCRIPT, creatorId: currentUserId });
   };
 
   const handleSaveScript = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     if (!selectedScript.name.trim() || !selectedScript.content.trim()) {
-      setError('Script Name and Content are required.');
+      setError('Script name and content are required');
       return;
     }
 
@@ -372,13 +600,12 @@ export default function ScriptsView() {
       setIsLoading(true);
       await api.saveScript({
         ...selectedScript,
-        id: selectedScript.id || '00000000-0000-0000-0000-000000000000'
+        id: selectedScript.id || '00000000-0000-0000-0000-000000000000',
       });
-      setSuccessInfo('Script saved successfully!');
+      showToast('Script saved');
       fetchUserDataAndScripts();
-      setTimeout(() => setSuccessInfo(null), 3000);
-    } catch (err: any) {
-      setError(err.message || 'Failed to save script');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to save script'));
     } finally {
       setIsLoading(false);
     }
@@ -386,60 +613,47 @@ export default function ScriptsView() {
 
   const handleDeleteScript = async () => {
     if (!selectedScript.id) return;
-    if (!window.confirm(`Are you sure you want to delete script "${selectedScript.name}"?`)) return;
+    if (!window.confirm(`Delete script "${selectedScript.name}"?`)) return;
 
     try {
       setIsLoading(true);
       await api.deleteScript(selectedScript.id);
-      setSuccessInfo('Script deleted successfully.');
       handleNewScript();
       fetchUserDataAndScripts();
-      setTimeout(() => setSuccessInfo(null), 3000);
-    } catch (err: any) {
-      setError(err.message || 'Failed to delete script');
+      showToast('Script deleted');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to delete script'));
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Select failed devices from live run for re-running
   const handleSelectFailedDevices = () => {
     if (failedDeviceIds.length === 0) return;
     setSelectedDevices([...failedDeviceIds]);
     setSelectedDeviceGroups([]);
-    setSuccessInfo(`Selected ${failedDeviceIds.length} failed device(s) for rerun.`);
-    setTimeout(() => setSuccessInfo(null), 4000);
+    showToast(`Selected ${failedDeviceIds.length} failed device(s) for rerun`, 4000);
   };
 
-  // Re-run script from history on a specific failed device
-  const handleRerunHistoryItem = (run: any) => {
-    if (run.savedScriptId) {
-      setRunScriptId(run.savedScriptId);
-    }
+  const handleRerunHistoryItem = (run: ScriptHistoryItem) => {
+    if (run.savedScriptId) setRunScriptId(run.savedScriptId);
     if (run.deviceID) {
       setSelectedDevices([run.deviceID]);
       setSelectedDeviceGroups([]);
     }
     setActiveTab('run-script');
     const devName = devices.find(d => d.id === run.deviceID)?.deviceName || run.deviceID;
-    setSuccessInfo(`Loaded failed device "${devName}" in Run Script tab. Ready to execute.`);
-    setTimeout(() => setSuccessInfo(null), 4000);
+    showToast(`Loaded "${devName}" in Run Script`, 4000);
   };
 
-  const filteredScriptHistory = useMemo(() => {
-    if (historyFilter === 'failed') return scriptHistory.filter(r => r.hadErrors);
-    if (historyFilter === 'success') return scriptHistory.filter(r => !r.hadErrors);
-    return scriptHistory;
-  }, [scriptHistory, historyFilter]);
-
-  // Run Script triggers
   const handleExecuteScript = async () => {
+    setError(null);
     if (!runScriptId) {
-      setError('You must select a script to run.');
+      setError('Select a script to execute');
       return;
     }
     if (selectedDevices.length === 0 && selectedDeviceGroups.length === 0) {
-      setError('You must select at least one device or group.');
+      setError('Select at least one device or device group');
       return;
     }
 
@@ -447,60 +661,49 @@ export default function ScriptsView() {
       setIsLoading(true);
       setCompletedDeviceRuns([]);
       setFailedDeviceIds([]);
-      setLiveOutput([
-        { text: `[${new Date().toLocaleTimeString()}] Initializing script execution...`, cls: 'font-medium' }
-      ]);
+      setLiveOutput([{ text: `[${new Date().toLocaleTimeString()}] Initializing script dispatch...`, cls: 'text-slate-300' }]);
 
       let activeConnId = viewerConnectionId;
       if (signalRRef.current?.state === signalR.HubConnectionState.Connected) {
         activeConnId = signalRRef.current.connectionId || activeConnId;
         setViewerConnectionId(activeConnId);
-        // Subscribe to device-terminal groups for live output
         for (const devId of selectedDevices) {
           signalRRef.current.invoke('JoinTerminalSession', devId).catch(() => {});
         }
       }
 
       const res = await api.runScript(runScriptId, selectedDevices, selectedDeviceGroups, runOnNextConnect, runAsSystem, activeConnId);
-      
       const online = res.onlineCount ?? 0;
-      if (online === 0) {
-        setLiveOutput(prev => [
-          ...prev,
-          { text: `[Notice] No target devices currently online. Script queued to execute automatically when device(s) connect.`, cls: 'text-amber-400 font-medium' }
-        ]);
-      } else {
-        setLiveOutput(prev => [
-          ...prev,
-          { text: `[Status] Dispatched script to ${online} online device(s). Waiting for agent execution output...`, cls: 'text-emerald-400 font-medium' }
-        ]);
-      }
-      setSuccessInfo(res.message);
-      setTimeout(() => setSuccessInfo(null), 6000);
-    } catch (err: any) {
-      setError(err.message || 'Failed to run script');
+
       setLiveOutput(prev => [
         ...prev,
-        { text: `[Error] ${err.message || 'Failed to trigger script execution.'}`, cls: 'text-rose-400 font-medium' }
+        online === 0
+          ? { text: '[Queued] No target devices currently online. Script will run on next connect.', cls: 'text-amber-400' }
+          : { text: `[Dispatched] Sent to ${online} online device(s). Streaming output...`, cls: 'text-emerald-400' },
       ]);
+      showToast(res.message || 'Script dispatched', 5000);
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, 'Failed to run script');
+      setError(msg);
+      setLiveOutput(prev => [...prev, { text: `[Error] ${msg}`, cls: 'text-rose-400' }]);
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Schedules handlers
   const handleSaveSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     if (!scheduleForm.name.trim()) {
-      setError('Schedule Name is required.');
+      setError('Schedule name is required');
       return;
     }
     if (!scheduleForm.savedScriptId) {
-      setError('Please select a script for the schedule.');
+      setError('Select a script for this schedule');
       return;
     }
     if (scheduleForm.deviceIds.length === 0 && scheduleForm.deviceGroupIds.length === 0) {
-      setError('Please select at least one device or group.');
+      setError('Select at least one target device or group');
       return;
     }
 
@@ -508,14 +711,13 @@ export default function ScriptsView() {
       setIsLoading(true);
       await api.saveScriptSchedule({
         ...scheduleForm,
-        startAt: new Date(scheduleForm.startAt).toISOString()
+        startAt: new Date(scheduleForm.startAt).toISOString(),
       });
-      setSuccessInfo('Script schedule saved.');
       fetchSchedules();
       handleNewSchedule();
-      setTimeout(() => setSuccessInfo(null), 3000);
-    } catch (err: any) {
-      setError(err.message || 'Failed to save script schedule');
+      showToast('Schedule saved');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to save script schedule'));
     } finally {
       setIsLoading(false);
     }
@@ -530,23 +732,22 @@ export default function ScriptsView() {
       savedScriptId: '',
       runOnNextConnect: true,
       deviceIds: [],
-      deviceGroupIds: []
+      deviceGroupIds: [],
     });
   };
 
   const handleDeleteSchedule = async () => {
     if (scheduleForm.id === 0) return;
-    if (!window.confirm(`Are you sure you want to delete schedule "${scheduleForm.name}"?`)) return;
+    if (!window.confirm(`Delete schedule "${scheduleForm.name}"?`)) return;
 
     try {
       setIsLoading(true);
       await api.deleteScriptSchedule(scheduleForm.id);
-      setSuccessInfo('Schedule deleted successfully.');
       handleNewSchedule();
       fetchSchedules();
-      setTimeout(() => setSuccessInfo(null), 3000);
-    } catch (err: any) {
-      setError(err.message || 'Failed to delete schedule');
+      showToast('Schedule deleted');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to delete schedule'));
     } finally {
       setIsLoading(false);
     }
@@ -561,22 +762,61 @@ export default function ScriptsView() {
       savedScriptId: sched.savedScriptId,
       runOnNextConnect: sched.runOnNextConnect,
       deviceIds: sched.deviceIds,
-      deviceGroupIds: sched.deviceGroupIds
+      deviceGroupIds: sched.deviceGroupIds,
     });
   };
 
-  // Parse scripts list into tree hierarchy
+  const handleDeviceGroupToggle = (groupId: string, state: 'run' | 'schedule') => {
+    if (state === 'run') {
+      setSelectedDeviceGroups(prev => (prev.includes(groupId) ? prev.filter(x => x !== groupId) : [...prev, groupId]));
+    } else {
+      setScheduleForm(prev => ({
+        ...prev,
+        deviceGroupIds: prev.deviceGroupIds.includes(groupId)
+          ? prev.deviceGroupIds.filter(x => x !== groupId)
+          : [...prev.deviceGroupIds, groupId],
+      }));
+    }
+  };
+
+  const handleDeviceToggle = (deviceId: string, state: 'run' | 'schedule') => {
+    if (state === 'run') {
+      setSelectedDevices(prev => (prev.includes(deviceId) ? prev.filter(x => x !== deviceId) : [...prev, deviceId]));
+    } else {
+      setScheduleForm(prev => ({
+        ...prev,
+        deviceIds: prev.deviceIds.includes(deviceId)
+          ? prev.deviceIds.filter(x => x !== deviceId)
+          : [...prev.deviceIds, deviceId],
+      }));
+    }
+  };
+
+  const filteredScriptHistory = useMemo(() => {
+    if (historyFilter === 'failed') return scriptHistory.filter(r => r.hadErrors);
+    if (historyFilter === 'success') return scriptHistory.filter(r => !r.hadErrors);
+    return scriptHistory;
+  }, [scriptHistory, historyFilter]);
+
+  const historyCounts = useMemo(
+    () => ({
+      all: scriptHistory.length,
+      success: scriptHistory.filter(r => !r.hadErrors).length,
+      failed: scriptHistory.filter(r => r.hadErrors).length,
+    }),
+    [scriptHistory]
+  );
+
   const scriptTree = useMemo(() => {
-    const root: TreeNode = { name: 'Scripts', path: '', isFolder: true, children: {} };
+    const root: TreeNode = { name: 'Library', path: '', isFolder: true, children: {} };
+    const q = librarySearch.trim().toLowerCase();
 
     scripts.forEach(script => {
-      // Filter if "Show only mine" is active
-      const isMine = script.creatorId === currentUserId;
-      if (showOnlyMine && !isMine) return;
+      if (showOnlyMine && script.creatorId !== currentUserId) return;
+      if (q && !script.name.toLowerCase().includes(q) && !(script.folderPath || '').toLowerCase().includes(q)) return;
 
       const pathParts = script.folderPath ? script.folderPath.split('/').filter(Boolean) : [];
       let current = root;
-
       pathParts.forEach((part, idx) => {
         const fullPath = pathParts.slice(0, idx + 1).join('/');
         if (!current.children[part]) {
@@ -585,1148 +825,860 @@ export default function ScriptsView() {
         current = current.children[part];
       });
 
-      current.children[script.name] = {
+      current.children[script.id || script.name] = {
         name: script.name,
-        path: (script.folderPath ? script.folderPath + '/' : '') + script.name,
+        path: (script.folderPath ? `${script.folderPath}/` : '') + script.name,
         isFolder: false,
         children: {},
-        script
+        script,
       };
     });
 
     return root;
-  }, [scripts, showOnlyMine, currentUserId]);
+  }, [scripts, showOnlyMine, currentUserId, librarySearch]);
 
+  const scriptOptions = useMemo(
+    () => scripts.map(s => ({ value: s.id, label: `${s.name} (${getShellLabel(s.shell)})` })),
+    [scripts]
+  );
 
-  const handleDeviceGroupToggle = (groupId: string, state: 'run' | 'schedule') => {
-    if (state === 'run') {
-      setSelectedDeviceGroups(prev => 
-        prev.includes(groupId) ? prev.filter(x => x !== groupId) : [...prev, groupId]
-      );
-    } else {
-      setScheduleForm(prev => {
-        const exist = prev.deviceGroupIds.includes(groupId);
-        return {
-          ...prev,
-          deviceGroupIds: exist 
-            ? prev.deviceGroupIds.filter(x => x !== groupId) 
-            : [...prev.deviceGroupIds, groupId]
-        };
-      });
-    }
-  };
+  const rootTreeChildren = useMemo(
+    () =>
+      Object.values(scriptTree.children).sort((a, b) => {
+        if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      }),
+    [scriptTree]
+  );
 
-  const handleDeviceToggle = (deviceId: string, state: 'run' | 'schedule') => {
-    if (state === 'run') {
-      setSelectedDevices(prev => 
-        prev.includes(deviceId) ? prev.filter(x => x !== deviceId) : [...prev, deviceId]
-      );
-    } else {
-      setScheduleForm(prev => {
-        const exist = prev.deviceIds.includes(deviceId);
-        return {
-          ...prev,
-          deviceIds: exist 
-            ? prev.deviceIds.filter(x => x !== deviceId) 
-            : [...prev.deviceIds, deviceId]
-        };
-      });
-    }
-  };
+  const lineCount = selectedScript.content ? selectedScript.content.split('\n').length : 0;
+
+  const tabs = [
+    { id: 'saved-scripts' as const, label: 'Saved Scripts', icon: FileCode, count: scripts.length },
+    { id: 'run-script' as const, label: 'Run Script', icon: Play },
+    { id: 'script-schedules' as const, label: 'Schedules', icon: Calendar, count: schedules.length },
+    { id: 'script-history' as const, label: 'History', icon: Clock, count: scriptHistory.length > 0 ? scriptHistory.length : undefined },
+  ];
 
   return (
- <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Header section */}
- <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border)] pb-5">
-        <div>
- <h2 className="font-sans text-xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
- <div className="p-2 rounded-lg bg-indigo-500/10 text-[var(--accent)] border border-indigo-500/20">
-              <Terminal size={22} />
-            </div>
-            <span>Scripts Engine</span>
- {isLoading && <span className="text-xs text-[var(--text-muted)] font-normal ml-2 ">(loading...)</span>}
-          </h2>
- <p className="font-sans text-xs text-[var(--text-muted)] mt-1">
-            Build PowerShell, CMD, or Bash scripts and execute them on schedule or on demand.
-          </p>
+    <div className="space-y-6">
+      {/* Navigation Tabs & Status Bar */}
+      <div className="border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {tabs.map(tab => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-t-md ${
+                  isActive
+                    ? 'text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Icon size={15} strokeWidth={1.5} className={isActive ? 'text-[var(--accent)]' : ''} />
+                <span>{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                    {tab.count}
+                  </span>
+                )}
+                {isActive && (
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--accent)]" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-3 pb-2">
+          <div className="flex items-center gap-2 px-2.5 h-8 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)]">
+            <span
+              className={`w-2 h-2 rounded-full ${viewerConnectionId ? 'bg-emerald-500' : 'bg-slate-400'}`}
+            />
+            <span>{viewerConnectionId ? 'Relay connected' : 'Relay offline'}</span>
+          </div>
+
+          {activeTab === 'saved-scripts' && (
+            <Button variant="primary" size="sm" icon={Plus} onClick={handleNewScript} {...createProps}>
+              New Script
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Tabs headers */}
- <div className="flex border border-[var(--border)] gap-1.5 shrink-0 bg-[var(--bg-surface)] p-1.5 rounded-xl overflow-x-auto shadow-xs">
-        <button
-          onClick={() => setActiveTab('saved-scripts')}
- className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-            activeTab === 'saved-scripts' 
-              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
-              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)]'
-          }`}
-        >
-          <FileCode size={15} />
-          <span>Saved Scripts</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('run-script')}
- className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-            activeTab === 'run-script' 
-              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
-              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)]'
-          }`}
-        >
-          <Play size={15} />
-          <span>Run Script</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('script-schedules')}
- className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-            activeTab === 'script-schedules' 
-              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
-              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)]'
-          }`}
-        >
-          <Calendar size={15} />
-          <span>Script Schedules</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('script-history')}
- className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-            activeTab === 'script-history' 
-              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
-              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)]'
-          }`}
-        >
-          <Terminal size={15} />
-          <span>Script History</span>
-        </button>
-      </div>
-
-      {/* Success banner alert */}
-      {successInfo && (
- <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 rounded-xl text-xs font-sans flex items-center gap-2">
-          <span>{successInfo}</span>
+      {/* Feedback Banners */}
+      {error && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-500">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={15} strokeWidth={1.5} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button type="button" onClick={() => setError(null)} className="text-rose-400 hover:text-rose-300 cursor-pointer">
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* Dynamic Tabs Content */}
- <div className="min-h-[500px]">
-        {activeTab === 'saved-scripts' && (
- <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-            {/* Left tree navigation */}
- <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-4 shadow-xs space-y-4">
- <div className="flex justify-between items-center pb-2.5 border-b border-[var(--border)]">
- <h4 className="font-sans text-xs font-medium text-[var(--text-muted)] ">Saved scripts</h4>
-                <button
-                  onClick={handleNewScript}
- className="p-1 px-2 hover:bg-[var(--input-bg)] rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
-                >
-                  <Plus size={12} />
-                  <span>New</span>
-                </button>
-              </div>
-
- <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
-                <input 
-                  type="checkbox"
-                  checked={showOnlyMine}
-                  onChange={(e) => setShowOnlyMine(e.target.checked)}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                />
-                <span>Show only mine</span>
-              </label>
-
- <div className="max-h-[350px] overflow-y-auto pr-1">
-                {Object.values(scriptTree.children).map(node => (
-                  <TreeNodeRenderer 
-                    key={node.path + '-' + node.name} 
-                    node={node} 
-                    level={0} 
-                    onSelect={handleSelectScript}
-                    activeId={selectedScript.id}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Right script edit area */}
- <form onSubmit={handleSaveScript} className="lg:col-span-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 shadow-xs space-y-4">
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
- <div className="space-y-1.5">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Script Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter script name"
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--input-focus-border)] outline-none transition-colors placeholder:text-[var(--text-muted)]"
-                    value={selectedScript.name}
-                    onChange={(e) => setSelectedScript({...selectedScript, name: e.target.value})}
-                  />
-                </div>
-                
- <div className="space-y-1.5">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Folder Path</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. windows/diagnostics"
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--input-focus-border)] outline-none transition-colors placeholder:text-[var(--text-muted)]"
-                    value={selectedScript.folderPath || ''}
-                    onChange={(e) => setSelectedScript({...selectedScript, folderPath: e.target.value})}
-                  />
-                </div>
-
- <div className="space-y-1.5">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Shell</label>
-                  <CustomSelect
-                    value={String(selectedScript.shell)}
-                    options={SHELLS.map(shell => ({ value: String(shell.value), label: shell.label }))}
-                    onChange={val => setSelectedScript({...selectedScript, shell: Number(val)})}
-                  />
-                </div>
-              </div>
-
-              {/* Checkboxes & Action Buttons bar */}
- <div className="flex items-center justify-between gap-4 flex-wrap py-2.5 border-t border-b border-[var(--border)]">
- <div className="flex items-center gap-6 flex-wrap">
- <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
-                    <input 
-                      type="checkbox"
-                      checked={selectedScript.isPublic}
-                      onChange={(e) => setSelectedScript({...selectedScript, isPublic: e.target.checked})}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                    />
-                    <span>Public Script?</span>
-                  </label>
-                  
- <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
-                    <input 
-                      type="checkbox"
-                      checked={selectedScript.isQuickScript}
-                      onChange={(e) => setSelectedScript({...selectedScript, isQuickScript: e.target.checked})}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                    />
-                    <span>Quick Script?</span>
-                  </label>
-                </div>
-
- <div className="flex items-center gap-2">
-                  {selectedScript.id && (
-                    <button
-                      type="button"
-                      onClick={handleDeleteScript}
- className="px-4 h-9 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-xs cursor-pointer active:scale-95"
-                      {...deleteProps}
-                    >
-                      <Trash2 size={14} />
-                      <span>Delete</span>
-                    </button>
-                  )}
-                  <button
-                    type="submit"
- className="px-4 h-9 flex items-center gap-1.5 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-xs cursor-pointer active:scale-95"
-                    {...createProps}
-                  >
-                    <Save size={14} />
-                    <span>Save</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNewScript}
- className="px-4 h-9 flex items-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--input-bg)] text-[var(--text-muted)] font-sans text-xs font-medium rounded-lg transition-colors cursor-pointer active:scale-95"
-                    {...createProps}
-                  >
-                    <Plus size={14} />
-                    <span>New</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Collapsibles */}
- <div className="space-y-2 pt-2">
-                {/* Alert Options */}
- <div className="border border-[var(--border)] rounded-xl overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowAlertOpts(!showAlertOpts)}
- className="w-full px-4 py-2.5 bg-[var(--input-bg)] flex justify-between items-center text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                  >
-                    <span>Alert Options</span>
- <ChevronDown size={14} className={`transform transition-transform ${showAlertOpts ? 'rotate-180' : ''}`} />
-                  </button>
-                  {showAlertOpts && (
- <div className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border)] space-y-4 text-xs text-[var(--text-primary)]">
- <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                        A script triggers alerts if there is anything written to the error output, or if the process exits with a non-zero exit code.
-                      </p>
-                      
- <div className="flex gap-6 flex-wrap">
- <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
-                          <input 
-                            type="checkbox"
-                            checked={selectedScript.generateAlertOnError}
-                            onChange={(e) => setSelectedScript({...selectedScript, generateAlertOnError: e.target.checked})}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                          />
-                          <span>Generate Alert on Error</span>
-                        </label>
-                        
- <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
-                          <input 
-                            type="checkbox"
-                            checked={selectedScript.sendEmailOnError}
-                            onChange={(e) => setSelectedScript({...selectedScript, sendEmailOnError: e.target.checked})}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                          />
-                          <span>Send Email on Error</span>
-                        </label>
-                      </div>
-
-                      {selectedScript.sendEmailOnError && (
- <div className="space-y-1.5 max-w-md">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Send Error Email To</label>
-                          <input
-                            type="email"
-                            placeholder="alerts@company.com"
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--input-focus-border)] outline-none"
-                            value={selectedScript.sendErrorEmailTo || ''}
-                            onChange={(e) => setSelectedScript({...selectedScript, sendErrorEmailTo: e.target.value})}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Env Vars */}
- <div className="border border-[var(--border)] rounded-xl overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowEnvVars(!showEnvVars)}
- className="w-full px-4 py-2.5 bg-[var(--input-bg)] flex justify-between items-center text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                  >
-                    <span>Environment Variables</span>
- <ChevronDown size={14} className={`transform transition-transform ${showEnvVars ? 'rotate-180' : ''}`} />
-                  </button>
-                  {showEnvVars && (
- <div className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border)] grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                      <div>
- <div className="font-medium text-[var(--text-primary)]">DeviceId</div>
- <div className="text-[var(--text-muted)] mt-0.5">The unique ID (GUID) of the computer executing the script.</div>
-                      </div>
-                      <div>
- <div className="font-medium text-[var(--text-primary)]">ServerUrl</div>
- <div className="text-[var(--text-muted)] mt-0.5">The primary URL endpoint of the connecting server.</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Code Editor */}
- <div className="space-y-1.5 pt-2">
- <div className="flex justify-between items-center">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Script Source Code</label>
- <label className="cursor-pointer px-3 py-1.5 bg-[var(--bg-surface)] hover:bg-[var(--input-bg)] text-[var(--text-muted)] border border-[var(--border)] rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 shadow-xs active:scale-95">
- <Folder size={14} className="text-indigo-500" />
-                    <span>Upload File</span>
-                    <input 
-                      type="file" 
- className="hidden" 
-                      accept=".ps1,.bat,.cmd,.sh,.txt,.py,.js"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = (ev) => {
-                          if (typeof ev.target?.result === 'string') {
-                            setSelectedScript({...selectedScript, content: ev.target.result});
-                          }
-                        };
-                        reader.readAsText(file);
-                        e.target.value = ''; // reset
-                      }} 
-                    />
-                  </label>
-                </div>
-                <textarea
-                  spellCheck={false}
-                  autoComplete="off"
-                  placeholder="Write script content here..."
- className="w-full h-80 font-mono tabular-nums text-xs p-4 rounded-xl border focus:outline-none focus:ring-1 focus:ring-sky-500 leading-relaxed transition-colors shadow-inner select-text"
-                  style={{ 
-                    backgroundColor: '#090b10', 
-                    color: '#38bdf8', 
-                    borderColor: '#1e293b' 
-                  }}
-                  value={selectedScript.content}
-                  onChange={(e) => setSelectedScript({...selectedScript, content: e.target.value})}
-                />
-              </div>
-            </form>
+      {successInfo && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-500">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={15} strokeWidth={1.5} className="shrink-0" />
+            <span>{successInfo}</span>
           </div>
-        )}
+          <button type="button" onClick={() => setSuccessInfo(null)} className="text-emerald-400 hover:text-emerald-300 cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
 
-        {activeTab === 'run-script' && (
- <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-            {/* Script selector */}
- <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-4 shadow-xs space-y-4">
- <h4 className="font-sans text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)] pb-2.5">Select Script</h4>
-              
- <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
-                <input 
-                  type="checkbox"
-                  checked={showOnlyMine}
-                  onChange={(e) => setShowOnlyMine(e.target.checked)}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                />
-                <span>Show only mine</span>
-              </label>
-
- <div className="max-h-[350px] overflow-y-auto pr-1">
-                {Object.values(scriptTree.children).map(node => (
-                  <TreeNodeRenderer 
-                    key={'run-' + node.path + '-' + node.name} 
-                    node={node} 
-                    level={0} 
-                    onSelect={(id) => setRunScriptId(id)}
-                    activeId={runScriptId}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Targets selection & Run */}
- <div className="lg:col-span-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 shadow-xs space-y-6">
- <div className="flex items-center gap-4 flex-wrap pb-4 border-b border-[var(--border)]">
+      {/* TAB 1: SAVED SCRIPTS */}
+      {activeTab === 'saved-scripts' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Explorer Rail */}
+          <div className="lg:col-span-4 xl:col-span-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div className="p-3 border-b border-[var(--border)] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--text-primary)]">Library</span>
                 <button
                   type="button"
-                  onClick={handleExecuteScript}
- className="px-6 h-10 flex items-center gap-2 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-xs cursor-pointer active:scale-95"
+                  onClick={() => setShowOnlyMine(prev => !prev)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                    showOnlyMine
+                      ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                      : 'bg-[var(--input-bg)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
                 >
-                  <Play size={16} />
-                  <span>Execute Script</span>
+                  Mine only
                 </button>
+              </div>
+              <div className="relative">
+                <Search size={14} strokeWidth={1.5} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+                <input
+                  type="text"
+                  value={librarySearch}
+                  onChange={e => setLibrarySearch(e.target.value)}
+                  placeholder="Search scripts"
+                  className="w-full h-8 pl-8 pr-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+                />
+              </div>
+            </div>
 
- <div className="flex items-center gap-1 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg p-1">
- <span className="text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)] px-2">Context:</span>
-                  <button
-                    type="button"
-                    onClick={() => setRunAsSystem(true)}
- className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
-                      runAsSystem 
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    SYSTEM
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRunAsSystem(false)}
- className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
-                      !runAsSystem 
-                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    Current User
-                  </button>
+            <div className="p-2 max-h-[560px] overflow-y-auto space-y-0.5">
+              {rootTreeChildren.length === 0 ? (
+                <div className="py-10 px-4 text-center space-y-2">
+                  <p className="text-xs text-[var(--text-muted)]">No saved scripts match</p>
+                </div>
+              ) : (
+                rootTreeChildren.map(node => (
+                  <ScriptTreeNode
+                    key={node.path}
+                    node={node}
+                    level={0}
+                    activeId={selectedScript.id}
+                    onSelect={handleSelectScript}
+                  />
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Script Editor */}
+          <form
+            onSubmit={handleSaveScript}
+            className="lg:col-span-8 xl:col-span-9 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-medium text-[var(--text-primary)]">
+                  {selectedScript.id ? selectedScript.name || 'Edit script' : 'New script'}
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  {selectedScript.id ? 'Update source, shell runtime, and error alert policies' : 'Create a reusable script for on-demand or scheduled runs'}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {selectedScript.id && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={Play}
+                      onClick={() => {
+                        setRunScriptId(selectedScript.id);
+                        setActiveTab('run-script');
+                      }}
+                    >
+                      Run
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      icon={Trash2}
+                      onClick={handleDeleteScript}
+                      disabled={isLoading}
+                      {...deleteProps}
+                    >
+                      Delete
+                    </Button>
+                  </>
+                )}
+                <Button variant="primary" size="sm" type="submit" icon={Save} loading={isLoading} {...createProps}>
+                  Save Script
+                </Button>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="script-name" className="block text-xs font-medium text-[var(--text-muted)]">
+                    Script name
+                  </label>
+                  <input
+                    id="script-name"
+                    type="text"
+                    required
+                    value={selectedScript.name}
+                    onChange={e => setSelectedScript({ ...selectedScript, name: e.target.value })}
+                    placeholder="Clear temp cache"
+                    className="w-full h-9 px-3 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+                  />
                 </div>
 
- <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
-                  <input 
-                    type="checkbox"
-                    checked={runOnNextConnect}
-                    onChange={(e) => setRunOnNextConnect(e.target.checked)}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
+                <div className="space-y-1.5">
+                  <label htmlFor="script-folder" className="block text-xs font-medium text-[var(--text-muted)]">
+                    Folder path
+                  </label>
+                  <input
+                    id="script-folder"
+                    type="text"
+                    value={selectedScript.folderPath || ''}
+                    onChange={e => setSelectedScript({ ...selectedScript, folderPath: e.target.value })}
+                    placeholder="Maintenance/Windows"
+                    className="w-full h-9 px-3 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
                   />
-                  <span>If offline, run immediately when next connected</span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[var(--text-muted)]">Shell runtime</label>
+                  <CustomSelect
+                    value={String(selectedScript.shell)}
+                    onChange={val => setSelectedScript({ ...selectedScript, shell: Number(val) })}
+                    options={SHELLS.map(s => ({ value: String(s.value), label: s.label }))}
+                  />
+                </div>
+              </div>
+
+              {/* Code Surface */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="script-content" className="text-xs font-medium text-[var(--text-muted)]">
+                    Script source
+                  </label>
+                  <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                    {lineCount} lines · {selectedScript.content.length} chars
+                  </span>
+                </div>
+                <textarea
+                  id="script-content"
+                  required
+                  rows={14}
+                  value={selectedScript.content}
+                  onChange={e => setSelectedScript({ ...selectedScript, content: e.target.value })}
+                  spellCheck={false}
+                  placeholder="# Enter script commands..."
+                  className="w-full p-3.5 rounded-lg border border-[var(--border)] bg-[#0d1117] text-slate-100 font-mono text-xs leading-relaxed placeholder:text-slate-500 focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors resize-y"
+                />
+              </div>
+
+              {/* Visibility & Quick Script */}
+              <div className="flex flex-wrap items-center gap-6 pt-1">
+                <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedScript.isPublic}
+                    onChange={e => setSelectedScript({ ...selectedScript, isPublic: e.target.checked })}
+                    className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+                  />
+                  <span>Shared across organization</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedScript.isQuickScript}
+                    onChange={e => setSelectedScript({ ...selectedScript, isQuickScript: e.target.checked })}
+                    className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+                  />
+                  <span>Pin to Quick Scripts</span>
                 </label>
               </div>
 
-              {/* Group / Device columns */}
- <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Groups */}
- <div className="space-y-2">
- <div className="flex items-center justify-between">
- <h5 className="font-sans text-xs font-medium text-[var(--text-muted)] ">Target Device Groups</h5>
-                    {deviceGroups.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const allGroupIds = deviceGroups.map(g => g.id);
-                          const isAllSelected = allGroupIds.every(id => selectedDeviceGroups.includes(id));
-                          setSelectedDeviceGroups(isAllSelected ? [] : allGroupIds);
-                        }}
- className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
-                      >
-                        {deviceGroups.every(g => selectedDeviceGroups.includes(g.id)) ? 'Deselect All' : 'Select All'}
-                      </button>
-                    )}
-                  </div>
- <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
-                    {deviceGroups.length === 0 ? (
- <div className="text-center py-8 text-[var(--text-muted)] text-xs italic">No groups defined</div>
-                    ) : (
-                      deviceGroups.map(group => {
-                        const isChecked = selectedDeviceGroups.includes(group.id);
-                        return (
- <label key={group.id} className="flex items-center gap-2.5 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => handleDeviceGroupToggle(group.id, 'run')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                            />
-                            <span>{group.name}</span>
-                          </label>
-                        );
-                      })
-                    )}
-                  </div>
+              {/* Collapsible Alert & Env Sections */}
+              <div className="pt-3 border-t border-[var(--border)] space-y-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowAlertOpts(prev => !prev)}
+                    className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    {showAlertOpts ? <ChevronDown size={14} strokeWidth={1.5} /> : <ChevronRight size={14} strokeWidth={1.5} />}
+                    <span>Error alert options</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowEnvVars(prev => !prev)}
+                    className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    {showEnvVars ? <ChevronDown size={14} strokeWidth={1.5} /> : <ChevronRight size={14} strokeWidth={1.5} />}
+                    <span>Environment variables</span>
+                  </button>
                 </div>
 
-                {/* Devices */}
- <div className="space-y-2">
- <div className="flex items-center justify-between">
- <h5 className="font-sans text-xs font-medium text-[var(--text-muted)] ">Target Devices</h5>
-                    {devices.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const allDeviceIds = devices.map(d => d.id);
-                          const isAllSelected = allDeviceIds.every(id => selectedDevices.includes(id));
-                          setSelectedDevices(isAllSelected ? [] : allDeviceIds);
-                        }}
- className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
-                      >
-                        {devices.every(d => selectedDevices.includes(d.id)) ? 'Deselect All' : 'Select All'}
-                      </button>
-                    )}
-                  </div>
- <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
-                    {devices.length === 0 ? (
- <div className="text-center py-8 text-[var(--text-muted)] text-xs italic">No devices found</div>
-                    ) : (
-                      devices.map(dev => {
-                        const isChecked = selectedDevices.includes(dev.id);
-                        return (
- <label key={dev.id} className="flex items-center gap-2.5 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => handleDeviceToggle(dev.id, 'run')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                            />
-                            <span>{dev.deviceName}</span>
-                          </label>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              </div>
+                {showAlertOpts && (
+                  <div className="p-4 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] space-y-3">
+                    <div className="flex flex-wrap items-center gap-6">
+                      <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedScript.generateAlertOnError}
+                          onChange={e => setSelectedScript({ ...selectedScript, generateAlertOnError: e.target.checked })}
+                          className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+                        />
+                        <span>Generate portal alert on error</span>
+                      </label>
 
-              {/* Live Terminal Output */}
- <div className="space-y-2 mt-2">
-                {/* Failed Devices Alert Banner */}
-                {failedDeviceIds.length > 0 && (
- <div className="flex items-center justify-between p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs animate-in fade-in duration-200">
- <div className="flex items-center gap-2 font-medium">
-                      <ShieldAlert size={16} />
-                      <span>{failedDeviceIds.length} device(s) failed execution: {failedDeviceIds.map(id => devices.find(d => d.id === id)?.deviceName || id).join(', ')}</span>
+                      <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedScript.sendEmailOnError}
+                          onChange={e => setSelectedScript({ ...selectedScript, sendEmailOnError: e.target.checked })}
+                          className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+                        />
+                        <span>Send email on error</span>
+                      </label>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleSelectFailedDevices}
- className="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-md text-xs font-medium transition-colors shadow-xs flex items-center gap-1 cursor-pointer active:scale-95"
-                    >
-                      <RefreshCw size={12} />
-                      Select Failed Devices ({failedDeviceIds.length})
-                    </button>
+
+                    {selectedScript.sendEmailOnError && (
+                      <div className="max-w-sm space-y-1.5">
+                        <label htmlFor="script-error-email" className="block text-xs font-medium text-[var(--text-muted)]">
+                          Notification recipient
+                        </label>
+                        <input
+                          id="script-error-email"
+                          type="email"
+                          value={selectedScript.sendErrorEmailTo || ''}
+                          onChange={e => setSelectedScript({ ...selectedScript, sendErrorEmailTo: e.target.value })}
+                          placeholder="alerts@company.com"
+                          className="w-full h-9 px-3 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
- <div className="flex items-center justify-between">
- <h5 className="font-sans text-xs font-medium text-[var(--text-muted)] flex items-center gap-1.5">
-                    <Terminal size={12} />
-                    Live Output
-                    {viewerConnectionId
- ? <span className="text-emerald-600 font-medium ml-1">• Connected</span>
- : <span className="text-[var(--text-muted)] ml-1">○ Not connected</span>
-                    }
-                  </h5>
- <div className="flex items-center gap-2">
-                    {liveOutput.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const content = liveOutput.map(l => l.text).join('\n');
-                          const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `script_execution_${new Date().toISOString().replace(/[:.]/g, '-')}.log`;
-                          document.body.appendChild(a);
-                          a.click();
-                          URL.revokeObjectURL(url);
-                          document.body.removeChild(a);
-                        }}
- className="text-xs text-[var(--accent)] hover:text-indigo-500 font-semibold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Save size={10} /> Export Log File
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setLiveOutput([])}
- className="text-xs text-[var(--text-muted)] hover:text-[var(--text-muted)] flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw size={10} /> Clear
-                    </button>
+                {showEnvVars && (
+                  <div className="p-4 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    {[
+                      { name: '$env:DeviceId', desc: 'Target device identifier' },
+                      { name: '$env:DeviceName', desc: 'Target endpoint hostname' },
+                      { name: '$env:OrganizationId', desc: 'Active organization ID' },
+                      { name: '$env:ServerUrl', desc: 'Zepwire server base URL' },
+                    ].map(v => (
+                      <div key={v.name} className="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-[var(--border)] bg-[var(--bg-surface)]">
+                        <code className="font-mono text-[var(--text-primary)]">{v.name}</code>
+                        <span className="text-[var(--text-muted)] truncate">{v.desc}</span>
+                      </div>
+                    ))}
                   </div>
-                </div>
-                <div 
- className="rounded-xl border p-4 h-64 overflow-y-auto font-mono tabular-nums text-xs leading-relaxed select-text custom-scrollbar shadow-inner"
-                  style={{
-                    backgroundColor: '#090b10',
-                    borderColor: '#1e293b',
-                    color: '#cbd5e1'
-                  }}
-                >
-                  {liveOutput.length === 0 ? (
- <div className="text-[var(--text-muted)] italic">
-                      Run a script above — live output will appear here for each device.
-                    </div>
-                  ) : (
-                    liveOutput.map((line, i) => {
-                      const isError = line.cls?.includes('danger');
-                      const isBold = line.cls?.includes('bold');
-                      return (
-                        <div
-                          key={i}
- className={`whitespace-pre-wrap ${
-                            isError ? 'text-rose-400' :
-                            isBold  ? 'text-slate-300 font-medium border-b border-slate-800 pb-1 mb-1' :
-                            'text-cyan-300'
-                          }`}
-                        >
-                          {line.text}
-                        </div>
-                      );
-                    })
-                  )}
-                  <div ref={terminalBottomRef} />
-                </div>
+                )}
               </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 2: RUN SCRIPT */}
+      {activeTab === 'run-script' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Dispatch Panel */}
+          <div className="lg:col-span-5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 space-y-5">
+            <div className="pb-3 border-b border-[var(--border)]">
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">Execution configuration</h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">Select a script and target endpoints</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[var(--text-muted)]">Script</label>
+              <CustomSelect
+                value={runScriptId}
+                onChange={setRunScriptId}
+                options={[{ value: '', label: 'Select a saved script' }, ...scriptOptions]}
+              />
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={runOnNextConnect}
+                  onChange={e => setRunOnNextConnect(e.target.checked)}
+                  className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+                />
+                <span>Queue for offline devices (run on next connect)</span>
+              </label>
+
+              <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={runAsSystem}
+                  onChange={e => setRunAsSystem(e.target.checked)}
+                  className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+                />
+                <span>Execute with elevated SYSTEM / root privileges</span>
+              </label>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--border)]">
+              <TargetPicker
+                deviceGroups={deviceGroups}
+                devices={devices}
+                selectedGroupIds={selectedDeviceGroups}
+                selectedDeviceIds={selectedDevices}
+                onToggleGroup={id => handleDeviceGroupToggle(id, 'run')}
+                onToggleDevice={id => handleDeviceToggle(id, 'run')}
+              />
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <Button
+                variant="primary"
+                size="md"
+                icon={Play}
+                loading={isLoading}
+                onClick={handleExecuteScript}
+                className="w-full"
+                {...runProps}
+              >
+                Execute Script
+              </Button>
             </div>
           </div>
-        )}
 
-        {activeTab === 'script-schedules' && (
- <div className="space-y-6">
-            {/* Add/Edit Schedule */}
- <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 shadow-xs space-y-6">
- <h4 className="font-sans text-xs font-medium text-[var(--text-primary)] border-b border-[var(--border)] pb-3">Add or Edit Schedule</h4>
-              
- <form onSubmit={handleSaveSchedule} className="space-y-6">
- <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
- <div className="space-y-1.5">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Schedule Name</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Daily Health Check"
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--input-focus-border)] outline-none transition-colors placeholder:text-[var(--text-muted)]"
-                      value={scheduleForm.name}
-                      onChange={(e) => setScheduleForm({...scheduleForm, name: e.target.value})}
-                    />
-                  </div>
-                  
- <div className="space-y-1.5">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Start At</label>
-                    <input
-                      type="datetime-local"
-                      required
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--input-focus-border)] outline-none transition-colors"
-                      value={scheduleForm.startAt}
-                      onChange={(e) => setScheduleForm({...scheduleForm, startAt: e.target.value})}
-                    />
-                  </div>
-
- <div className="space-y-1.5">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Repeat Interval</label>
-                    <CustomSelect
-                      value={String(scheduleForm.interval)}
-                      options={INTERVALS.map(int => ({ value: String(int.value), label: int.label }))}
-                      onChange={val => setScheduleForm({...scheduleForm, interval: Number(val)})}
-                    />
-                  </div>
-                </div>
-
- <div className="flex gap-2 items-center flex-wrap">
-                  <button
-                    type="submit"
- className="px-5 h-9 flex items-center gap-1.5 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-xs cursor-pointer active:scale-95"
-                  >
-                    <Save size={14} />
-                    <span>Save Schedule</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNewSchedule}
- className="px-5 h-9 flex items-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--input-bg)] text-[var(--text-muted)] font-sans text-xs font-medium rounded-lg transition-colors cursor-pointer active:scale-95"
-                  >
-                    <Plus size={14} />
-                    <span>New</span>
-                  </button>
-                  {scheduleForm.id !== 0 && (
-                    <button
-                      type="button"
-                      onClick={handleDeleteSchedule}
- className="px-5 h-9 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-sans text-xs font-medium rounded-lg transition-colors cursor-pointer active:scale-95"
-                      {...scheduleProps}
-                    >
-                      <Trash2 size={14} />
-                      <span>Delete</span>
-                    </button>
-                  )}
-                  
- <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer ml-2 hover:text-[var(--text-primary)]">
-                    <input 
-                      type="checkbox"
-                      checked={scheduleForm.runOnNextConnect}
-                      onChange={(e) => setScheduleForm({...scheduleForm, runOnNextConnect: e.target.checked})}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                    />
-                    <span>If devices are offline, run immediately when next connected</span>
-                  </label>
-                </div>
-
-                {/* Script & Device checklist selector split */}
- <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-[var(--border)]">
-                  {/* Tree node scripts */}
- <div className="space-y-2">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Saved Scripts</label>
- <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto bg-[var(--input-bg)]">
-                      {Object.values(scriptTree.children).map(node => (
-                        <TreeNodeRenderer 
-                          key={'sched-' + node.path + '-' + node.name} 
-                          node={node} 
-                          level={0} 
-                          onSelect={(id) => setScheduleForm({...scheduleForm, savedScriptId: id})}
-                          activeId={scheduleForm.savedScriptId}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Device groups */}
- <div className="space-y-2">
- <div className="flex items-center justify-between">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Device Groups</label>
-                      {deviceGroups.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const allGroupIds = deviceGroups.map(g => g.id);
-                            const isAllSelected = allGroupIds.every(id => scheduleForm.deviceGroupIds.includes(id));
-                            setScheduleForm(prev => ({
-                              ...prev,
-                              deviceGroupIds: isAllSelected ? [] : allGroupIds
-                            }));
-                          }}
- className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
-                        >
-                          {deviceGroups.every(g => scheduleForm.deviceGroupIds.includes(g.id)) ? 'Deselect All' : 'Select All'}
-                        </button>
-                      )}
-                    </div>
- <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
-                      {deviceGroups.map(group => {
-                        const isChecked = scheduleForm.deviceGroupIds.includes(group.id);
-                        return (
- <label key={group.id} className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => handleDeviceGroupToggle(group.id, 'schedule')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                            />
-                            <span>{group.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Devices */}
- <div className="space-y-2">
- <div className="flex items-center justify-between">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Devices</label>
-                      {devices.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const allDeviceIds = devices.map(d => d.id);
-                            const isAllSelected = allDeviceIds.every(id => scheduleForm.deviceIds.includes(id));
-                            setScheduleForm(prev => ({
-                              ...prev,
-                              deviceIds: isAllSelected ? [] : allDeviceIds
-                            }));
-                          }}
- className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
-                        >
-                          {devices.every(d => scheduleForm.deviceIds.includes(d.id)) ? 'Deselect All' : 'Select All'}
-                        </button>
-                      )}
-                    </div>
- <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
-                      {devices.map(dev => {
-                        const isChecked = scheduleForm.deviceIds.includes(dev.id);
-                        return (
- <label key={dev.id} className="flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => handleDeviceToggle(dev.id, 'schedule')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
-                            />
-                            <span>{dev.deviceName}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </form>
-            </div>
-
-            {/* List of Schedules */}
- <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xs overflow-hidden">
- <div className="p-5 border-b border-[var(--border)]">
- <h4 className="font-sans text-xs font-medium text-[var(--text-primary)] ">Saved Schedules</h4>
+          {/* Live Output Console */}
+          <div className="lg:col-span-7 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl overflow-hidden flex flex-col">
+            <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Terminal size={16} strokeWidth={1.5} className="text-[var(--text-muted)]" />
+                <span className="text-xs font-medium text-[var(--text-primary)]">Live output</span>
+                {completedDeviceRuns.length > 0 && (
+                  <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                    {completedDeviceRuns.length} completed
+                  </span>
+                )}
               </div>
 
-              {schedules.length === 0 ? (
- <div className="p-12 text-center text-[var(--text-muted)] text-xs italic">
-                  No script schedules created yet.
-                </div>
-              ) : (
- <div className="overflow-x-auto text-xs">
- <table className="w-full text-left border-collapse">
-                    <thead>
- <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono tabular-nums text-xs tracking-wider">
- <th className="p-4 font-medium">Script Name</th>
- <th className="p-4 font-medium">Repeat Interval</th>
- <th className="p-4 font-medium">Next Run</th>
- <th className="p-4 font-medium">Last Run</th>
- <th className="p-4 font-medium">Created At</th>
- <th className="p-4 font-medium">Created By</th>
-                      </tr>
-                    </thead>
- <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
-                      {schedules.map((sched) => {
-                        const scriptObj = scripts.find(s => s.id === sched.savedScriptId);
-                        const repeatLabel = INTERVALS.find(i => i.value === sched.interval)?.label || 'Once';
-                        const isSelected = scheduleForm.id === sched.id;
+              <div className="flex items-center gap-2">
+                {failedDeviceIds.length > 0 && (
+                  <Button variant="danger" size="sm" icon={RotateCcw} onClick={handleSelectFailedDevices}>
+                    Select {failedDeviceIds.length} Failed
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={copiedOutput ? Check : Copy}
+                  onClick={() => {
+                    navigator.clipboard.writeText(liveOutput.map(l => l.text).join('\n'));
+                    setCopiedOutput(true);
+                    setTimeout(() => setCopiedOutput(false), 1800);
+                  }}
+                  disabled={liveOutput.length === 0}
+                >
+                  {copiedOutput ? 'Copied' : 'Copy'}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setLiveOutput([])} disabled={liveOutput.length === 0}>
+                  Clear
+                </Button>
+              </div>
+            </div>
 
-                        return (
-                          <tr 
-                            key={sched.id} 
-                            onClick={() => handleSelectScheduleRow(sched)}
- className={`cursor-pointer transition-colors ${
-                              isSelected ? 'bg-indigo-500/10 text-indigo-400 font-semibold' : 'hover:bg-[var(--bg-hover)]'
-                            }`}
-                          >
- <td className="p-4 font-medium">
- {sched.name} <span className="text-[var(--text-muted)] font-normal">({scriptObj?.name || 'Unknown Script'})</span>
-                            </td>
- <td className="p-4">{repeatLabel}</td>
- <td className="p-4 text-[var(--text-muted)]">{new Date(sched.nextRun).toLocaleString()}</td>
- <td className="p-4 text-[var(--text-muted)]">
-                              {sched.lastRun ? new Date(sched.lastRun).toLocaleString() : 'Never'}
-                            </td>
- <td className="p-4 text-[var(--text-muted)]">{new Date(sched.createdAt).toLocaleString()}</td>
- <td className="p-4 text-[var(--text-muted)]">{sched.creatorName || 'Unknown'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+            {completedDeviceRuns.length > 0 && (
+              <div className="px-4 py-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] flex flex-wrap items-center gap-2">
+                {completedDeviceRuns.map(run => (
+                  <Badge key={run.deviceId} variant={run.hadErrors ? 'danger' : 'success'} dot pill>
+                    {run.deviceName || devices.find(d => d.id === run.deviceId)?.deviceName || run.deviceId}
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            <div className="p-4 bg-[#0d1117] text-slate-200 font-mono text-xs leading-relaxed h-[460px] overflow-y-auto space-y-1">
+              {liveOutput.length === 0 ? (
+                <p className="text-slate-500">Ready for execution. Select a script and targets, then click Execute Script.</p>
+              ) : (
+                liveOutput.map((line, idx) => (
+                  <div key={idx} className={`whitespace-pre-wrap break-words ${line.cls}`}>
+                    {line.text}
+                  </div>
+                ))
+              )}
+              <div ref={terminalBottomRef} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: SCRIPT SCHEDULES */}
+      {activeTab === 'script-schedules' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Schedule Form */}
+          <form
+            onSubmit={handleSaveSchedule}
+            className="lg:col-span-5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 space-y-4"
+          >
+            <div className="pb-3 border-b border-[var(--border)] flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-medium text-[var(--text-primary)]">
+                  {scheduleForm.id ? 'Edit schedule' : 'New schedule'}
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">Automate recurring script execution</p>
+              </div>
+              {scheduleForm.id !== 0 && (
+                <Button variant="ghost" size="sm" icon={Plus} onClick={handleNewSchedule}>
+                  New
+                </Button>
               )}
             </div>
-          </div>
-        )}
 
-        {activeTab === 'script-history' && (
- <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xs p-6 space-y-4">
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
- <h3 className="font-sans text-base font-medium text-[var(--text-primary)] tracking-tight">Script Execution History</h3>
- <p className="font-sans text-xs text-[var(--text-muted)] mt-0.5">
-                  Record of script executions. Click "View Output" to inspect results or "Rerun" on failed devices.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={fetchScriptHistory}
- className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors flex items-center gap-1.5 self-start cursor-pointer"
-              >
-                <RefreshCw size={12} /> Refresh History
-              </button>
+            <div className="space-y-1.5">
+              <label htmlFor="sched-name" className="block text-xs font-medium text-[var(--text-muted)]">
+                Schedule name
+              </label>
+              <input
+                id="sched-name"
+                type="text"
+                required
+                value={scheduleForm.name}
+                onChange={e => setScheduleForm({ ...scheduleForm, name: e.target.value })}
+                placeholder="Nightly disk cleanup"
+                className="w-full h-9 px-3 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+              />
             </div>
 
-            {/* History Summary Stats */}
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
- <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] flex items-center justify-between">
-                <div>
- <div className="text-[11px] font-medium text-[var(--text-muted)]">Total Runs</div>
- <div className="text-lg font-medium text-[var(--text-primary)]">{scriptHistory.length}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setHistoryFilter('all')}
- className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                    historyFilter === 'all'
-                      ? 'bg-[var(--accent)] text-white border-indigo-600 shadow-xs'
-                      : 'border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  Show All
-                </button>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[var(--text-muted)]">Script</label>
+              <CustomSelect
+                value={scheduleForm.savedScriptId}
+                onChange={val => setScheduleForm({ ...scheduleForm, savedScriptId: val })}
+                options={[{ value: '', label: 'Select a saved script' }, ...scriptOptions]}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="sched-start" className="block text-xs font-medium text-[var(--text-muted)]">
+                  Start at
+                </label>
+                <input
+                  id="sched-start"
+                  type="datetime-local"
+                  required
+                  value={scheduleForm.startAt}
+                  onChange={e => setScheduleForm({ ...scheduleForm, startAt: e.target.value })}
+                  className="w-full h-9 px-3 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+                />
               </div>
 
- <div className="p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 flex items-center justify-between">
-                <div>
- <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Successful</div>
- <div className="text-lg font-medium text-emerald-700 dark:text-emerald-400">
-                    {scriptHistory.filter(r => !r.hadErrors).length}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setHistoryFilter('success')}
- className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                    historyFilter === 'success'
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                      : 'border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10'
-                  }`}
-                >
-                  Success Only
-                </button>
-              </div>
-
- <div className="p-3.5 rounded-xl border border-rose-500/20 bg-rose-500/5 flex items-center justify-between">
-                <div>
- <div className="text-[11px] font-medium text-rose-600 dark:text-rose-400">Failed</div>
- <div className="text-lg font-medium text-rose-700 dark:text-rose-400">
-                    {scriptHistory.filter(r => r.hadErrors).length}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setHistoryFilter('failed')}
- className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                    historyFilter === 'failed'
-                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                      : 'border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
-                  }`}
-                >
-                  Failed Only
-                </button>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[var(--text-muted)]">Interval</label>
+                <CustomSelect
+                  value={String(scheduleForm.interval)}
+                  onChange={val => setScheduleForm({ ...scheduleForm, interval: Number(val) })}
+                  options={INTERVALS.map(i => ({ value: String(i.value), label: i.label }))}
+                />
               </div>
             </div>
 
-            {filteredScriptHistory.length === 0 ? (
- <div className="text-center py-12 text-[var(--text-muted)] text-xs italic">
-                {historyFilter === 'all' ? 'No script runs recorded yet.' : `No ${historyFilter} script runs found.`}
-              </div>
-            ) : (
- <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
- <table className="w-full text-left border-collapse text-xs">
-                  <thead>
- <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-medium ">
- <th className="p-4">Timestamp</th>
- <th className="p-4">Script</th>
- <th className="p-4">Device</th>
- <th className="p-4">Run By</th>
- <th className="p-4">Runtime</th>
- <th className="p-4">Status</th>
- <th className="p-4 text-right">Actions</th>
+            <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={scheduleForm.runOnNextConnect}
+                onChange={e => setScheduleForm({ ...scheduleForm, runOnNextConnect: e.target.checked })}
+                className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)]"
+              />
+              <span>Run on next connect if offline</span>
+            </label>
+
+            <div className="pt-2 border-t border-[var(--border)]">
+              <TargetPicker
+                deviceGroups={deviceGroups}
+                devices={devices}
+                selectedGroupIds={scheduleForm.deviceGroupIds}
+                selectedDeviceIds={scheduleForm.deviceIds}
+                onToggleGroup={id => handleDeviceGroupToggle(id, 'schedule')}
+                onToggleDevice={id => handleDeviceToggle(id, 'schedule')}
+              />
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              {scheduleForm.id !== 0 && (
+                <Button variant="danger" size="sm" icon={Trash2} onClick={handleDeleteSchedule} disabled={isLoading} {...scheduleProps}>
+                  Delete
+                </Button>
+              )}
+              <Button variant="primary" size="sm" type="submit" icon={Save} loading={isLoading} {...scheduleProps}>
+                Save Schedule
+              </Button>
+            </div>
+          </form>
+
+          {/* Schedules Table */}
+          <div className="lg:col-span-7 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--border)] flex items-center justify-between">
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">Active schedules</h2>
+              <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">{schedules.length} total</span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[var(--border)] text-[11px] font-medium text-[var(--text-muted)]">
+                    <th className="py-2.5 px-4">Schedule</th>
+                    <th className="py-2.5 px-4">Script</th>
+                    <th className="py-2.5 px-4">Interval</th>
+                    <th className="py-2.5 px-4">Next run</th>
+                    <th className="py-2.5 px-4 text-right">Targets</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)] text-xs">
+                  {schedules.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-10 text-center text-[var(--text-muted)]">
+                        No schedules configured
+                      </td>
                     </tr>
-                  </thead>
- <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
-                    {filteredScriptHistory.map((run: any) => {
-                      const scriptObj = scripts.find(s => s.id === run.savedScriptId);
-                      const deviceObj = devices.find(d => d.id === run.deviceID);
-                      const isFailed = run.hadErrors;
-                      
+                  ) : (
+                    schedules.map(sched => {
+                      const scriptName = scripts.find(s => s.id === sched.savedScriptId)?.name || 'Unknown script';
+                      const isSelected = scheduleForm.id === sched.id;
+                      const targetCount = sched.deviceIds.length + sched.deviceGroupIds.length;
                       return (
- <tr key={run.id} className="hover:bg-[var(--bg-hover)] transition-colors">
- <td className="p-4 font-mono tabular-nums text-[var(--text-muted)]">
-                            {new Date(run.timeStamp).toLocaleString()}
+                        <tr
+                          key={sched.id}
+                          onClick={() => handleSelectScheduleRow(sched)}
+                          className={`cursor-pointer transition-colors ${
+                            isSelected ? 'bg-[var(--input-bg)]' : 'hover:bg-[var(--bg-hover)]'
+                          }`}
+                        >
+                          <td className="py-3 px-4 font-medium text-[var(--text-primary)]">{sched.name}</td>
+                          <td className="py-3 px-4 text-[var(--text-secondary)]">{scriptName}</td>
+                          <td className="py-3 px-4">
+                            <Badge variant="neutral">{getIntervalLabel(sched.interval)}</Badge>
                           </td>
- <td className="p-4 font-medium text-[var(--text-primary)]">
-                            {scriptObj?.name || run.scriptInput || 'Ad-hoc Command'}
+                          <td className="py-3 px-4 font-mono tabular-nums text-[var(--text-muted)]">
+                            {new Date(sched.nextRun).toLocaleString()}
                           </td>
- <td className="p-4 text-[var(--text-primary)]">
-                            {deviceObj?.deviceName || run.deviceID}
-                          </td>
- <td className="p-4 text-[var(--text-muted)]">
-                            {run.senderUserName || 'System'}
-                          </td>
- <td className="p-4 text-[var(--text-muted)]">
-                            {run.runTime || '00:00:00'}
-                          </td>
- <td className="p-4">
- <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                              isFailed 
-                                ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20' 
-                                : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20'
-                            }`}>
-                              {isFailed ? 'Failed' : 'Success'}
-                            </span>
-                          </td>
- <td className="p-4 text-right">
- <div className="flex items-center justify-end gap-2">
-                              {isFailed && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRerunHistoryItem(run)}
- className="px-2.5 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 border border-rose-500/30 rounded-lg text-xs font-medium transition-colors shadow-xs cursor-pointer flex items-center gap-1 active:scale-95"
-                                  title="Select this device and script in Run Script tab to rerun"
-                                >
-                                  <RefreshCw size={10} />
-                                  Rerun
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedHistoryResult(run)}
- className="px-3 py-1.5 bg-[var(--accent)] hover:bg-indigo-500 text-white rounded-lg text-xs font-medium transition-colors shadow-xs cursor-pointer active:scale-95"
-                              >
-                                View Output
-                              </button>
-                            </div>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                            {targetCount}
                           </td>
                         </tr>
                       );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: EXECUTION HISTORY */}
+      {activeTab === 'script-history' && (
+        <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              {[
+                { id: 'all' as const, label: 'All', count: historyCounts.all },
+                { id: 'success' as const, label: 'Succeeded', count: historyCounts.success },
+                { id: 'failed' as const, label: 'Failed', count: historyCounts.failed },
+              ].map(f => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setHistoryFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    historyFilter === f.id
+                      ? 'bg-[var(--input-bg)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span>{f.label}</span>
+                  <span className="font-mono tabular-nums text-[11px] text-[var(--text-muted)]">{f.count}</span>
+                </button>
+              ))}
+            </div>
+
+            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={fetchScriptHistory} loading={isLoading}>
+              Refresh
+            </Button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[11px] font-medium text-[var(--text-muted)]">
+                  <th className="py-2.5 px-4">Executed</th>
+                  <th className="py-2.5 px-4">Script</th>
+                  <th className="py-2.5 px-4">Device</th>
+                  <th className="py-2.5 px-4">Triggered by</th>
+                  <th className="py-2.5 px-4">Duration</th>
+                  <th className="py-2.5 px-4">Status</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)] text-xs">
+                {filteredScriptHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-[var(--text-muted)]">
+                      No script executions recorded
+                    </td>
+                  </tr>
+                ) : (
+                  filteredScriptHistory.map(run => {
+                    const scriptObj = scripts.find(s => s.id === run.savedScriptId);
+                    const deviceObj = devices.find(d => d.id === run.deviceID);
+                    const isFailed = !!run.hadErrors;
+                    return (
+                      <tr key={run.id} className="hover:bg-[var(--bg-hover)] transition-colors">
+                        <td className="py-3 px-4 font-mono tabular-nums text-[var(--text-muted)] whitespace-nowrap">
+                          {new Date(run.timeStamp).toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
+                          {scriptObj?.name || run.scriptInput || 'Ad-hoc command'}
+                        </td>
+                        <td className="py-3 px-4 text-[var(--text-secondary)]">
+                          {deviceObj?.deviceName || run.deviceID}
+                        </td>
+                        <td className="py-3 px-4 text-[var(--text-muted)]">
+                          {resolveTriggeredBy(run.senderUserName)}
+                        </td>
+                        <td className="py-3 px-4 font-mono tabular-nums text-[var(--text-muted)]">
+                          {run.runTime || '00:00:00'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge variant={isFailed ? 'danger' : 'success'} dot pill>
+                            {isFailed ? 'Failed' : 'Success'}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              icon={Eye}
+                              onClick={() => setSelectedHistoryResult(run)}
+                            >
+                              Output
+                            </Button>
+                            {isFailed && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={RotateCcw}
+                                onClick={() => handleRerunHistoryItem(run)}
+                              >
+                                Rerun
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* History Output Modal */}
+      <Modal
+        isOpen={Boolean(selectedHistoryResult)}
+        onClose={() => setSelectedHistoryResult(null)}
+        title={
+          selectedHistoryResult
+            ? scripts.find(s => s.id === selectedHistoryResult.savedScriptId)?.name ||
+              selectedHistoryResult.scriptInput ||
+              'Execution output'
+            : 'Execution output'
+        }
+        description={
+          selectedHistoryResult
+            ? `${devices.find(d => d.id === selectedHistoryResult.deviceID)?.deviceName || selectedHistoryResult.deviceID} · ${new Date(selectedHistoryResult.timeStamp).toLocaleString()}`
+            : undefined
+        }
+        maxWidth="2xl"
+        footer={
+          selectedHistoryResult ? (
+            <div className="flex items-center justify-end gap-2 w-full">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={RotateCcw}
+                onClick={() => {
+                  const target = selectedHistoryResult;
+                  setSelectedHistoryResult(null);
+                  handleRerunHistoryItem(target);
+                }}
+              >
+                Rerun on Device
+              </Button>
+              <Button variant="primary" size="sm" onClick={() => setSelectedHistoryResult(null)}>
+                Close
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {selectedHistoryResult && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+              <span>
+                Run by <strong className="font-medium text-[var(--text-primary)]">{resolveTriggeredBy(selectedHistoryResult.senderUserName)}</strong> ·{' '}
+                {getShellLabel(selectedHistoryResult.shell)}
+              </span>
+              <Badge variant={selectedHistoryResult.hadErrors ? 'danger' : 'success'} dot pill>
+                {selectedHistoryResult.hadErrors ? 'Failed' : 'Succeeded'}
+              </Badge>
+            </div>
+
+            <div className="p-4 rounded-lg bg-[#0d1117] border border-[var(--border)] font-mono text-xs leading-relaxed max-h-[380px] overflow-y-auto space-y-1">
+              {selectedHistoryResult.standardOutput?.map((line: string, i: number) => (
+                <div key={`out-${i}`} className="text-slate-200 whitespace-pre-wrap break-words">
+                  {line}
+                </div>
+              ))}
+              {selectedHistoryResult.errorOutput?.map((line: string, i: number) => (
+                <div key={`err-${i}`} className="text-rose-400 whitespace-pre-wrap break-words">
+                  {line}
+                </div>
+              ))}
+              {(!selectedHistoryResult.standardOutput || selectedHistoryResult.standardOutput.length === 0) &&
+                (!selectedHistoryResult.errorOutput || selectedHistoryResult.errorOutput.length === 0) && (
+                  <p className="text-slate-500">No output captured for this execution.</p>
+                )}
+            </div>
           </div>
         )}
-      </div>
-
-      {/* Global Error Modal */}
-      {error && (
- <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-55 flex items-center justify-center p-4">
- <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-200 text-[var(--text-primary)]">
- <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/20 flex items-center justify-center mx-auto">
-              <ShieldAlert size={24} />
-            </div>
-            <div>
- <h4 className="text-base font-medium text-[var(--text-primary)]">Notice</h4>
- <p className="text-xs text-[var(--text-muted)] mt-1">{error}</p>
-            </div>
- <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setError(null)}
- className="w-full py-2 bg-[var(--accent)] text-white rounded-lg text-xs font-medium hover:bg-indigo-500 transition-colors cursor-pointer"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Script Output Modal */}
-      {selectedHistoryResult && (
- <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
- <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-4xl w-full flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-200">
-            {/* Modal Header */}
- <div className="flex items-center justify-between p-4 border-b border-[var(--border)]">
-              <div>
- <h3 className="font-sans text-sm font-medium text-[var(--text-primary)]">
-                  Execution Output
-                </h3>
- <p className="font-sans text-xs text-[var(--text-muted)] mt-0.5">
-                  Device: {devices.find(d => d.id === selectedHistoryResult.deviceID)?.deviceName || selectedHistoryResult.deviceID} | Executed at: {new Date(selectedHistoryResult.timeStamp).toLocaleString()}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedHistoryResult(null)}
- className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium text-xs p-1 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Modal Content - Terminal theme */}
-            <div 
- className="p-6 flex-1 overflow-y-auto font-mono tabular-nums text-xs space-y-2 select-text leading-relaxed min-h-[300px] custom-scrollbar"
-              style={{
-                backgroundColor: '#090b10',
-                color: '#cbd5e1'
-              }}
-            >
-              {/* Header Info */}
- <div className="text-[var(--text-muted)] border-b border-slate-800 pb-2 mb-2">
-                $ Run By: {selectedHistoryResult.senderUserName || 'System'} | Shell: {
-                  selectedHistoryResult.shell === 0 ? 'PowerShell Core' :
-                  selectedHistoryResult.shell === 1 ? 'Windows PowerShell' :
-                  selectedHistoryResult.shell === 2 ? 'Bash' :
-                  selectedHistoryResult.shell === 3 ? 'CMD' : 'Default'
-                }
-              </div>
-
-              {/* Standard Output */}
-              {selectedHistoryResult.standardOutput && selectedHistoryResult.standardOutput.length > 0 && (
- <div className="space-y-1">
-                  {selectedHistoryResult.standardOutput.map((line: string, i: number) => (
- <div key={'stdout-' + i} className="text-cyan-400 font-mono tabular-nums whitespace-pre-wrap">{line}</div>
-                  ))}
-                </div>
-              )}
-
-              {/* Error Output */}
-              {selectedHistoryResult.errorOutput && selectedHistoryResult.errorOutput.length > 0 && (
- <div className="space-y-1 pt-2 border-t border-slate-800">
- <div className="text-rose-500 font-medium font-mono tabular-nums">Errors:</div>
-                  {selectedHistoryResult.errorOutput.map((line: string, i: number) => (
- <div key={'stderr-' + i} className="text-rose-400 font-mono tabular-nums whitespace-pre-wrap">{line}</div>
-                  ))}
-                </div>
-              )}
-
-              {/* Empty Outputs */}
-              {(!selectedHistoryResult.standardOutput || selectedHistoryResult.standardOutput.length === 0) &&
-               (!selectedHistoryResult.errorOutput || selectedHistoryResult.errorOutput.length === 0) && (
- <div className="text-[var(--text-muted)] italic font-mono tabular-nums">[No output returned by script]</div>
-              )}
-            </div>
-
-            {/* Modal Footer */}
- <div className="p-4 border-t border-[var(--border)] flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSelectedHistoryResult(null)}
- className="px-4 py-2 bg-[var(--accent)] hover:bg-indigo-500 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }
-
-
-

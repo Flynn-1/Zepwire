@@ -28,7 +28,7 @@ import { Asset, AdminUser } from '../types';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import { getOnlineStatus } from '../lib/telemetry';
-import { getOsDisplay } from './InventoryView';
+import { getOsDisplay, OsPlatformIcon } from './InventoryView';
 import { useToast } from './Toast';
 import { usePermissionProps } from '../hooks/usePermission';
 import { PERMISSIONS } from '../lib/permissions';
@@ -387,12 +387,12 @@ export default function DeviceGroupsView({
       {selectedGroup ? (
  <div className="space-y-6 animate-in fade-in duration-150">
           {/* Interactive Breadcrumb Trail Navigation */}
- <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
- <button onClick={() => setSelectedGroup(null)} className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium">
-              Groups
+          <div className="flex items-center gap-2 text-xs font-semibold pb-1 select-none" style={{ color: 'var(--text-muted)' }}>
+            <button onClick={() => setSelectedGroup(null)} className="hover:underline transition-colors cursor-pointer text-sky-600 dark:text-sky-400 font-bold">
+              Group
             </button>
- <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
- <span className="text-[var(--text-muted)] font-medium">{selectedGroup.name}</span>
+            <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>\</span>
+            <span className="font-bold" style={{ color: 'var(--text-primary)' }}>{selectedGroup.name}</span>
           </div>
 
           {/* Header Bar */}
@@ -600,8 +600,13 @@ export default function DeviceGroupsView({
                               {asset.hostname || asset.brandModel}
                             </button>
                           </td>
- <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
-                            {getOsDisplay(asset).osType}
+                          <td className="px-4 py-3 align-middle" style={{ color: 'var(--text-primary)' }}>
+                            <span
+                              className="inline-flex items-center text-[var(--text-primary)]"
+                              title={`${getOsDisplay(asset).osType} — ${getOsDisplay(asset).detail}`}
+                            >
+                              <OsPlatformIcon osType={getOsDisplay(asset).osType} size={16} />
+                            </span>
                           </td>
  <td className="px-4 py-3 font-mono tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
                             {asset.serial}
@@ -610,10 +615,10 @@ export default function DeviceGroupsView({
                             {asset.assignedTo || 'Unassigned'}
                           </td>
  <td className="px-4 py-3">
- <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
-                              isOnline 
-                                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
-                                : 'bg-slate-500/10 text-[var(--text-muted)] border border-slate-500/20'
+                            <span className={`text-xs font-medium ${
+                              isOnline
+                                ? 'text-emerald-400'
+                                : 'text-[var(--text-muted)]'
                             }`}>
                               {isOnline ? 'Online' : 'Offline'}
                             </span>
@@ -719,12 +724,12 @@ export default function DeviceGroupsView({
         /* ========================================================================= */
  <div className="space-y-6">
           {/* Interactive Breadcrumb Trail Navigation matching Reference Screenshot */}
- <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
- <button onClick={() => setSelectedGroup(null)} className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium">
-              Groups
+          <div className="flex items-center gap-2 text-xs font-semibold pb-1 select-none" style={{ color: 'var(--text-muted)' }}>
+            <button onClick={() => setSelectedGroup(null)} className="hover:underline transition-colors cursor-pointer text-sky-600 dark:text-sky-400 font-bold">
+              Group
             </button>
- <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
- <span className="text-[var(--text-muted)] font-medium">All</span>
+            <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>\</span>
+            <span className="font-bold" style={{ color: 'var(--text-primary)' }}>All</span>
           </div>
 
           {/* Page Header Bar */}

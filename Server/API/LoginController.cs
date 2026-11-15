@@ -280,10 +280,15 @@ public class LoginController : ControllerBase
                 var isMspAccount = orgResult.IsSuccess && orgResult.Value.IsMspAccount && string.IsNullOrEmpty(orgResult.Value.ParentOrganizationId);
                 var settings = await _dataService.GetSettings();
 
+                var fullName = string.Join(" ", new[] { userResult.Value.UserOptions?.FirstName, userResult.Value.UserOptions?.LastName }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                var displayName = !string.IsNullOrWhiteSpace(userResult.Value.UserOptions?.DisplayName)
+                    ? userResult.Value.UserOptions!.DisplayName
+                    : (!string.IsNullOrWhiteSpace(fullName) ? fullName : userResult.Value.Email);
+
                 return Ok(new
                 {
                     Id = userResult.Value.Id,
-                    Name = userResult.Value.UserName,
+                    Name = displayName,
                     Email = userResult.Value.Email,
                     OrganizationId = userResult.Value.OrganizationID,
                     IsServerAdmin = userResult.Value.IsServerAdmin,
@@ -494,7 +499,10 @@ public class LoginController : ControllerBase
     [EnableRateLimiting(PolicyNames.Login)]
     public async Task<IActionResult> Post([FromBody] ApiLogin login)
     {
-        var targetUser = await _signInManager.UserManager.FindByEmailAsync(login.Email ?? string.Empty);
+        var email = (login.Email ?? string.Empty).Trim();
+        var targetUser = string.IsNullOrEmpty(email)
+            ? null
+            : await _signInManager.UserManager.FindByEmailAsync(email);
         if (targetUser != null && !string.IsNullOrEmpty(targetUser.TempPassword) && login.Password == targetUser.TempPassword)
         {
             // 1-Time Password verification
@@ -550,7 +558,13 @@ public class LoginController : ControllerBase
             }
         }
 
-        var result = await _signInManager.PasswordSignInAsync($"{login.Email}", $"{login.Password}", false, true);
+        if (targetUser == null)
+        {
+            _logger.LogInformation("API login unsuccessful; user not found for {loginEmail}.", email);
+            return BadRequest("Incorrect email or password. Please verify your credentials or contact an administrator.");
+        }
+
+        var result = await _signInManager.PasswordSignInAsync(targetUser, $"{login.Password}", false, true);
         if (result.Succeeded)
         {
             _logger.LogInformation("API login successful for {loginEmail}.", login.Email);

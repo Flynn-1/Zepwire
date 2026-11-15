@@ -58,6 +58,17 @@ public class ScriptResultsController : ControllerBase
             ? headerOrgId
             : userResult.Value.OrganizationID;
 
+        var orgUsers = await _dataService.GetAllUsersInOrganization(orgId);
+        var usernameToEmail = orgUsers
+            .Where(u => !string.IsNullOrWhiteSpace(u.UserName) && !string.IsNullOrWhiteSpace(u.Email))
+            .GroupBy(u => u.UserName!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Email!, StringComparer.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(userResult.Value.UserName) && !string.IsNullOrWhiteSpace(userResult.Value.Email))
+        {
+            usernameToEmail[userResult.Value.UserName] = userResult.Value.Email;
+        }
+
         var commandResults = _dataService.GetAllCommandResults(orgId);
         var response = commandResults.Select(x => new
         {
@@ -66,7 +77,9 @@ public class ScriptResultsController : ControllerBase
             x.HadErrors,
             x.TimeStamp,
             x.RunTime,
-            x.SenderUserName,
+            SenderUserName = !string.IsNullOrWhiteSpace(x.SenderUserName) && usernameToEmail.TryGetValue(x.SenderUserName, out var resolvedEmail)
+                ? resolvedEmail
+                : x.SenderUserName,
             x.SavedScriptId,
             x.StandardOutput,
             x.ErrorOutput,

@@ -368,57 +368,6 @@ export default function Sidebar({
           ))}
         </nav>
 
-        {/* Bottom footer — enterprise utility links */}
-        <div
-          className="flex-shrink-0 px-2.5 py-3 space-y-1"
-          style={{ borderTop: '1px solid var(--border)' }}
-        >
-          <button
-            type="button"
-            onClick={() => { onTabChange('account'); setMobileMenuOpen(false); }}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left ${
-              currentTab === 'account'
-                ? 'font-semibold'
-                : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-            }`}
-            style={{
-              backgroundColor: currentTab === 'account' ? 'var(--sidebar-active-bg)' : 'transparent',
-              color: currentTab === 'account' ? 'var(--sidebar-active-txt)' : undefined,
-            }}
-            aria-label="Account settings"
-          >
-            <Settings size={15} style={{ color: currentTab === 'account' ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)' }} />
-            <span className="truncate">Settings</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => { onTabChange('about'); setMobileMenuOpen(false); }}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left ${
-              currentTab === 'about'
-                ? 'font-semibold'
-                : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-            }`}
-            style={{
-              backgroundColor: currentTab === 'about' ? 'var(--sidebar-active-bg)' : 'transparent',
-              color: currentTab === 'about' ? 'var(--sidebar-active-txt)' : undefined,
-            }}
-            aria-label="About Zepwire"
-          >
-            <Info size={15} style={{ color: currentTab === 'about' ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)' }} />
-            <span className="truncate">About</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onLogout && onLogout()}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer text-left"
-            aria-label="Log out of Zepwire"
-          >
-            <LogOut size={15} className="text-rose-500" />
-            <span className="truncate">Sign Out</span>
-          </button>
-        </div>
       </aside>
     </>
   );

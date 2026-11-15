@@ -76,7 +76,7 @@ export default function CustomSelect({
 
       // Position above if space below is limited AND space above is greater
       const isFlipped = spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow;
-      const width = Math.max(rect.width, 180);
+      const width = rect.width;
 
       // Keep within horizontal viewport boundaries
       let left = rect.left;
@@ -203,7 +203,7 @@ export default function CustomSelect({
               ...(menuCoords.top !== undefined ? { top: `${menuCoords.top}px` } : {}),
               ...(menuCoords.bottom !== undefined ? { bottom: `${menuCoords.bottom}px` } : {}),
               left: `${menuCoords.left}px`,
-              minWidth: `${menuCoords.width}px`,
+              width: `${menuCoords.width}px`,
               maxHeight: `${menuCoords.maxHeight}px`,
               zIndex: 99999
             }}

@@ -39,6 +39,7 @@ interface SystemChangeLogsViewProps {
   logs: MaintenanceLog[];
   onAddMaintenanceLog: (log: Omit<MaintenanceLog, 'id'>) => void;
   onBack?: () => void;
+  onTabChange?: (tab: string) => void;
 }
 
 interface ActivityItem {
@@ -55,7 +56,8 @@ export default function SystemChangeLogsView({
   asset,
   logs,
   onAddMaintenanceLog,
-  onBack
+  onBack,
+  onTabChange
 }: SystemChangeLogsViewProps) {
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -278,28 +280,37 @@ export default function SystemChangeLogsView({
 
       {/* Interactive Breadcrumb Trail Navigation */}
       {onBack && (
- <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
+        <div className="flex items-center gap-2 text-xs font-semibold pb-1 select-none" style={{ color: 'var(--text-muted)' }}>
           <button
-            onClick={onBack}
- className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium"
+            onClick={() => {
+              localStorage.removeItem('zepwire_target_group');
+              if (onTabChange) onTabChange('groups');
+              else onBack();
+            }}
+            className="hover:underline transition-colors cursor-pointer text-sky-600 dark:text-sky-400 font-bold"
             title="Open Device Groups Tab"
           >
             Group
           </button>
- <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
+          <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>\</span>
           <button
-            onClick={onBack}
- className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium"
+            onClick={() => {
+              const grp = asset.group || asset.department || 'Unassigned';
+              localStorage.setItem('zepwire_target_group', grp);
+              if (onTabChange) onTabChange('groups');
+              else onBack();
+            }}
+            className="hover:underline transition-colors cursor-pointer text-sky-600 dark:text-sky-400 font-bold"
             title={`Open group view for: ${asset.group || asset.department || 'Unassigned'}`}
           >
             {asset.group || asset.department || 'Unassigned'}
           </button>
- <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
- <button onClick={onBack} className="hover:underline transition-colors cursor-pointer text-[var(--text-primary)] font-medium">
+          <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>\</span>
+          <button onClick={onBack} className="hover:underline transition-colors cursor-pointer font-bold" style={{ color: 'var(--text-primary)' }}>
             {asset.hostname || asset.brandModel || asset.id}
           </button>
- <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
- <span className="text-sky-600 font-medium">Change Logs</span>
+          <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>\</span>
+          <span className="text-sky-500 dark:text-sky-400 font-bold">Change Logs</span>
         </div>
       )}
 

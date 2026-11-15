@@ -182,25 +182,6 @@ public class DevicesController : ControllerBase
         }
         return Created(Request.GetDisplayUrl(), result.Value);
     }
-    [HttpPost("bulk-import")]
-    [ServiceFilter(typeof(ApiAuthorizationFilter))]
-    [RequiresPermission("inventory:import")]
-    public async Task<IActionResult> BulkImport([FromBody] List<DeviceSetupOptions> devices)
-    {
-        if (!Request.Headers.TryGetOrganizationId(out var orgId))
-            return Unauthorized();
-
-        var successCount = 0;
-        foreach (var device in devices)
-        {
-            var result = await _dataService.CreateDevice(device);
-            if (result.IsSuccess)
-            {
-                successCount++;
-            }
-        }
-        return Ok(new { Message = $"Successfully imported {successCount} out of {devices.Count} devices." });
-    }
 
     [HttpDelete("{id}")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]

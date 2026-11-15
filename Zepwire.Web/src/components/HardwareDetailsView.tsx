@@ -6,7 +6,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Laptop,
   Monitor,
-  UserPlus,
   Pencil,
   Wrench,
   Calendar,
@@ -18,7 +17,6 @@ import {
   ShieldAlert,
   Check,
   Terminal,
-  Power,
   Folder,
   History,
   MoreHorizontal,
@@ -38,7 +36,7 @@ import {
   Network,
   X
 } from 'lucide-react';
-import { Asset, MaintenanceLog, TeamMember, DevicePatch, comparePatchesLatestFirst } from '../types';
+import { Asset, MaintenanceLog, DevicePatch, comparePatchesLatestFirst } from '../types';
 import { api } from '../lib/api';
 import { Button, Badge, Modal, Input, Card } from './ui';
 import CustomSelect from './CustomSelect';
@@ -46,7 +44,7 @@ import InteractiveTerminal from './InteractiveTerminal';
 import FileManagerView from './FileManagerView';
 import SystemChangeLogsModal from './SystemChangeLogsModal';
 import { getOnlineStatus } from '../lib/telemetry';
-import { getOsDisplay } from './InventoryView';
+import { getOsDisplay, OsPlatformIcon } from './InventoryView';
 import { useToast } from './Toast';
 import { usePermissionProps } from '../hooks/usePermission';
 import { PERMISSIONS } from '../lib/permissions';
@@ -55,9 +53,6 @@ interface HardwareDetailsProps {
   selectedAssetId: string | null;
   assets: Asset[];
   logs: MaintenanceLog[];
-  teamMembers: TeamMember[];
-  onDecommissionAsset: (assetId: string) => void;
-  onReassignAsset: (assetId: string, teamUserId: string | 'unassigned') => void;
   onUpdateSpecs: (assetId: string, updatedSpecs: Partial<Asset>) => void;
   onAddMaintenanceLog: (log: Omit<MaintenanceLog, 'id'>) => void;
   onTabChange?: (tab: string) => void;
@@ -68,9 +63,6 @@ export default function HardwareDetailsView({
   selectedAssetId,
   assets,
   logs,
-  teamMembers,
-  onDecommissionAsset,
-  onReassignAsset,
   onUpdateSpecs,
   onAddMaintenanceLog,
   onTabChange,
@@ -78,22 +70,18 @@ export default function HardwareDetailsView({
 }: HardwareDetailsProps) {
 
   const { addToast } = useToast();
-  const { disabledProps: reassignProps } = usePermissionProps(PERMISSIONS.GROUPS_ASSIGN);
   const { disabledProps: remoteControlProps } = usePermissionProps(PERMISSIONS.INVENTORY_REMOTE_CONTROL);
   const asset = assets.find(function (a) { return a.id === selectedAssetId; }) || assets[0];
 
-  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
   const [groups, setGroups] = useState<Array<{ id: string; name: string }>>([]);
 
   useEffect(function () {
     async function loadData() {
       try {
-        const [cats, localGrps, orgGrps] = await Promise.all([
-          api.getCategories().catch(() => []),
+        const [localGrps, orgGrps] = await Promise.all([
           api.getGroups().catch(() => []),
           api.getDeviceGroupsForOrg().catch(() => [])
         ]);
-        setCategories(cats);
         const combinedMap = new Map<string, { id: string; name: string }>();
         orgGrps.forEach(g => combinedMap.set(g.name, g));
         localGrps.forEach(g => {
@@ -101,7 +89,7 @@ export default function HardwareDetailsView({
         });
         setGroups(Array.from(combinedMap.values()));
       } catch (err) {
-        console.error('Failed to load categories/groups in HardwareDetailsView:', err);
+        console.error('Failed to load groups in HardwareDetailsView:', err);
       }
     }
     loadData();
@@ -185,7 +173,6 @@ export default function HardwareDetailsView({
   const [editedSerial, setEditedSerial] = useState<string>('');
   const [editedBrand, setEditedBrand] = useState<string>('');
   const [editedModel, setEditedModel] = useState<string>('');
-  const [editedCategory, setEditedCategory] = useState<string>('');
   const [editedGroup, setEditedGroup] = useState<string>('');
   const [editedPurchaseDate, setEditedPurchaseDate] = useState<string>('');
   const [editedWarrantyExpiration, setEditedWarrantyExpiration] = useState<string>('');
@@ -213,10 +200,6 @@ export default function HardwareDetailsView({
   const [editedFirewall, setEditedFirewall] = useState<string>('');
   const [editedNetVersion, setEditedNetVersion] = useState<string>('');
   const [editedActiveServices, setEditedActiveServices] = useState<number>(0);
-
-  const [isReassignmentOpen, setIsReassignmentOpen] = useState<boolean>(false);
-  const [selectedRecipientId, setSelectedRecipientId] = useState<string>('');
-
 
   // Terminal lines store {text, className} to mirror the old Blazor UI exactly
   type TerminalLine = { text: string; cls: string };
@@ -481,7 +464,6 @@ export default function HardwareDetailsView({
     setIsInteractiveSessionActive(true);
   };
 
-  const [isDecommissionConfirmOpen, setIsDecommissionConfirmOpen] = useState<boolean>(false);
   const [isFileManagerOpen, setIsFileManagerOpen] = useState<boolean>(false);
   const [isChangeLogsOpen, setIsChangeLogsOpen] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -551,7 +533,6 @@ export default function HardwareDetailsView({
       setEditedModel('');
     }
     setEditedSerial(asset.serial);
-    setEditedCategory(asset.category.toLowerCase());
     setEditedGroup(asset.group || '');
     setEditedPurchaseDate(asset.purchaseDate);
     setEditedWarrantyExpiration(asset.warrantyExpiration);
@@ -587,7 +568,6 @@ export default function HardwareDetailsView({
     onUpdateSpecs(asset.id, {
       brandModel: (editedBrand + ' ' + editedModel).trim(),
       serial: editedSerial,
-      category: (editedCategory.charAt(0).toUpperCase() + editedCategory.slice(1)) as any,
       group: editedGroup || undefined,
       purchaseDate: editedPurchaseDate,
       warrantyExpiration: editedWarrantyExpiration,
@@ -617,19 +597,6 @@ export default function HardwareDetailsView({
     });
     setIsEditingSpecs(false);
     setSuccessMessage('Asset details updated successfully.');
-  };
-
-  const handleReassignSubmit = function () {
-    if (!asset) return;
-    onReassignAsset(asset.id, selectedRecipientId);
-    setIsReassignmentOpen(false);
-    setSuccessMessage('Asset ownership has been reassigned.');
-  };
-
-  const executeDecommission = function () {
-    onDecommissionAsset(asset.id);
-    setIsDecommissionConfirmOpen(false);
-    setSuccessMessage('Hardware asset decommissioned.');
   };
 
   const handleUpgrade = async () => {
@@ -748,121 +715,106 @@ export default function HardwareDetailsView({
   const isWindows = !isLinux && !isMac;
 
   const assetLogs = logs.filter(function (l) { return l.assetId === asset.id; });
-  const CategoryIcon = asset.category === 'Laptops' ? Laptop : Monitor;
-
-  const getAssetStatusVariant = (status: string): 'accent' | 'info' | 'warning' | 'danger' | 'neutral' => {
-    switch (status) {
-      case 'Assigned': return 'accent';
-      case 'Available': return 'info';
-      case 'Maintenance': return 'warning';
-      case 'Retired': return 'danger';
-      default: return 'neutral';
-    }
-  };
+  const osInfo = getOsDisplay(asset);
+  const endpointIp = asset.publicIp || asset.ip;
+  const endpointSerial = asset.serial && asset.serial !== 'N/A' ? asset.serial : null;
 
   return (
     <div className="w-full space-y-6">
 
       {/* Interactive Breadcrumb Trail Navigation */}
       {onTabChange && (
-        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
+        <div className="flex items-center gap-2 text-xs font-semibold pb-1 select-none" style={{ color: 'var(--text-muted)' }}>
           <button
             onClick={() => {
               localStorage.removeItem('zepwire_target_group');
               onTabChange('groups');
             }}
-            className="hover:underline transition-colors cursor-pointer text-[var(--sidebar-active-ind)] font-bold"
+            className="hover:underline transition-colors cursor-pointer text-sky-600 dark:text-sky-400 font-bold"
             title="Open Device Groups Tab"
+            type="button"
           >
             Group
           </button>
-          <span className="text-[var(--text-muted)] font-mono text-[11px]">\</span>
+          <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>\</span>
           <button
             onClick={() => {
               const grp = asset.group || asset.department || 'Unassigned';
               localStorage.setItem('zepwire_target_group', grp);
               onTabChange('groups');
             }}
-            className="hover:underline transition-colors cursor-pointer text-[var(--sidebar-active-ind)]"
+            className="hover:underline transition-colors cursor-pointer text-sky-600 dark:text-sky-400 font-bold"
             title={`Open group view for: ${asset.group || asset.department || 'Unassigned'}`}
+            type="button"
           >
             {asset.group || asset.department || 'Unassigned'}
           </button>
-          <span className="text-[var(--text-muted)] font-mono text-[11px]">\</span>
-          <span className="text-[var(--text-primary)] font-bold">
+          <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>\</span>
+          <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
             {asset.hostname || asset.brandModel || asset.id}
           </span>
         </div>
       )}
 
-      {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] flex items-center justify-center shrink-0 shadow-2xs">
-            <CategoryIcon size={24} className="text-[var(--text-muted)]" />
+      {/* Endpoint Identity Header */}
+      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[var(--border)]">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)] flex items-center justify-center shrink-0">
+            <OsPlatformIcon osType={osInfo.osType} size={20} className="text-[var(--text-muted)]" />
           </div>
-          <div>
-            <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-semibold text-[var(--text-primary)] tracking-tight m-0 select-all">
+
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h2 className="font-mono text-lg font-medium text-[var(--text-primary)] tracking-tight m-0 select-all truncate">
                 {asset.hostname || asset.id}
               </h2>
-              <Badge variant={isOnline ? 'success' : 'neutral'} dot dotPulse={isOnline}>
+
+              <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium border ${
+                  isOnline
+                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border)]'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isOnline ? 'bg-emerald-400' : 'bg-[var(--text-muted)]/60'
+                  }`}
+                />
                 {isOnline ? 'Online' : 'Offline'}
-              </Badge>
-              <Badge variant={getAssetStatusVariant(asset.status)}>
-                {asset.status}
-              </Badge>
+              </span>
             </div>
-            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] font-mono">
+
+            <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)] font-mono tabular-nums flex-wrap">
               <span>{asset.brandModel || 'Workstation'}</span>
-              {(asset.publicIp || asset.ip) && (
+              {osInfo?.osType && (
                 <>
-                  <span>•</span>
-                  <span>{asset.publicIp || asset.ip}</span>
+                  <span className="h-3 w-px bg-[var(--border)]" aria-hidden="true" />
+                  <span>{osInfo.osType}{asset.architecture && asset.architecture !== 'N/A' ? ` (${asset.architecture})` : ''}</span>
+                </>
+              )}
+              {endpointIp && (
+                <>
+                  <span className="h-3 w-px bg-[var(--border)]" aria-hidden="true" />
+                  <span className="select-all">{endpointIp}</span>
+                </>
+              )}
+              {endpointSerial && (
+                <>
+                  <span className="h-3 w-px bg-[var(--border)]" aria-hidden="true" />
+                  <span className="select-all">SN {endpointSerial}</span>
                 </>
               )}
             </div>
           </div>
         </div>
 
-        {/* Header CTA Buttons */}
-        <div className="flex items-center gap-2 flex-wrap">
-          {asset.status !== 'Retired' && (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={Monitor}
-              onClick={handleRemoteControlLaunch}
-              {...remoteControlProps}
-            >
-              Remote Control
-            </Button>
-          )}
-
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={UserPlus}
-            onClick={() => setIsReassignmentOpen(!isReassignmentOpen)}
-          >
-            Reassign
-          </Button>
-
-          {asset.status !== 'Retired' && (
-            <Button
-              variant="danger"
-              size="sm"
-              icon={Power}
-              onClick={() => setIsDecommissionConfirmOpen(true)}
-            >
-              Decommission
-            </Button>
-          )}
-
+        {/* Header Actions — one secondary, one primary */}
+        <div className="flex items-center gap-2 shrink-0">
           {isEditingSpecs ? (
-            <div className="flex items-center gap-1.5">
+            <>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 icon={Undo2}
                 onClick={() => setIsEditingSpecs(false)}
@@ -875,62 +827,34 @@ export default function HardwareDetailsView({
                 icon={Save}
                 onClick={handleSaveSpecs}
               >
-                Save Specs
+                Save changes
               </Button>
-            </div>
+            </>
           ) : (
-            <Button
-              variant="primary"
-              size="sm"
-              icon={Pencil}
-              onClick={enterEditingMode}
-            >
-              Edit Specs
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={Pencil}
+                onClick={enterEditingMode}
+              >
+                Edit specs
+              </Button>
+              {asset.status !== 'Retired' && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={Monitor}
+                  onClick={handleRemoteControlLaunch}
+                  {...remoteControlProps}
+                >
+                  Remote control
+                </Button>
+              )}
+            </>
           )}
         </div>
-      </div>
-
-      {/* Reassignment Panel */}
-      {isReassignmentOpen && (
-        <Card className="p-5 flex flex-col gap-4 animate-in fade-in duration-200 max-w-xl">
-          <div className="flex justify-between items-center pb-2 border-b border-[var(--border)]">
-            <h4 className="text-xs font-bold font-sans text-[var(--text-primary)] flex items-center gap-2">
-              <UserPlus size={14} className="text-[var(--text-muted)]" />
-              <span>Reassign Hardware Ownership</span>
-            </h4>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsReassignmentOpen(false)}
-            >
-              Dismiss
-            </Button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-            <div className="sm:col-span-2 space-y-1">
-              <label className="block text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase">Assigned User</label>
-              <CustomSelect
-                value={selectedRecipientId}
-                options={[
-                  { value: '', label: 'Select individual recipient...' },
-                  { value: 'unassigned', label: 'Unassigned (Return to Available Pool)' },
-                  ...teamMembers.map(t => ({ value: t.id, label: `${t.name} (${t.department})` }))
-                ]}
-                onChange={val => setSelectedRecipientId(val)}
-              />
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleReassignSubmit}
-              className="w-full h-9"
-            >
-              Apply Reassignment
-            </Button>
-          </div>
-        </Card>
-      )}
+      </header>
 
       {/* Main Grid */}
       <div className="space-y-6">
@@ -1958,36 +1882,6 @@ export default function HardwareDetailsView({
           )}
         </section>
       </div>
-
-      {/* Decommission Confirmation Modal */}
-      <Modal
-        isOpen={isDecommissionConfirmOpen}
-        onClose={() => setIsDecommissionConfirmOpen(false)}
-        title="Decommission Asset"
-        maxWidth="sm"
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setIsDecommissionConfirmOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={executeDecommission}
-            >
-              Decommission
-            </Button>
-          </>
-        }
-      >
-        <p className="text-xs text-[var(--text-muted)]">
-          Decommissioning this asset will clear assignment ownership and mark the hardware unit as retired. Proceed?
-        </p>
-      </Modal>
 
       {/* Error Message Modal */}
       <Modal

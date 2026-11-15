@@ -240,7 +240,6 @@ public class OrganizationManagementController : ControllerBase
         public string? FirstName { get; set; }
         public string? LastName { get; set; }
         public string? Email { get; set; }
-        public string? Username { get; set; }
     }
 
     [HttpPut("UpdateUserProfile")]
@@ -288,34 +287,30 @@ public class OrganizationManagementController : ControllerBase
         }
 
         var trimmedEmail = request.Email?.Trim();
-        if (!string.IsNullOrWhiteSpace(trimmedEmail) &&
-            !string.Equals(user.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(trimmedEmail))
         {
-            var existingByEmail = await _userManager.FindByEmailAsync(trimmedEmail);
-            if (existingByEmail != null && existingByEmail.Id != user.Id)
+            if (!string.Equals(user.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase))
             {
-                return BadRequest("That email address is already in use by another user.");
+                var existingByEmail = await _userManager.FindByEmailAsync(trimmedEmail);
+                if (existingByEmail != null && existingByEmail.Id != user.Id)
+                {
+                    return BadRequest("That email address is already in use by another user.");
+                }
+                var emailResult = await _userManager.SetEmailAsync(user, trimmedEmail);
+                if (!emailResult.Succeeded)
+                {
+                    return BadRequest(string.Join(", ", emailResult.Errors.Select(e => e.Description)));
+                }
             }
-            var emailResult = await _userManager.SetEmailAsync(user, trimmedEmail);
-            if (!emailResult.Succeeded)
-            {
-                return BadRequest(string.Join(", ", emailResult.Errors.Select(e => e.Description)));
-            }
-        }
 
-        var trimmedUsername = request.Username?.Trim();
-        if (!string.IsNullOrWhiteSpace(trimmedUsername) &&
-            !string.Equals(user.UserName, trimmedUsername, StringComparison.OrdinalIgnoreCase))
-        {
-            var existingByName = await _userManager.FindByNameAsync(trimmedUsername);
-            if (existingByName != null && existingByName.Id != user.Id)
+            // Keep Identity UserName aligned with Email for email-only login
+            if (!string.Equals(user.UserName, trimmedEmail, StringComparison.OrdinalIgnoreCase))
             {
-                return BadRequest("That username is already in use by another user.");
-            }
-            var userNameResult = await _userManager.SetUserNameAsync(user, trimmedUsername);
-            if (!userNameResult.Succeeded)
-            {
-                return BadRequest(string.Join(", ", userNameResult.Errors.Select(e => e.Description)));
+                var userNameResult = await _userManager.SetUserNameAsync(user, trimmedEmail);
+                if (!userNameResult.Succeeded)
+                {
+                    return BadRequest(string.Join(", ", userNameResult.Errors.Select(e => e.Description)));
+                }
             }
         }
 

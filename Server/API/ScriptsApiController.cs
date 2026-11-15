@@ -176,7 +176,7 @@ public class ScriptsApiController : ControllerBase
             SavedScriptId = request.ScriptId,
             RunOnNextConnect = request.RunOnNextConnect,
             InputType = ScriptInputType.OneTimeScript,
-            Initiator = userResult.Value.UserName ?? ""
+            Initiator = !string.IsNullOrWhiteSpace(userResult.Value.Email) ? userResult.Value.Email : (userResult.Value.UserName ?? "")
         };
 
         if (request.RunOnNextConnect)
@@ -228,7 +228,7 @@ public class ScriptsApiController : ControllerBase
             x.LastRun,
             x.CreatedAt,
             x.CreatorId,
-            CreatorName = x.Creator?.UserName,
+            CreatorName = !string.IsNullOrWhiteSpace(x.Creator?.Email) ? x.Creator.Email : x.Creator?.UserName,
             x.SavedScriptId,
             x.RunOnNextConnect,
             DeviceIds = x.Devices.Select(d => d.ID).ToArray(),

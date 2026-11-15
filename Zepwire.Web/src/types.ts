@@ -4,7 +4,7 @@
  */
 
 
-export type AssetCategory = 'Laptops' | 'Desktops' | 'Monitors' | 'Peripherals';
+export type AssetCategory = 'Windows' | 'macOS' | 'Linux';
 
 export type AssetStatus = 'Assigned' | 'Available' | 'Maintenance' | 'Retired';
 

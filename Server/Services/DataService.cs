@@ -276,12 +276,18 @@ public class DataService : IDataService
 
         if (isMacEndpoint)
         {
+            device.Platform = "macOS";
             device.NetVersion = null;
             device.ActiveServices = 0;
         }
         else if (isLinuxEndpoint)
         {
+            device.Platform = "Linux";
             device.NetVersion = null;
+        }
+        else if (string.IsNullOrWhiteSpace(device.Platform))
+        {
+            device.Platform = "Windows";
         }
 
         if (string.IsNullOrEmpty(device.OrganizationID) || !await dbContext.Organizations.AnyAsync(x => x.ID == device.OrganizationID))
@@ -1779,7 +1785,8 @@ public class DataService : IDataService
                 IsPublic = x.IsPublic,
                 IsQuickScript = x.IsQuickScript,
                 Name = x.Name,
-                OrganizationID = x.OrganizationID
+                OrganizationID = x.OrganizationID,
+                Shell = x.Shell
             })
             .ToListAsync();
     }

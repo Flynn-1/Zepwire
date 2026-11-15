@@ -279,11 +279,25 @@ export default function DashboardView({
     let lin = 0;
     let other = 0;
     assets.forEach((a) => {
-      const osStr = (a.os || a.brandModel || '').toLowerCase();
-      if (osStr.includes('windows') || osStr.includes('win')) win++;
-      else if (osStr.includes('mac') || osStr.includes('darwin') || osStr.includes('apple')) mac++;
-      else if (osStr.includes('linux') || osStr.includes('ubuntu') || osStr.includes('debian')) lin++;
-      else other++;
+      const osStr = `${a.os || ''} ${a.specSummary || ''} ${a.brandModel || ''}`.toLowerCase();
+      if (osStr.includes('mac') || osStr.includes('darwin') || osStr.includes('apple') || osStr.includes('osx')) {
+        mac++;
+      } else if (
+        osStr.includes('linux') ||
+        osStr.includes('ubuntu') ||
+        osStr.includes('debian') ||
+        osStr.includes('fedora') ||
+        osStr.includes('centos') ||
+        osStr.includes('rhel') ||
+        osStr.includes('alpine') ||
+        osStr.includes('arch')
+      ) {
+        lin++;
+      } else if (osStr.includes('windows') || /\bwin(32|64|10|11|server)?\b/.test(osStr)) {
+        win++;
+      } else {
+        other++;
+      }
     });
     return [
       { label: 'Windows', count: win, color: '#0ea5e9' },
@@ -532,7 +546,10 @@ export default function DashboardView({
                 </p>
               </div>
               <span className="font-mono tabular-nums text-xs text-[var(--text-muted)]">
-                {osBreakdown.length} {osBreakdown.length === 1 ? 'platform' : 'platforms'}
+                {(() => {
+                  const activePlatforms = osBreakdown.filter((o) => o.count > 0).length;
+                  return `${activePlatforms} ${activePlatforms === 1 ? 'platform' : 'platforms'}`;
+                })()}
               </span>
             </div>
 

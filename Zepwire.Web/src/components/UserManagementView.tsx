@@ -95,7 +95,6 @@ const PERMISSION_CATEGORIES = [
       { id: PERMISSIONS.INVENTORY_EDIT, label: 'Edit Asset Details' },
       { id: PERMISSIONS.INVENTORY_DELETE, label: 'Delete Record' },
       { id: PERMISSIONS.INVENTORY_EXPORT, label: 'Export CSV' },
-      { id: PERMISSIONS.INVENTORY_IMPORT, label: 'Import CSV' },
       { id: PERMISSIONS.INVENTORY_REMOTE_CONTROL, label: 'Start Remote Control' },
       { id: PERMISSIONS.INVENTORY_WAKE, label: 'Wake-on-LAN' },
       { id: PERMISSIONS.INVENTORY_UNINSTALL_AGENT, label: 'Uninstall Agent' },
@@ -274,8 +273,8 @@ export default function UserManagementView({
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
   const [userDetailSection, setUserDetailSection] = useState<'info' | 'authentication' | 'privileges' | 'devices'>('info');
-  const [userProfileOverrides, setUserProfileOverrides] = useState<Record<string, { firstName: string; lastName: string; email: string; username: string }>>({});
-  const [userProfileDraft, setUserProfileDraft] = useState<{ firstName: string; lastName: string; email: string; username: string } | null>(null);
+  const [userProfileOverrides, setUserProfileOverrides] = useState<Record<string, { firstName: string; lastName: string; email: string }>>({});
+  const [userProfileDraft, setUserProfileDraft] = useState<{ firstName: string; lastName: string; email: string } | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Permission guards
@@ -907,16 +906,14 @@ export default function UserManagementView({
                 firstName: selectedUser.firstName || nameParts[0] || rawDisplayName,
                 lastName: selectedUser.lastName ?? (nameParts.length > 1 ? nameParts.slice(1).join(' ') : ''),
                 email: selectedUser.email,
-                username: selectedUser.username || selectedUser.email.split('@')[0],
               };
               const activeProfile = userProfileDraft || baseProfile;
-              const displayName = [activeProfile.firstName, activeProfile.lastName].filter(Boolean).join(' ') || activeProfile.username || selectedUser.email;
+              const displayName = [activeProfile.firstName, activeProfile.lastName].filter(Boolean).join(' ') || selectedUser.email;
               const isProfileDirty = Boolean(
                 userProfileDraft &&
                 (userProfileDraft.firstName !== baseProfile.firstName ||
                   userProfileDraft.lastName !== baseProfile.lastName ||
-                  userProfileDraft.email !== baseProfile.email ||
-                  userProfileDraft.username !== baseProfile.username)
+                  userProfileDraft.email !== baseProfile.email)
               );
               const accountScope = isRoot ? 'Root Server Admin' : isServerAdmin ? 'Server Admin' : 'Standard';
 
@@ -1068,18 +1065,6 @@ export default function UserManagementView({
                             </div>
 
                             <div className="space-y-1.5">
-                              <label htmlFor="user-username" className="block text-xs font-medium text-[var(--text-muted)]">Username</label>
-                              <input
-                                id="user-username"
-                                type="text"
-                                value={activeProfile.username}
-                                onChange={(e) => setUserProfileDraft({ ...activeProfile, username: e.target.value })}
-                                placeholder="Username"
-                                className="w-full h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
-                              />
-                            </div>
-
-                            <div className="space-y-1.5">
                               <label className="block text-xs font-medium text-[var(--text-muted)]">Role Tier</label>
                               <div className="h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] flex items-center text-xs text-[var(--text-primary)] truncate">
                                 {effectiveRole}
@@ -1141,7 +1126,6 @@ export default function UserManagementView({
                                       firstName: userProfileDraft.firstName,
                                       lastName: userProfileDraft.lastName,
                                       email: userProfileDraft.email,
-                                      username: userProfileDraft.username,
                                     });
                                     setUserProfileOverrides(prev => ({
                                       ...prev,
@@ -1149,7 +1133,6 @@ export default function UserManagementView({
                                         firstName: updated.firstName ?? userProfileDraft.firstName,
                                         lastName: updated.lastName ?? userProfileDraft.lastName,
                                         email: updated.email ?? userProfileDraft.email,
-                                        username: updated.userName ?? userProfileDraft.username,
                                       },
                                     }));
                                     setUserProfileDraft(null);

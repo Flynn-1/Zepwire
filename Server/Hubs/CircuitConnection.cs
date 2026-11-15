@@ -147,12 +147,13 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
               runAsSystem);
 
         var authTokenForUploadingResults = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+        var senderIdentifier = !string.IsNullOrWhiteSpace(User.Email) ? User.Email : $"{User.UserName}";
 
         await _agentHubContext.Clients.Clients(connections).ExecuteCommand(
             shell,
             command,
             authTokenForUploadingResults,
-            $"{User.UserName}",
+            senderIdentifier,
             ConnectionId,
             runAsSystem);
     }
@@ -332,7 +333,7 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
         }
         else if (_user is not null)
         {
-            username = _user.UserName;
+            username = !string.IsNullOrWhiteSpace(_user.Email) ? _user.Email : _user.UserName;
             deviceIds = _dataService.FilterDeviceIdsByUserPermission(deviceIds.ToArray(), _user);
         }
 

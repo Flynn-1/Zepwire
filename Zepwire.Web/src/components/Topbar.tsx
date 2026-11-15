@@ -42,9 +42,10 @@ interface TopbarProps {
   onLogout?: () => void;
 }
 
-type FilterField = 'hostname' | 'serial' | 'group' | 'lastUser';
+type FilterField = 'general' | 'hostname' | 'serial' | 'group' | 'lastUser';
 
 const FILTER_FIELDS: { key: FilterField; label: string; icon: React.ReactNode }[] = [
+  { key: 'general', label: 'General', icon: <Search size={13} /> },
   { key: 'hostname', label: 'Hostname', icon: <Monitor size={13} /> },
   { key: 'serial', label: 'Serial No.', icon: <Hash size={13} /> },
   { key: 'group', label: 'Group', icon: <Layers size={13} /> },
@@ -70,7 +71,7 @@ export default function Topbar({
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   const [localQuery, setLocalQuery] = useState('');
-  const [filterField, setFilterField] = useState<FilterField>('hostname');
+  const [filterField, setFilterField] = useState<FilterField>('general');
   const [showFieldPicker, setShowFieldPicker] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
@@ -243,12 +244,21 @@ export default function Topbar({
     loadGroups();
   }, []);
 
-  // Filtered asset results for Hostname, Serial, and Last User
+  // Filtered asset results for General, Hostname, Serial, and Last User
   const assetResults = useMemo(() => {
     if (!localQuery.trim() || filterField === 'group') return [];
     const q = localQuery.toLowerCase().trim();
     return assets.filter(a => {
       switch (filterField) {
+        case 'general':
+          return Boolean(
+            (a.hostname && a.hostname.toLowerCase().includes(q)) ||
+            (a.serial && a.serial.toLowerCase().includes(q)) ||
+            (a.group && a.group.toLowerCase().includes(q)) ||
+            (a.department && a.department.toLowerCase().includes(q)) ||
+            (a.lastUser && a.lastUser.toLowerCase().includes(q)) ||
+            (a.assignedTo && a.assignedTo.toLowerCase().includes(q))
+          );
         case 'hostname': return (a.hostname && a.hostname.toLowerCase().includes(q));
         case 'serial': return (a.serial && a.serial.toLowerCase().includes(q));
         case 'lastUser': return (a.lastUser && a.lastUser.toLowerCase().includes(q)) ||
@@ -258,9 +268,9 @@ export default function Topbar({
     }).slice(0, 8);
   }, [localQuery, filterField, assets]);
 
-  // Unique Group results for Group search mode (combines orgGroups API and asset groups)
+  // Unique Group results for Group or General search mode (combines orgGroups API and asset groups)
   const groupResults = useMemo(() => {
-    if (!localQuery.trim() || filterField !== 'group') return [];
+    if (!localQuery.trim() || (filterField !== 'group' && filterField !== 'general')) return [];
     const q = localQuery.toLowerCase().trim();
     const groupMap = new Map<string, number>();
 
@@ -349,35 +359,76 @@ export default function Topbar({
             backgroundColor: 'var(--input-bg)',
           }}
         >
-          {/* Field-type selector pill */}
-          <button
-            type="button"
-            className="flex items-center gap-1.5 h-full px-3 flex-shrink-0 transition-colors"
-            style={{
-              borderRight: '1px solid var(--border)',
-              color: 'var(--text-primary)',
-              backgroundColor: 'transparent',
-              fontSize: '12px',
-              fontWeight: 500,
-              minWidth: 110,
-              cursor: 'pointer',
-            }}
-            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--bg-app)'; }}
-            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent'; }}
-            onClick={() => { setShowFieldPicker(p => !p); setShowResults(false); }}
-          >
-            <span style={{ color: 'var(--text-muted)', display: 'flex' }}>{activeField.icon}</span>
-            <span className="truncate">{activeField.label}</span>
-            <ChevronDown
-              size={11}
+          {/* Field-type selector pill + dropdown */}
+          <div className="relative h-full flex-shrink-0" style={{ width: 122 }}>
+            <button
+              type="button"
+              className="flex items-center gap-1.5 h-full w-full px-2.5 transition-colors rounded-l-[7px]"
               style={{
-                color: 'var(--text-muted)',
-                marginLeft: 'auto',
-                transform: showFieldPicker ? 'rotate(180deg)' : 'none',
-                transition: 'transform 0.15s',
+                borderRight: '1px solid var(--border)',
+                color: 'var(--text-primary)',
+                backgroundColor: 'transparent',
+                fontSize: '12px',
+                fontWeight: 500,
+                cursor: 'pointer',
               }}
-            />
-          </button>
+              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--bg-app)'; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent'; }}
+              onClick={() => { setShowFieldPicker(p => !p); setShowResults(false); }}
+            >
+              <span style={{ color: 'var(--text-muted)', display: 'flex', flexShrink: 0 }}>{activeField.icon}</span>
+              <span className="truncate">{activeField.label}</span>
+              <ChevronDown
+                size={11}
+                style={{
+                  color: 'var(--text-muted)',
+                  marginLeft: 'auto',
+                  flexShrink: 0,
+                  transform: showFieldPicker ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 0.15s',
+                }}
+              />
+            </button>
+
+            {/* ——— Field-picker dropdown ———————————————— */}
+            {showFieldPicker && (
+              <div
+                className="absolute top-full left-0 w-full mt-1.5 rounded-lg overflow-hidden"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border)',
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
+                  zIndex: 9999,
+                }}
+              >
+                {FILTER_FIELDS.map((f, i) => (
+                  <div
+                    key={f.key}
+                    className="flex items-center gap-2 px-2.5 py-2 cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: f.key === filterField ? 'var(--bg-app)' : 'transparent',
+                      borderBottom: i < FILTER_FIELDS.length - 1 ? '1px solid var(--border)' : 'none',
+                      fontSize: '12px',
+                      fontWeight: f.key === filterField ? 600 : 400,
+                      color: f.key === filterField ? 'var(--accent)' : 'var(--text-primary)',
+                    }}
+                    onMouseEnter={e => { if (f.key !== filterField) (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--bg-app)'; }}
+                    onMouseLeave={e => { if (f.key !== filterField) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent'; }}
+                    onMouseDown={e => {
+                      e.preventDefault();
+                      setFilterField(f.key);
+                      setShowFieldPicker(false);
+                      setLocalQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    <span style={{ color: f.key === filterField ? 'var(--accent)' : 'var(--text-muted)', display: 'flex', flexShrink: 0 }}>{f.icon}</span>
+                    <span className="truncate">{f.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Text input */}
           <div className="flex-1 flex items-center px-3 gap-2">
@@ -385,7 +436,7 @@ export default function Topbar({
               ref={searchInputRef}
               type="text"
               value={localQuery}
-              placeholder={`Search by ${activeField.label}…`}
+              placeholder={filterField === 'general' ? 'Search hostname, serial, group, or user…' : `Search by ${activeField.label}…`}
               onChange={e => { setLocalQuery(e.target.value); setShowResults(true); setShowFieldPicker(false); }}
               onFocus={() => { setIsFocused(true); if (localQuery.trim()) setShowResults(true); }}
               onBlur={() => setIsFocused(false)}
@@ -393,6 +444,10 @@ export default function Topbar({
                 if (e.key === 'Enter') {
                   if (filterField === 'group') {
                     if (groupResults.length === 1) handleSelectGroup(groupResults[0].name);
+                    else handleViewAll();
+                  } else if (filterField === 'general') {
+                    if (assetResults.length === 1 && groupResults.length === 0) handleSelectAsset(assetResults[0]);
+                    else if (groupResults.length === 1 && assetResults.length === 0) handleSelectGroup(groupResults[0].name);
                     else handleViewAll();
                   } else {
                     if (assetResults.length === 1) handleSelectAsset(assetResults[0]);
@@ -425,46 +480,6 @@ export default function Topbar({
             }
           </div>
         </div>
-
-        {/* ——— Field-picker dropdown ———————————————— */}
-        {showFieldPicker && (
-          <div
-            className="absolute top-full left-0 mt-1 rounded-lg overflow-hidden"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border)',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
-              zIndex: 9999,
-              minWidth: 160,
-            }}
-          >
-            {FILTER_FIELDS.map((f, i) => (
-              <div
-                key={f.key}
-                className="flex items-center gap-2.5 px-3.5 py-2.5 cursor-pointer transition-colors"
-                style={{
-                  backgroundColor: f.key === filterField ? 'var(--bg-app)' : 'transparent',
-                  borderBottom: i < FILTER_FIELDS.length - 1 ? '1px solid var(--border)' : 'none',
-                  fontSize: '12px',
-                  fontWeight: f.key === filterField ? 600 : 400,
-                  color: f.key === filterField ? 'var(--accent)' : 'var(--text-primary)',
-                }}
-                onMouseEnter={e => { if (f.key !== filterField) (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--bg-app)'; }}
-                onMouseLeave={e => { if (f.key !== filterField) (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent'; }}
-                onMouseDown={e => {
-                  e.preventDefault();
-                  setFilterField(f.key);
-                  setShowFieldPicker(false);
-                  setLocalQuery('');
-                  searchInputRef.current?.focus();
-                }}
-              >
-                <span style={{ color: f.key === filterField ? 'var(--accent)' : 'var(--text-muted)', display: 'flex' }}>{f.icon}</span>
-                {f.label}
-              </div>
-            ))}
-          </div>
-        )}
 
         {/* ——— Results dropdown ————————————————————— */}
         {showResults && localQuery.trim() && (
@@ -526,107 +541,163 @@ export default function Topbar({
                 </div>
               )
             ) : (
-              /* Asset Search Results List (Hostname, Serial, Last User) */
-              assetResults.length > 0 ? (
+              /* Asset (+ Group when General) Search Results List */
+              (assetResults.length > 0 || (filterField === 'general' && groupResults.length > 0)) ? (
                 <>
-                  {/* Header */}
-                  <div
-                    className="flex items-center justify-between px-4 py-2 cursor-pointer"
-                    style={{ borderBottom: '1px solid var(--border)' }}
-                    onMouseDown={e => { e.preventDefault(); handleViewAll(); }}
-                  >
-                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent)' }}>
-                      View Results
-                    </span>
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {assetResults.length} match{assetResults.length !== 1 ? 'es' : ''}
-                    </span>
-                  </div>
-
-                  {/* Column headers */}
-                  <div
-                    className="grid px-4 py-1.5"
-                    style={{
-                      gridTemplateColumns: '16px 1fr 1fr 1fr 1fr',
-                      gap: '0 12px',
-                      borderBottom: '1px solid var(--border)',
-                      backgroundColor: 'var(--bg-app)',
-                    }}
-                  >
-                    {['', 'HOSTNAME', 'SERIAL', 'GROUP', 'LAST USER'].map((col, i) => (
-                      <span
-                        key={i}
-                        style={{
-                          fontSize: 9,
-                          fontWeight: 700,
-                          color: 'var(--text-muted)',
-                          letterSpacing: '0.06em',
-                          textTransform: 'uppercase',
-                          fontFamily: 'monospace',
-                        }}
-                      >
-                        {col}
-                      </span>
-                    ))}
-                  </div>
-
-                  {/* Result rows */}
-                  {assetResults.map((asset, i) => {
-                    const isOnline = getOnlineStatus(asset.lastSeen) === 'Online';
-                    const hostname = asset.hostname || asset.id;
-                    const serial = asset.serial || '—';
-                    const group = asset.group || asset.department || '—';
-                    const lastUser = asset.lastUser || asset.assignedTo || '—';
-
-                    return (
+                  {assetResults.length > 0 && (
+                    <>
+                      {/* Header */}
                       <div
-                        key={asset.id}
-                        className="grid items-center px-4 py-2.5 cursor-pointer transition-colors"
+                        className="flex items-center justify-between px-4 py-2 cursor-pointer"
+                        style={{ borderBottom: '1px solid var(--border)' }}
+                        onMouseDown={e => { e.preventDefault(); handleViewAll(); }}
+                      >
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent)' }}>
+                          View Results
+                        </span>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          {assetResults.length} device{assetResults.length !== 1 ? 's' : ''}
+                        </span>
+                      </div>
+
+                      {/* Column headers */}
+                      <div
+                        className="grid px-4 py-1.5"
                         style={{
                           gridTemplateColumns: '16px 1fr 1fr 1fr 1fr',
                           gap: '0 12px',
-                          borderBottom: i < assetResults.length - 1 ? '1px solid var(--border)' : 'none',
+                          borderBottom: '1px solid var(--border)',
+                          backgroundColor: 'var(--bg-app)',
                         }}
-                        onMouseEnter={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--bg-app)'; }}
-                        onMouseLeave={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent'; }}
-                        onMouseDown={e => { e.preventDefault(); handleSelectAsset(asset); }}
                       >
-                        {/* Online dot */}
+                        {['', 'HOSTNAME', 'SERIAL', 'GROUP', 'LAST USER'].map((col, i) => (
+                          <span
+                            key={i}
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 700,
+                              color: 'var(--text-muted)',
+                              letterSpacing: '0.06em',
+                              textTransform: 'uppercase',
+                              fontFamily: 'monospace',
+                            }}
+                          >
+                            {col}
+                          </span>
+                        ))}
+                      </div>
+
+                      {/* Result rows */}
+                      {assetResults.map((asset, i) => {
+                        const isOnline = getOnlineStatus(asset.lastSeen) === 'Online';
+                        const hostname = asset.hostname || asset.id;
+                        const serial = asset.serial || '—';
+                        const group = asset.group || asset.department || '—';
+                        const lastUser = asset.lastUser || asset.assignedTo || '—';
+
+                        return (
+                          <div
+                            key={asset.id}
+                            className="grid items-center px-4 py-2.5 cursor-pointer transition-colors"
+                            style={{
+                              gridTemplateColumns: '16px 1fr 1fr 1fr 1fr',
+                              gap: '0 12px',
+                              borderBottom: (i < assetResults.length - 1 || (filterField === 'general' && groupResults.length > 0)) ? '1px solid var(--border)' : 'none',
+                            }}
+                            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--bg-app)'; }}
+                            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent'; }}
+                            onMouseDown={e => { e.preventDefault(); handleSelectAsset(asset); }}
+                          >
+                            {/* Online dot */}
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                width: 7,
+                                height: 7,
+                                borderRadius: '50%',
+                                backgroundColor: isOnline ? '#22c55e' : 'transparent',
+                                border: `1.5px solid ${isOnline ? '#22c55e' : 'var(--text-muted)'}`,
+                                flexShrink: 0,
+                              }}
+                            />
+                            {/* Hostname */}
+                            <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {(filterField === 'hostname' || filterField === 'general') ? hl(hostname) : hostname}
+                            </span>
+                            {/* Serial */}
+                            <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {(filterField === 'serial' || filterField === 'general') ? hl(serial) : serial}
+                            </span>
+                            {/* Group */}
+                            <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {filterField === 'general' ? hl(group) : group}
+                            </span>
+                            {/* Last User */}
+                            <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {(filterField === 'lastUser' || filterField === 'general') ? hl(lastUser) : lastUser}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+
+                  {filterField === 'general' && groupResults.length > 0 && (
+                    <>
+                      <div
+                        className="flex items-center justify-between px-4 py-1.5"
+                        style={{
+                          borderBottom: '1px solid var(--border)',
+                          backgroundColor: 'var(--bg-app)',
+                        }}
+                      >
                         <span
                           style={{
-                            display: 'inline-block',
-                            width: 7,
-                            height: 7,
-                            borderRadius: '50%',
-                            backgroundColor: isOnline ? '#22c55e' : 'transparent',
-                            border: `1.5px solid ${isOnline ? '#22c55e' : 'var(--text-muted)'}`,
-                            flexShrink: 0,
+                            fontSize: 9,
+                            fontWeight: 700,
+                            color: 'var(--text-muted)',
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase',
+                            fontFamily: 'monospace',
                           }}
-                        />
-                        {/* Hostname */}
-                        <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {filterField === 'hostname' ? hl(hostname) : hostname}
+                        >
+                          MATCHING GROUPS
                         </span>
-                        {/* Serial */}
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {filterField === 'serial' ? hl(serial) : serial}
-                        </span>
-                        {/* Group */}
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {group}
-                        </span>
-                        {/* Last User */}
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {filterField === 'lastUser' ? hl(lastUser) : lastUser}
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          {groupResults.length} group{groupResults.length !== 1 ? 's' : ''}
                         </span>
                       </div>
-                    );
-                  })}
+
+                      {groupResults.map((item, i) => (
+                        <div
+                          key={item.name}
+                          className="flex items-center justify-between px-4 py-2.5 cursor-pointer transition-colors"
+                          style={{
+                            borderBottom: i < groupResults.length - 1 ? '1px solid var(--border)' : 'none',
+                          }}
+                          onMouseEnter={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'var(--bg-app)'; }}
+                          onMouseLeave={e => { (e.currentTarget as HTMLElement).style.backgroundColor = 'transparent'; }}
+                          onMouseDown={e => { e.preventDefault(); handleSelectGroup(item.name); }}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Layers size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
+                              {hl(item.name)}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                            {item.count} device{item.count !== 1 ? 's' : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </>
+                  )}
                 </>
               ) : (
                 <div className="px-4 py-4 text-center">
                   <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    No devices found matching <strong style={{ color: 'var(--text-primary)' }}>{localQuery}</strong> in {activeField.label}
+                    No results found matching <strong style={{ color: 'var(--text-primary)' }}>{localQuery}</strong>
+                    {filterField !== 'general' ? ` in ${activeField.label}` : ''}
                   </span>
                 </div>
               )

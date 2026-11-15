@@ -9,7 +9,7 @@
  
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, HelpCircle, RefreshCw, Search, Building } from 'lucide-react';
+import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, RefreshCw, Search, Building } from 'lucide-react';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import { AdminUser } from '../types';
@@ -103,7 +103,6 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showHelp, setShowHelp] = useState<boolean>(false);
 
   // Delete states
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
@@ -279,51 +278,6 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
 
   return (
  <div className="w-full space-y-6">
-      {/* Header */}
- <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
-        <div>
- <h2 className="font-sans text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
- <Package size={26} className="text-[var(--accent)] " />
-            <span>Self Service Apps</span>
-          </h2>
- <p className="font-sans text-xs text-[var(--text-muted)] mt-1 flex items-center gap-2 flex-wrap">
-            <span>Pre-approve installer downloads, targeted groups, and uninstall operations for client devices.</span>
-            {(activeOrgId || adminUser?.organizationId) && (
- <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/10 text-[var(--accent)] font-mono tabular-nums text-xs font-semibold border border-indigo-500/20">
-                <Building size={11} /> Org: {activeOrgId || adminUser?.organizationId}
-              </span>
-            )}
-          </p>
-        </div>
-
-        <button
-          onClick={() => setShowHelp(!showHelp)}
- className="h-10 px-4 flex items-center gap-2 border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--input-bg)] font-sans text-xs font-medium rounded transition-colors bg-[var(--bg-surface)] shadow-xs cursor-pointer"
-          type="button"
-        >
-          <HelpCircle size={16} />
-          <span>Documentation</span>
-        </button>
-      </div>
-
-      {/* Help Panel */}
-      {showHelp && (
- <div className="bg-[var(--input-bg)] border border-[var(--border)] rounded-xl p-5 shadow-xs text-xs text-[var(--text-primary)] space-y-2 animate-in slide-in-from-top-2">
- <div className="flex justify-between items-center pb-2 border-b border-[var(--border)]">
- <h4 className="font-medium text-[var(--text-primary)] ">Self Service Integration</h4>
- <button onClick={() => setShowHelp(false)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
-              <X size={16} />
-            </button>
-          </div>
-          <p>
-            When users access the <strong>Self Service Portal</strong>, they see apps targeted to their device group or marked as global.
-          </p>
-          <p>
-            <strong>App Installer Upload:</strong> You can either provide a direct public download URL or upload an `.exe`/`.msi` file directly to the server.
-          </p>
-        </div>
-      )}
-
       {/* Main Side-by-Side Grid (The requested layout style, fully organized) */}
  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
@@ -489,10 +443,17 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
  <div className="lg:col-span-2 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-xs overflow-hidden">
           
           {/* List Header with Search bar */}
- <div className="p-4 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--input-bg)]">
- <h3 className="font-sans text-xs font-medium text-[var(--text-primary)] ">
-              Approved Apps
-            </h3>
+          <div className="p-4 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--input-bg)]">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h3 className="font-sans text-xs font-medium text-[var(--text-primary)]">
+                Approved Apps
+              </h3>
+              {(activeOrgId || adminUser?.organizationId) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/10 text-[var(--accent)] font-mono tabular-nums text-xs font-semibold border border-indigo-500/20">
+                  <Building size={11} /> Org: {activeOrgId || adminUser?.organizationId}
+                </span>
+              )}
+            </div>
             
             {/* Integrated Search Box */}
  <div className="relative w-full sm:w-60">

@@ -301,10 +301,10 @@ export default function NetworkDiagnosticsPanel({
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Live Network
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-blue-500/10 text-blue-500 border-blue-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-blue-500/10 text-blue-500 border-blue-500/20">
                 Ports &amp; Sockets
               </span>
             </div>
@@ -376,7 +376,7 @@ export default function NetworkDiagnosticsPanel({
           {/* Primary Network Overview Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-sm space-y-1">
-              <div className="text-[10px] font-mono text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+              <div className="text-[10px] font-mono text-[var(--text-muted)]  flex items-center gap-1.5">
                 <Network size={13} className="text-blue-500" /> Primary IPv4 Address
               </div>
               <div className="text-base font-bold font-mono text-[var(--text-primary)]">
@@ -388,7 +388,7 @@ export default function NetworkDiagnosticsPanel({
             </div>
 
             <div className="p-4 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-sm space-y-1">
-              <div className="text-[10px] font-mono text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+              <div className="text-[10px] font-mono text-[var(--text-muted)]  flex items-center gap-1.5">
                 <Globe size={13} className="text-cyan-500" /> Default Gateway
               </div>
               <div className="text-base font-bold font-mono text-[var(--text-primary)]">
@@ -400,7 +400,7 @@ export default function NetworkDiagnosticsPanel({
             </div>
 
             <div className="p-4 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-sm space-y-1">
-              <div className="text-[10px] font-mono text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+              <div className="text-[10px] font-mono text-[var(--text-muted)]  flex items-center gap-1.5">
                 <Radio size={13} className="text-purple-500" /> DNS Servers
               </div>
               <div className="text-base font-bold font-mono text-[var(--text-primary)] truncate">
@@ -412,7 +412,7 @@ export default function NetworkDiagnosticsPanel({
             </div>
 
             <div className="p-4 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-sm space-y-1">
-              <div className="text-[10px] font-mono text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+              <div className="text-[10px] font-mono text-[var(--text-muted)]  flex items-center gap-1.5">
                 <Layers size={13} className="text-emerald-500" /> Active Sockets / Ports
               </div>
               <div className="text-base font-bold font-mono text-[var(--text-primary)]">
@@ -428,7 +428,7 @@ export default function NetworkDiagnosticsPanel({
           {data?.adapters && data.adapters.length > 0 && (
             <div className="bg-[var(--bg-surface)] p-5 rounded-xl border border-[var(--border)] shadow-sm space-y-3">
               <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
-                <h3 className="text-xs font-bold font-mono text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+                <h3 className="text-xs font-bold font-mono text-[var(--text-muted)]  flex items-center gap-1.5">
                   <Wifi size={14} className="text-blue-500" /> Physical &amp; Virtual Network Interfaces
                 </h3>
                 <span className="text-[10px] font-mono text-[var(--text-muted)]">{data.adapters.length} Interfaces</span>
@@ -439,7 +439,7 @@ export default function NetworkDiagnosticsPanel({
                   <div key={idx} className="p-3 bg-[var(--input-bg)] rounded-lg border border-[var(--border)] space-y-2 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="font-bold text-[var(--text-primary)] truncate">{ad.name}</div>
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold uppercase ${
                         ad.status === 'Up' ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30' : 'bg-slate-500/15 text-slate-400 border border-slate-500/30'
                       }`}>
                         {ad.status || 'Down'}
@@ -544,7 +544,7 @@ export default function NetworkDiagnosticsPanel({
             {/* Table */}
             <div className="overflow-x-auto max-h-[500px]">
               <table className="w-full text-left text-xs border-collapse">
-                <thead className="sticky top-0 bg-[var(--bg-surface)] border-b border-[var(--border)] font-mono text-[10px] text-[var(--text-muted)] uppercase tracking-wider z-10">
+                <thead className="sticky top-0 bg-[var(--bg-surface)] border-b border-[var(--border)] font-mono text-[10px] text-[var(--text-muted)]  z-10">
                   <tr>
                     <th className="py-2.5 px-4">Protocol</th>
                     <th className="py-2.5 px-4">Local Address:Port</th>

@@ -39,12 +39,12 @@ const ThemeSwatch: React.FC<{
       onMouseEnter={onHover}
       onMouseLeave={onLeave}
       title={theme.label}
-      className="flex flex-col items-center gap-1.5 cursor-pointer select-none group shrink-0"
+ className="flex flex-col items-center gap-1.5 cursor-pointer select-none group shrink-0"
       style={{ outline: 'none', width: '80px', height: '76px', background: 'none', border: 'none', padding: 0 }}
     >
       {/* Outer card — represents the desktop */}
       <div
-        className="relative overflow-hidden transition-all duration-200 shrink-0"
+ className="relative overflow-hidden transition-colors duration-200 shrink-0"
         style={{
           width: '80px',
           height: '56px',
@@ -57,12 +57,12 @@ const ThemeSwatch: React.FC<{
       >
         {/* Sidebar strip */}
         <div
-          className="absolute left-0 top-0 bottom-0"
+ className="absolute left-0 top-0 bottom-0"
           style={{ width: '16px', backgroundColor: surface, opacity: 0.6 }}
         />
 
         {/* Content area lines (right of sidebar) */}
-        <div className="absolute top-10 space-y-[10px]" style={{ left: '22px' }}>
+ <div className="absolute top-10 space-y-[10px]" style={{ left: '22px' }}>
           <div style={{ width: '28px', height: '3px', borderRadius: '1.5px', backgroundColor: text, opacity: 0.8 }} />
           <div style={{ width: '20px', height: '3px', borderRadius: '1.5px', backgroundColor: text, opacity: 0.5 }} />
           <div style={{ width: '14px', height: '3px', borderRadius: '1.5px', backgroundColor: text, opacity: 0.35 }} />
@@ -70,7 +70,7 @@ const ThemeSwatch: React.FC<{
 
         {/* Accent color pill in bottom right */}
         <div
-          className="absolute"
+ className="absolute"
           style={{
             width: '12px',
             height: '5px',
@@ -83,9 +83,9 @@ const ThemeSwatch: React.FC<{
 
         {/* Active checkmark badge (centered, no full overlay tint) */}
         {isActive && (
-          <div className="absolute inset-0 flex items-center justify-center">
+ <div className="absolute inset-0 flex items-center justify-center">
             <div
-              className="flex items-center justify-center shadow-md"
+ className="flex items-center justify-center shadow-xs"
               style={{
                 width: '22px',
                 height: '22px',
@@ -101,7 +101,7 @@ const ThemeSwatch: React.FC<{
       </div>
       {/* Label */}
       <span
-        className="font-sans text-[10px] font-semibold leading-none"
+ className="font-sans text-xs font-semibold leading-none"
         style={{ color: isActive ? accent : (isHovered ? theme.preview[2] : 'var(--text-muted)') }}
       >
         {theme.label}
@@ -348,22 +348,22 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
   ];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8">
+ <div className="max-w-6xl mx-auto space-y-8">
       {/* Page Header */}
       <div>
-        <h2 className="font-sans text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+ <h2 className="font-sans text-2xl font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>
           Account Settings
         </h2>
-        <p className="font-sans text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+ <p className="font-sans text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
           Manage your administrative credentials, security preferences, and appearance.
         </p>
       </div>
 
       {/* Main Settings Panel: Tabs on Left, Content on Right */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+ <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
         
         {/* Left Sub-Tabs Navigation */}
-        <div className="flex flex-col gap-1.5 md:col-span-1">
+ <div className="flex flex-col gap-1.5 md:col-span-1">
           {subTabs.map(tab => {
             const isActive = activeSubTab === tab.id;
             return (
@@ -375,7 +375,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                   setSuccessMsg('');
                   setErrorMsg('');
                 }}
-                className="w-full text-left font-sans text-xs font-semibold px-4 py-2.5 rounded transition-colors flex items-center gap-2.5 outline-none cursor-pointer"
+ className="w-full text-left font-sans text-xs font-semibold px-4 py-2.5 rounded transition-colors flex items-center gap-2.5 outline-none cursor-pointer"
                 style={{
                   backgroundColor: isActive ? 'var(--accent)' : 'transparent',
                   color: isActive ? 'var(--accent-fg)' : 'var(--text-primary)',
@@ -395,59 +395,59 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
         </div>
 
         {/* Right Content Panel */}
-        <div className="md:col-span-3 rounded-xl border p-6 shadow-sm min-h-[380px] flex flex-col justify-between" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border)' }}>
+ <div className="md:col-span-3 rounded-xl border p-6 shadow-sm min-h-[380px] flex flex-col justify-between" style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border)' }}>
           
-          <div className="space-y-6">
+ <div className="space-y-6">
             {/* Status alerts */}
             {successMsg && (
-              <div className="p-3 rounded border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
-                <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />{successMsg}
+ <div className="p-3 rounded border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/20 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300">
+ <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />{successMsg}
               </div>
             )}
             {errorMsg && (
-              <div className="p-3 rounded border-l-4 border-rose-500 bg-rose-50 dark:bg-rose-950/20 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-350">
-                <AlertCircle size={14} className="text-rose-500 shrink-0" />{errorMsg}
+ <div className="p-3 rounded border-l-4 border-rose-500 bg-rose-50 dark:bg-rose-950/20 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-350">
+ <AlertCircle size={14} className="text-rose-500 shrink-0" />{errorMsg}
               </div>
             )}
 
             {/* PROFILE CONTENT */}
             {activeSubTab === 'profile' && (
-              <div className="space-y-6">
+ <div className="space-y-6">
                 <div>
-                  <h3 className="font-sans text-base font-bold" style={{ color: 'var(--text-primary)' }}>Profile Details</h3>
-                  <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Configure your public profile and operator name.</p>
+ <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Profile Details</h3>
+ <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Configure your public profile and operator name.</p>
                 </div>
                 
-                <form onSubmit={handleProfileSave} className="space-y-4 max-w-lg">
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Username</label>
+ <form onSubmit={handleProfileSave} className="space-y-4 max-w-lg">
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>Username</label>
                     <input
                       type="text"
                       readOnly
                       disabled
-                      className="w-full rounded px-3 py-2.5 text-xs outline-none cursor-not-allowed opacity-75"
+ className="w-full rounded px-3 py-2.5 text-xs outline-none cursor-not-allowed opacity-75"
                       style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                       value={loggedInUser.email}
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Full Name</label>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>Full Name</label>
                     <input
                       type="text"
-                      className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
+ className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
                       style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                       value={displayName}
                       onChange={e => setDisplayName(e.target.value)}
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Phone Number</label>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>Phone Number</label>
                     <input
                       type="tel"
                       placeholder="Enter phone number"
-                      className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
+ className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
                       style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                       value={phoneNumber}
                       onChange={e => setPhoneNumber(e.target.value)}
@@ -456,7 +456,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
                   <button
                     type="submit"
-                    className="rounded text-xs font-bold px-5 py-2.5 transition-opacity cursor-pointer mt-2"
+ className="rounded text-xs font-medium px-5 py-2.5 transition-opacity cursor-pointer mt-2"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
                     Save Changes
@@ -467,18 +467,18 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
             {/* EMAIL CONTENT */}
             {activeSubTab === 'email' && (
-              <div className="space-y-6">
+ <div className="space-y-6">
                 <div>
-                  <h3 className="font-sans text-base font-bold" style={{ color: 'var(--text-primary)' }}>Email Preferences</h3>
-                  <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Update your primary communication address.</p>
+ <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Email Preferences</h3>
+ <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Update your primary communication address.</p>
                 </div>
                 
-                <form onSubmit={handleEmailSave} className="space-y-4 max-w-lg">
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Primary Email Address</label>
+ <form onSubmit={handleEmailSave} className="space-y-4 max-w-lg">
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>Primary Email Address</label>
                     <input
                       type="email"
-                      className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
+ className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
                       style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                       value={emailAddress}
                       onChange={e => setEmailAddress(e.target.value)}
@@ -487,7 +487,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
                   <button
                     type="submit"
-                    className="rounded text-xs font-bold px-5 py-2.5 transition-opacity cursor-pointer mt-2"
+ className="rounded text-xs font-medium px-5 py-2.5 transition-opacity cursor-pointer mt-2"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
                     Save Email
@@ -498,29 +498,29 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
             {/* PASSWORD CONTENT */}
             {activeSubTab === 'password' && (
-              <div className="space-y-6">
+ <div className="space-y-6">
                 <div>
-                  <h3 className="font-sans text-base font-bold" style={{ color: 'var(--text-primary)' }}>Change Password</h3>
-                  <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Update your account password regularly to keep your credentials secure.</p>
+ <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Change Password</h3>
+ <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Update your account password regularly to keep your credentials secure.</p>
                 </div>
 
-                <form onSubmit={handlePasswordChange} className="space-y-4 max-w-lg">
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>New Password</label>
+ <form onSubmit={handlePasswordChange} className="space-y-4 max-w-lg">
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>New Password</label>
                     <input
                       type="password" required placeholder="••••••••"
-                      className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
+ className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
                       style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                       value={newPassword}
                       onChange={e => setNewPassword(e.target.value)}
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Confirm Password</label>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>Confirm Password</label>
                     <input
                       type="password" required placeholder="••••••••"
-                      className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
+ className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
                       style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                       value={confirmPassword}
                       onChange={e => setConfirmPassword(e.target.value)}
@@ -529,7 +529,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
                   <button
                     type="submit" disabled={loading}
-                    className="rounded text-xs font-bold px-5 py-2.5 transition-opacity disabled:opacity-50 cursor-pointer mt-2"
+ className="rounded text-xs font-medium px-5 py-2.5 transition-opacity disabled:opacity-50 cursor-pointer mt-2"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
                     {loading ? 'Updating…' : 'Update Password'}
@@ -540,32 +540,32 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
             {/* 2FA CONTENT */}
             {activeSubTab === '2fa' && (
-              <div className="space-y-6">
+ <div className="space-y-6">
                 <div>
-                  <h3 className="font-sans text-base font-bold" style={{ color: 'var(--text-primary)' }}>Two-factor authentication</h3>
-                  <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Add an extra layer of security to your administrator credentials.</p>
+ <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Two-factor authentication</h3>
+ <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Add an extra layer of security to your administrator credentials.</p>
                 </div>
                 
-                <div className="space-y-6">
+ <div className="space-y-6">
                   {recoveryCodes.length > 0 ? (
-                    <div className="p-5 rounded border space-y-4" style={{ borderColor: 'var(--border)' }}>
-                      <div className="p-3 rounded border-l-4 border-amber-500 bg-amber-50 dark:bg-amber-950/20 flex flex-col gap-1 text-xs text-amber-800 dark:text-amber-300">
-                        <div className="flex items-center gap-2 font-bold">
-                          <AlertCircle size={14} className="text-amber-500 shrink-0" />
+ <div className="p-5 rounded border space-y-4" style={{ borderColor: 'var(--border)' }}>
+ <div className="p-3 rounded border-l-4 border-amber-500 bg-amber-50 dark:bg-amber-950/20 flex flex-col gap-1 text-xs text-amber-800 dark:text-amber-300">
+ <div className="flex items-center gap-2 font-medium">
+ <AlertCircle size={14} className="text-amber-500 shrink-0" />
                           <span>Save your 2FA recovery codes!</span>
                         </div>
-                        <p className="mt-1">If you lose your two-factor authentication device, you can use these recovery codes to sign in. These codes will only be shown once. Please write them down or save them in a secure place.</p>
+ <p className="mt-1">If you lose your two-factor authentication device, you can use these recovery codes to sign in. These codes will only be shown once. Please write them down or save them in a secure place.</p>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 p-4 rounded font-mono text-xs font-semibold text-center tracking-wider" style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}>
+ <div className="grid grid-cols-2 gap-2 p-4 rounded font-mono tabular-nums text-xs font-semibold text-center tracking-wider" style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}>
                         {recoveryCodes.map((code, idx) => (
-                          <div key={idx} className="p-2 border rounded" style={{ borderColor: 'var(--border)' }}>
+ <div key={idx} className="p-2 border rounded" style={{ borderColor: 'var(--border)' }}>
                             {code}
                           </div>
                         ))}
                       </div>
 
-                      <div className="flex gap-3">
+ <div className="flex gap-3">
                         <button
                           type="button"
                           onClick={() => {
@@ -577,7 +577,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                             link.click();
                             URL.revokeObjectURL(url);
                           }}
-                          className="rounded text-xs font-bold px-4 py-2 border cursor-pointer flex items-center gap-1.5"
+ className="rounded text-xs font-medium px-4 py-2 border cursor-pointer flex items-center gap-1.5"
                           style={{ borderColor: 'var(--border)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-surface)' }}
                         >
                           <Download size={14} />
@@ -589,7 +589,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                             setRecoveryCodes([]);
                             load2faSetup();
                           }}
-                          className="rounded text-xs font-bold px-4 py-2 cursor-pointer"
+ className="rounded text-xs font-medium px-4 py-2 cursor-pointer"
                           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                         >
                           Close &amp; Continue
@@ -598,12 +598,12 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                     </div>
                   ) : (
                     <>
-                      <div className="p-4 rounded border flex items-center justify-between" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
-                        <div className="space-y-1">
-                          <p className="font-sans text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+ <div className="p-4 rounded border flex items-center justify-between" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
+ <div className="space-y-1">
+ <p className="font-sans text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                             Status: {twoFactorEnabled ? 'Enabled' : 'Disabled'}
                           </p>
-                          <p className="font-sans text-[11px]" style={{ color: 'var(--text-muted)' }}>
+ <p className="font-sans text-[11px]" style={{ color: 'var(--text-muted)' }}>
                             Authenticator App code will be requested upon log in.
                           </p>
                         </div>
@@ -612,7 +612,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                             type="button"
                             onClick={handleDisable2fa}
                             disabled={loading}
-                            className="rounded text-xs font-bold px-4 py-2 border border-rose-600 bg-rose-50 dark:bg-rose-950/20 text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
+ className="rounded text-xs font-medium px-4 py-2 border border-rose-600 bg-rose-50 dark:bg-rose-950/20 text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
                           >
                             {loading ? 'Disabling...' : 'Disable 2FA'}
                           </button>
@@ -620,49 +620,49 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                       </div>
 
                       {!twoFactorEnabled && (
-                        <div className="p-5 rounded border space-y-4" style={{ borderColor: 'var(--border)' }}>
-                          <div className="space-y-1">
-                            <h4 className="font-sans text-xs font-bold" style={{ color: 'var(--text-primary)' }}>Configure Authenticator App</h4>
-                            <p className="font-sans text-[11px]" style={{ color: 'var(--text-muted)' }}>
+ <div className="p-5 rounded border space-y-4" style={{ borderColor: 'var(--border)' }}>
+ <div className="space-y-1">
+ <h4 className="font-sans text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Configure Authenticator App</h4>
+ <p className="font-sans text-[11px]" style={{ color: 'var(--text-muted)' }}>
                               To use an authenticator app, scan the QR code below or enter the shared key into your Google Authenticator or Microsoft Authenticator application.
                             </p>
                           </div>
 
-                          <div className="flex flex-col sm:flex-row items-center gap-6 py-2">
+ <div className="flex flex-col sm:flex-row items-center gap-6 py-2">
                             {qrCodeDataUri ? (
                               <img
                                 src={qrCodeDataUri}
                                 alt="2FA Setup QR Code"
-                                className="w-40 h-40 border p-2 bg-white rounded shadow-sm shrink-0"
+ className="w-40 h-40 border p-2 bg-[var(--bg-surface)] rounded shadow-sm shrink-0"
                               />
                             ) : (
-                              <div className="w-40 h-40 border rounded flex items-center justify-center text-[10px] text-slate-400 font-mono">
+ <div className="w-40 h-40 border rounded flex items-center justify-center text-xs text-[var(--text-muted)] font-mono tabular-nums">
                                 Loading QR Code...
                               </div>
                             )}
                             
-                            <div className="space-y-2">
-                              <p className="font-sans text-xs" style={{ color: 'var(--text-primary)' }}>
+ <div className="space-y-2">
+ <p className="font-sans text-xs" style={{ color: 'var(--text-primary)' }}>
                                 <strong>Shared Secret Key:</strong>
                               </p>
-                              <kbd className="inline-block px-2.5 py-1.5 rounded font-mono text-xs shadow-xs" style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}>
+ <kbd className="inline-block px-2.5 py-1.5 rounded font-mono tabular-nums text-xs shadow-xs" style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}>
                                 {sharedKey || 'Loading key...'}
                               </kbd>
-                              <p className="font-sans text-[10px]" style={{ color: 'var(--text-muted)' }}>
+ <p className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>
                                 Spaces and casing do not matter when entering the key.
                               </p>
                             </div>
                           </div>
 
-                          <form onSubmit={handleVerify2fa} className="space-y-3 pt-2 border-t max-w-sm" style={{ borderColor: 'var(--border)' }}>
-                            <div className="space-y-1.5">
-                              <label className="block text-[10px] font-bold font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Verification Code</label>
+ <form onSubmit={handleVerify2fa} className="space-y-3 pt-2 border-t max-w-sm" style={{ borderColor: 'var(--border)' }}>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>Verification Code</label>
                               <input
                                 type="text"
                                 required
                                 placeholder="Enter 6-digit code"
                                 maxLength={7}
-                                className="w-full rounded px-3 py-2 text-xs outline-none transition-colors font-mono"
+ className="w-full rounded px-3 py-2 text-xs outline-none transition-colors font-mono tabular-nums"
                                 style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                                 value={verificationCode}
                                 onChange={e => setVerificationCode(e.target.value)}
@@ -671,7 +671,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                             <button
                               type="submit"
                               disabled={loading || !verificationCode}
-                              className="rounded text-xs font-bold px-4 py-2 transition-opacity disabled:opacity-50 cursor-pointer"
+ className="rounded text-xs font-medium px-4 py-2 transition-opacity disabled:opacity-50 cursor-pointer"
                               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                             >
                               {loading ? 'Verifying...' : 'Verify and Enable'}
@@ -687,22 +687,22 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
             {/* PERSONAL DATA CONTENT */}
             {activeSubTab === 'personal-data' && isOrgAdmin && (
-              <div className="space-y-6">
+ <div className="space-y-6">
                 <div>
-                  <h3 className="font-sans text-base font-bold" style={{ color: 'var(--text-primary)' }}>Personal Data</h3>
-                  <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Your account contains personal data that you have given us. This page allows you to download or delete that data.</p>
+ <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Personal Data</h3>
+ <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Your account contains personal data that you have given us. This page allows you to download or delete that data.</p>
                 </div>
                 
-                <div className="space-y-4">
-                  <div className="p-4 rounded border space-y-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
-                    <p className="font-sans text-xs" style={{ color: 'var(--text-primary)' }}>
+ <div className="space-y-4">
+ <div className="p-4 rounded border space-y-3" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
+ <p className="font-sans text-xs" style={{ color: 'var(--text-primary)' }}>
                       Deleting this data will permanently remove your account and all associated asset configurations. This action is irreversible.
                     </p>
-                    <div className="flex flex-wrap gap-3">
+ <div className="flex flex-wrap gap-3">
                       <button
                         type="button"
                         onClick={() => setSuccessMsg('Personal data dump download started.')}
-                        className="rounded text-xs font-bold px-4 py-2 border cursor-pointer"
+ className="rounded text-xs font-medium px-4 py-2 border cursor-pointer"
                         style={{ borderColor: 'var(--border)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-surface)' }}
                       >
                         Download Data
@@ -710,7 +710,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                       <button
                         type="button"
                         onClick={() => setIsDeleteModalOpen(true)}
-                        className="rounded text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white px-4 py-2 cursor-pointer transition-colors"
+ className="rounded text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white px-4 py-2 cursor-pointer transition-colors"
                       >
                         Delete Account
                       </button>
@@ -722,27 +722,27 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
             {/* APPEARANCE CONTENT */}
             {activeSubTab === 'appearance' && (
-              <div className="space-y-6">
+ <div className="space-y-6">
                 <div>
-                  <h3 className="font-sans text-base font-bold" style={{ color: 'var(--text-primary)' }}>Appearance &amp; Theme</h3>
-                  <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Select your preferred theme and visual layout palette.</p>
+ <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Appearance &amp; Theme</h3>
+ <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Select your preferred theme and visual layout palette.</p>
                 </div>
 
-                <div className="flex flex-wrap gap-6">
+ <div className="flex flex-wrap gap-6">
                   {THEME_GROUPS.map(group => {
                     const groupThemes = THEMES.filter(t => t.group === group);
                     return (
-                      <div key={group} className="flex-shrink-0">
+ <div key={group} className="flex-shrink-0">
                         {/* Group label */}
                         <p
-                          className="font-mono text-[9px] font-black uppercase tracking-widest mb-3"
+ className="font-mono tabular-nums text-[11px] font-semibold mb-3"
                           style={{ color: 'var(--text-muted)' }}
                         >
                           {group}
                         </p>
 
                         {/* Swatches in a row */}
-                        <div className="flex gap-3">
+ <div className="flex gap-3">
                           {groupThemes.map(theme => (
                             <ThemeSwatch
                               key={theme.id}
@@ -764,16 +764,16 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
             {/* COMMAND SHORTCUTS CONTENT */}
             {activeSubTab === 'shortcuts' && (
-              <div className="space-y-6">
-                <div className="flex items-start justify-between">
+ <div className="space-y-6">
+ <div className="flex items-start justify-between">
                   <div>
-                    <h3 className="font-sans text-base font-bold" style={{ color: 'var(--text-primary)' }}>Command Mode Shortcuts</h3>
-                    <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Type these shortcuts in the terminal to quickly switch between shell modes.</p>
+ <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Command Mode Shortcuts</h3>
+ <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Type these shortcuts in the terminal to quickly switch between shell modes.</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowShortcutHelp(v => !v)}
-                    className="flex items-center gap-1 text-xs px-2 py-1 rounded border"
+ className="flex items-center gap-1 text-xs px-2 py-1 rounded border"
                     style={{ borderColor: 'var(--border)', color: 'var(--text-muted)', backgroundColor: 'var(--bg-app)' }}
                   >
                     <HelpCircle size={13} />
@@ -782,28 +782,28 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                 </div>
 
                 {showShortcutHelp && (
-                  <div className="p-4 rounded-lg border text-xs" style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
-                    <p className="font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Shell Shortcuts</p>
+ <div className="p-4 rounded-lg border text-xs" style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+ <p className="font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Shell Shortcuts</p>
                     <p>These shortcuts are used in the terminal to quickly switch between shell modes. If you type one of these shortcuts into the terminal input, it will select the corresponding command mode (e.g. PowerShell Core, Bash, etc.) without executing any command.</p>
-                    <p className="mt-2">Shortcuts must start with <code className="px-1 rounded" style={{ backgroundColor: 'var(--border)' }}>/</code>. They will be auto-prefixed if you forget.</p>
+ <p className="mt-2">Shortcuts must start with <code className="px-1 rounded" style={{ backgroundColor: 'var(--border)' }}>/</code>. They will be auto-prefixed if you forget.</p>
                   </div>
                 )}
 
-                <form onSubmit={handleShortcutsSave} className="space-y-4">
+ <form onSubmit={handleShortcutsSave} className="space-y-4">
                   {[
                     { label: 'PowerShell Core', value: shortcutPSCore, setter: setShortcutPSCore },
                     { label: 'Windows PowerShell', value: shortcutWinPS, setter: setShortcutWinPS },
                     { label: 'CMD', value: shortcutCMD, setter: setShortcutCMD },
                     { label: 'Bash', value: shortcutBash, setter: setShortcutBash },
                   ].map(({ label, value, setter }) => (
-                    <div key={label} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
-                      <label className="font-sans text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{label}</label>
+ <div key={label} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+ <label className="font-sans text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{label}</label>
                       <input
                         type="text"
                         value={value}
                         onChange={e => setter(e.target.value)}
                         placeholder={`/${label.toLowerCase().replace(' ', '')}`}
-                        className="sm:col-span-2 px-3 py-2 rounded border text-sm font-mono focus:outline-none focus:ring-2"
+ className="sm:col-span-2 px-3 py-2 rounded border text-sm font-mono tabular-nums focus:outline-none focus:ring-2"
                         style={{
                           backgroundColor: 'var(--input-bg)',
                           borderColor: 'var(--border)',
@@ -813,11 +813,11 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                     </div>
                   ))}
 
-                  <div className="pt-2">
+ <div className="pt-2">
                     <button
                       type="submit"
                       disabled={loading}
-                      className="px-5 py-2 rounded font-sans text-sm font-bold transition-colors disabled:opacity-50"
+ className="px-5 py-2 rounded font-sans text-sm font-medium transition-colors disabled:opacity-50"
                       style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                     >
                       {loading ? 'Saving...' : 'Save Shortcuts'}
@@ -829,37 +829,37 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
             {/* AGENT DOWNLOADS CONTENT */}
             {activeSubTab === 'downloads' && (
-              <div className="space-y-6">
+ <div className="space-y-6">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-sans text-base font-bold" style={{ color: 'var(--text-primary)' }}>Telemetry Client Discovery Agent</h3>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">v{agentVersion}</span>
+ <div className="flex items-center gap-2">
+ <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Telemetry Client Discovery Agent</h3>
+ <span className="text-xs font-mono tabular-nums px-2 py-0.5 rounded font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">v{agentVersion}</span>
                   </div>
-                  <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Download the Zepwire Agent to register your target client devices.</p>
+ <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Download the Zepwire Agent to register your target client devices.</p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                  <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
-                    <h4 className="font-bold text-xs" style={{ color: 'var(--text-primary)' }}>Windows</h4>
-                    <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Windows x64 Executable</a>
-                    <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x86/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Windows x86 Executable</a>
-                    <a href={`/api/ClientDownloads/WindowsMsiInstaller/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>Windows Agent MSI (Resident)</a>
-                    <a href={`/api/ClientDownloads/WindowsInstaller/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>PowerShell Installer</a>
+ <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+ <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
+ <h4 className="font-medium text-xs" style={{ color: 'var(--text-primary)' }}>Windows</h4>
+ <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Windows x64 Executable</a>
+ <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x86/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Windows x86 Executable</a>
+ <a href={`/api/ClientDownloads/WindowsMsiInstaller/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>Windows Agent MSI (Resident)</a>
+ <a href={`/api/ClientDownloads/WindowsInstaller/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>PowerShell Installer</a>
                   </div>
-                  <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
-                    <h4 className="font-bold text-xs" style={{ color: 'var(--text-primary)' }}>Linux</h4>
-                    <a href={`/api/ClientDownloads/Desktop/UbuntuDesktop/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Ubuntu Executable</a>
-                    <a href={`/api/ClientDownloads/UbuntuInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Ubuntu Bash Installer</a>
-                    <a href={`/api/ClientDownloads/ManjaroInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Manjaro Bash Installer</a>
+ <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
+ <h4 className="font-medium text-xs" style={{ color: 'var(--text-primary)' }}>Linux</h4>
+ <a href={`/api/ClientDownloads/Desktop/UbuntuDesktop/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Ubuntu Executable</a>
+ <a href={`/api/ClientDownloads/UbuntuInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Ubuntu Bash Installer</a>
+ <a href={`/api/ClientDownloads/ManjaroInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Manjaro Bash Installer</a>
                   </div>
-                  <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
-                    <h4 className="font-bold text-xs" style={{ color: 'var(--text-primary)' }}>macOS</h4>
-                    <a href="/Content/Zepwire-7.8.0-macOS-arm64.pkg" download className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>macOS Apple Silicon PKG Installer</a>
-                    <a href="/Content/Zepwire-7.8.0-macOS-arm64.dmg" download className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS Apple Silicon DMG</a>
-                    <a href="/Content/Zepwire-7.8.0-macOS-x64.pkg" download className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>macOS Intel x64 PKG Installer</a>
-                    <a href="/Content/Zepwire-7.8.0-macOS-x64.dmg" download className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS Intel x64 DMG</a>
-                    <a href={`/api/ClientDownloads/MacOSInstaller-arm64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS arm64 Bash Installer</a>
-                    <a href={`/api/ClientDownloads/MacOSInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS x64 Bash Installer</a>
+ <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
+ <h4 className="font-medium text-xs" style={{ color: 'var(--text-primary)' }}>macOS</h4>
+ <a href="/Content/Zepwire-7.8.0-macOS-arm64.pkg" download className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>macOS Apple Silicon PKG Installer</a>
+ <a href="/Content/Zepwire-7.8.0-macOS-arm64.dmg" download className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS Apple Silicon DMG</a>
+ <a href="/Content/Zepwire-7.8.0-macOS-x64.pkg" download className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>macOS Intel x64 PKG Installer</a>
+ <a href="/Content/Zepwire-7.8.0-macOS-x64.dmg" download className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS Intel x64 DMG</a>
+ <a href={`/api/ClientDownloads/MacOSInstaller-arm64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS arm64 Bash Installer</a>
+ <a href={`/api/ClientDownloads/MacOSInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS x64 Bash Installer</a>
                   </div>
                 </div>
               </div>
@@ -870,21 +870,21 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
       </div>
 
       {isDeleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[#111113] border border-rose-500/30 rounded-xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col p-6 space-y-4">
-            <div className="flex items-center gap-3 text-rose-500">
+ <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+ <div className="bg-[#111113] border border-rose-500/30 rounded-xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col p-6 space-y-4">
+ <div className="flex items-center gap-3 text-rose-500">
               <AlertCircle size={22} />
-              <h3 className="text-base font-bold text-zinc-100">Delete Organization &amp; Account</h3>
+ <h3 className="text-base font-medium text-zinc-100">Delete Organization &amp; Account</h3>
             </div>
-            <p className="text-xs text-zinc-400 leading-relaxed">
-              Are you sure you want to permanently delete your entire organization workspace and account profile (<strong className="text-zinc-200">{loggedInUser?.email}</strong>)? All account credentials, member profiles, and organization asset configurations will be permanently purged from the database. This action is completely irreversible.
+ <p className="text-xs text-zinc-400 leading-relaxed">
+ Are you sure you want to permanently delete your entire organization workspace and account profile (<strong className="text-zinc-200">{loggedInUser?.email}</strong>)? All account credentials, member profiles, and organization asset configurations will be permanently purged from the database. This action is completely irreversible.
             </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
+ <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setIsDeleteModalOpen(false)}
                 disabled={isDeletingAccount}
-                className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+ className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -892,7 +892,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                 type="button"
                 onClick={handleDeleteSelfAccount}
                 disabled={isDeletingAccount}
-                className="px-4 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white rounded transition-colors cursor-pointer flex items-center gap-2"
+ className="px-4 py-2 text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white rounded transition-colors cursor-pointer flex items-center gap-2"
               >
                 {isDeletingAccount ? 'Purging Workspace & Account...' : 'Permanently Delete Full Org & Account'}
               </button>

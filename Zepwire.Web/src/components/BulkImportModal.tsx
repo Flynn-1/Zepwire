@@ -272,7 +272,7 @@ export default function BulkImportModal({ onClose, onImportComplete }: BulkImpor
             </div>
             <div>
               <h2 className="font-sans text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Bulk Import Assets</h2>
-              <p className="font-mono text-[9px] uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>{stepLabels[step]}</p>
+              <p className="font-mono text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>{stepLabels[step]}</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg transition-colors cursor-pointer" style={{ color: 'var(--text-muted)' }}>
@@ -296,7 +296,7 @@ export default function BulkImportModal({ onClose, onImportComplete }: BulkImpor
               </div>
 
               <div className="flex items-center justify-between">
-                <p className="font-mono text-[9px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                <p className="font-mono text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
                   {selectedFields.size} of {ALL_IMPORT_FIELDS.length} fields selected
                 </p>
                 <div className="flex gap-3">
@@ -313,7 +313,7 @@ export default function BulkImportModal({ onClose, onImportComplete }: BulkImpor
                       key={field.key}
                       type="button"
                       onClick={() => toggleField(field.key)}
-                      className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer"
+                      className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer"
                       style={{
                         borderColor: isSelected ? 'var(--accent)' : 'var(--border)',
                         backgroundColor: isSelected ? 'color-mix(in srgb, var(--accent) 8%, transparent)' : 'var(--bg-app)',
@@ -334,7 +334,7 @@ export default function BulkImportModal({ onClose, onImportComplete }: BulkImpor
                           {field.label}
                         </p>
                         {field.required && (
-                          <p className="font-mono text-[8px] uppercase tracking-wider mt-0.5" style={{ color: 'var(--accent)' }}>Required</p>
+                          <p className="font-mono text-[10px] mt-0.5" style={{ color: 'var(--accent)' }}>Required</p>
                         )}
                       </div>
                     </button>
@@ -372,7 +372,7 @@ export default function BulkImportModal({ onClose, onImportComplete }: BulkImpor
                 onDragLeave={() => setDragging(false)}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-12 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3 ${
+                className={`border-2 border-dashed rounded-2xl p-12 text-center cursor-pointer transition-colors flex flex-col items-center justify-center gap-3 ${
                   dragging ? 'border-sky-500 bg-sky-500/5' : 'hover:border-sky-500/50'
                 }`}
                 style={{ borderColor: dragging ? undefined : 'var(--border)', backgroundColor: 'var(--bg-app)' }}
@@ -426,25 +426,25 @@ export default function BulkImportModal({ onClose, onImportComplete }: BulkImpor
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr style={{ backgroundColor: 'var(--bg-app)', borderBottom: '1px solid var(--border)' }}>
-                        <th className="text-left px-3 py-2 font-mono text-[9px] uppercase tracking-wider whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>#</th>
+                        <th className="text-left px-3 py-2 font-mono text-[11px] font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>#</th>
                         {previewCols.map(f => (
-                          <th key={f.key} className="text-left px-3 py-2 font-mono text-[9px] uppercase tracking-wider whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{f.label}</th>
+                          <th key={f.key} className="text-left px-3 py-2 font-mono text-[11px] font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{f.label}</th>
                         ))}
                         {selectedFields.size > 6 && (
-                          <th className="text-left px-3 py-2 font-mono text-[9px] uppercase tracking-wider whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>+{selectedFields.size - 6} more…</th>
+                          <th className="text-left px-3 py-2 font-mono text-[11px] font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>+{selectedFields.size - 6} more…</th>
                         )}
                       </tr>
                     </thead>
                     <tbody>
                       {allRows.map((row, i) => (
                         <tr key={i} style={{ borderBottom: '1px solid var(--border)', backgroundColor: i % 2 === 0 ? 'var(--bg-surface)' : 'var(--bg-app)' }}>
-                          <td className="px-3 py-2 font-mono text-[9px]" style={{ color: 'var(--text-muted)' }}>{i + 1}</td>
+                          <td className="px-3 py-2 font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>{i + 1}</td>
                           {previewCols.map(f => (
                             <td key={f.key} className="px-3 py-2 whitespace-nowrap text-[11px]" style={{ color: 'var(--text-primary)', maxWidth: 150 }}>
                               <span className="block truncate">{row[f.key] || <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>—</span>}</span>
                             </td>
                           ))}
-                          {selectedFields.size > 6 && <td className="px-3 py-2 text-[9px]" style={{ color: 'var(--text-muted)' }}>…</td>}
+                          {selectedFields.size > 6 && <td className="px-3 py-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>…</td>}
                         </tr>
                       ))}
                     </tbody>
@@ -466,13 +466,13 @@ export default function BulkImportModal({ onClose, onImportComplete }: BulkImpor
               </div>
               <div className="flex gap-6">
                 <div className="text-center">
-                  <p className="font-sans text-2xl font-black text-emerald-600">{importResult.created}</p>
-                  <p className="font-mono text-[9px] uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>Created</p>
+                  <p className="font-mono tabular-nums text-2xl font-semibold text-emerald-600">{importResult.created}</p>
+                  <p className="font-mono text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Created</p>
                 </div>
                 <div className="w-px" style={{ backgroundColor: 'var(--border)' }} />
                 <div className="text-center">
-                  <p className="font-sans text-2xl font-black" style={{ color: 'var(--accent)' }}>{importResult.updated}</p>
-                  <p className="font-mono text-[9px] uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>Updated</p>
+                  <p className="font-mono tabular-nums text-2xl font-semibold" style={{ color: 'var(--accent)' }}>{importResult.updated}</p>
+                  <p className="font-mono text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>Updated</p>
                 </div>
               </div>
             </div>
@@ -481,7 +481,7 @@ export default function BulkImportModal({ onClose, onImportComplete }: BulkImpor
 
         {/* Footer */}
         <div className="flex items-center justify-between px-6 py-4 border-t shrink-0" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
-          <p className="font-mono text-[9px]" style={{ color: 'var(--text-muted)' }}>
+          <p className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
             {step === 'fields' && `${selectedFields.size} field${selectedFields.size !== 1 ? 's' : ''} selected`}
             {step === 'upload' && 'Supported format: CSV (.csv)'}
             {step === 'preview' && !hasErrors && `${allRows.length} asset${allRows.length !== 1 ? 's' : ''} ready to import`}

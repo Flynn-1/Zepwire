@@ -100,25 +100,7 @@ export default function Sidebar({
     return sorted.slice(0, 5);
   })();
 
-  const navItems = [
-    { id: 'dashboard', label: 'Home', icon: Home },
-    { id: 'inventory', label: 'Devices', icon: Monitor },
-    { id: 'groups', label: 'Groups', icon: Layers },
-    { id: 'scripts', label: 'Scripts', icon: TerminalSquare },
-    { id: 'remote-control', label: 'Remote Control', icon: Monitor },
-    { id: 'deploy', label: 'Deploy', icon: UploadCloud },
-    { id: 'downloads', label: 'Downloads', icon: CloudDownload },
-    { id: 'user-management', label: 'Users', icon: Users },
-    { id: 'organization', label: 'Organization', icon: Briefcase },
-    { id: 'webhooks', label: 'Webhooks', icon: CloudDownload },
-    { id: 'remediation', label: 'Auto-Remediation', icon: ShieldAlert },
-    { id: 'patching', label: 'Patch Management', icon: Package },
-    { id: 'self-service-apps', label: 'Self Service Apps', icon: Package },
-    { id: 'audit-logs', label: 'Audit Logs', icon: FileText },
-    { id: 'server-tenants', label: 'Tenants Directory', icon: Building2 },
-    { id: 'server-logs', label: 'Server Logs', icon: FileText },
-    { id: 'server-config', label: 'Server Config', icon: Wrench },
-  ].filter(item => {
+  const filterItem = (item: { id: string; label: string; icon: any }) => {
     if (!adminUser.isServerAdmin && (item.id === 'server-logs' || item.id === 'server-config' || item.id === 'server-tenants')) {
       return false;
     }
@@ -127,7 +109,42 @@ export default function Sidebar({
       return allowedTabs.includes(item.id);
     }
     return false;
-  });
+  };
+
+  const navSections = [
+    {
+      title: 'Fleet',
+      items: [
+        { id: 'dashboard', label: 'Home', icon: Home },
+        { id: 'inventory', label: 'Devices', icon: Monitor },
+        { id: 'groups', label: 'Groups', icon: Layers },
+        { id: 'deploy', label: 'Deploy', icon: UploadCloud },
+        { id: 'downloads', label: 'Downloads', icon: CloudDownload },
+      ].filter(filterItem),
+    },
+    {
+      title: 'Operations',
+      items: [
+        { id: 'scripts', label: 'Scripts', icon: TerminalSquare },
+        { id: 'remote-control', label: 'Remote Control', icon: Monitor },
+        { id: 'remediation', label: 'Auto-Remediation', icon: ShieldAlert },
+        { id: 'patching', label: 'Patch Management', icon: Package },
+        { id: 'self-service-apps', label: 'Self Service Apps', icon: Package },
+      ].filter(filterItem),
+    },
+    {
+      title: 'Administration',
+      items: [
+        { id: 'user-management', label: 'Users', icon: Users },
+        { id: 'organization', label: 'Organization', icon: Briefcase },
+        { id: 'webhooks', label: 'Webhooks', icon: CloudDownload },
+        { id: 'audit-logs', label: 'Audit Logs', icon: FileText },
+        { id: 'server-tenants', label: 'Tenants Directory', icon: Building2 },
+        { id: 'server-logs', label: 'Server Logs', icon: FileText },
+        { id: 'server-config', label: 'Server Config', icon: Wrench },
+      ].filter(filterItem),
+    },
+  ].filter(section => section.items.length > 0);
 
   return (
     <>
@@ -164,177 +181,191 @@ export default function Sidebar({
       <aside
         id="sidebar-nav"
         className={`
-          fixed left-0 top-0 h-full w-[180px] z-30
+          fixed left-0 top-0 h-full w-[200px] z-30
           transition-transform duration-300 md:translate-x-0 flex flex-col
           ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
         `}
-        style={{ backgroundColor: 'var(--bg-surface)', borderRight: '1px solid var(--border)' }}
+        style={{ backgroundColor: 'var(--bg-sidebar, var(--bg-surface))', borderRight: '1px solid var(--border)' }}
         aria-label="Main navigation"
       >
         {/* Brand */}
         <div
-          className="flex flex-col justify-center px-5 h-[64px] flex-shrink-0"
-          style={{
-            background: 'linear-gradient(135deg, var(--sidebar-brand-from) 0%, var(--sidebar-brand-to) 100%)',
-          }}
+          className="flex items-center gap-2.5 px-4 h-14 flex-shrink-0"
+          style={{ borderBottom: '1px solid var(--border)' }}
         >
-          <h1 className="font-bold text-[17px] text-white leading-none tracking-tight" style={{ fontStyle: 'italic' }}>Zepwire</h1>
-          <p className="text-[10px] mt-1 leading-none" style={{ color: 'rgba(147,197,253,0.85)' }}>RMM Portal</p>
+          <img src="/ZepwireIcon.png" alt="" className="w-6 h-6 rounded-md shrink-0" />
+          <div className="flex items-baseline gap-2 min-w-0">
+            <h1 className="font-semibold text-[15px] leading-none tracking-tight" style={{ color: 'var(--text-primary)' }}>Zepwire</h1>
+            <span className="text-[11px] font-mono leading-none" style={{ color: 'var(--text-muted)' }}>Console</span>
+          </div>
         </div>
 
         {/* Nav items */}
-        <nav className="flex-1 px-1 py-4 space-y-0.5 overflow-y-auto" aria-label="Primary navigation" style={{ overflowX: 'hidden' }}>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isDeviceScopedTab = currentTab === 'hardware-details' || currentTab.startsWith('device-') || currentTab === 'device-files';
-            const isInventory = item.id === 'inventory';
-            const isActive = isInventory ? (currentTab === 'inventory' || isDeviceScopedTab) : (currentTab === item.id);
+        <nav className="flex-1 px-2 py-2.5 space-y-1 overflow-y-auto" aria-label="Primary navigation" style={{ overflowX: 'hidden' }}>
+          {navSections.map((section, sectionIdx) => (
+            <div key={section.title} className={sectionIdx > 0 ? 'pt-2.5' : ''}>
+              <div className="px-2.5 pb-1 text-[11px] font-medium text-[var(--text-muted)]">
+                {section.title}
+              </div>
+              <div className="space-y-0.5">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  const isDeviceScopedTab = currentTab === 'hardware-details' || currentTab.startsWith('device-') || currentTab === 'device-files';
+                  const isInventory = item.id === 'inventory';
+                  const isActive = isInventory ? (currentTab === 'inventory' || isDeviceScopedTab) : (currentTab === item.id);
 
-            if (isInventory) {
-              return (
-                <div key={item.id} className="space-y-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInventoryExpanded(!inventoryExpanded);
-                      if (!isActive) {
-                        onTabChange('inventory');
-                      }
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs transition-all duration-150 relative text-left group cursor-pointer ${
-                      isActive
-                        ? 'font-semibold'
-                        : 'font-medium text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-                    }`}
-                    style={{
-                      backgroundColor: isActive ? 'var(--sidebar-active-bg)' : 'transparent',
-                      color: isActive ? 'var(--sidebar-active-txt)' : undefined,
-                    }}
-                    aria-label={`Inventory, ${inventoryExpanded ? 'collapse' : 'expand'} submenu`}
-                    aria-current={isActive ? 'page' : undefined}
-                    aria-expanded={inventoryExpanded}
-                  >
-                    {isActive && (
-                      <span
-                        className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full"
-                        style={{ backgroundColor: 'var(--sidebar-active-ind)' }}
+                  if (isInventory) {
+                    return (
+                      <div key={item.id} className="space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInventoryExpanded(!inventoryExpanded);
+                            if (!isActive) {
+                              onTabChange('inventory');
+                            }
+                          }}
+                          className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] transition-colors duration-150 relative text-left group cursor-pointer ${
+                            isActive
+                              ? 'font-medium'
+                              : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                          }`}
+                          style={{
+                            backgroundColor: isActive ? 'var(--sidebar-active-bg)' : 'transparent',
+                            color: isActive ? 'var(--sidebar-active-txt)' : undefined,
+                            boxShadow: isActive ? 'inset 0 1px 0 rgba(255, 255, 255, 0.06)' : undefined,
+                          }}
+                          aria-label={`Inventory, ${inventoryExpanded ? 'collapse' : 'expand'} submenu`}
+                          aria-current={isActive ? 'page' : undefined}
+                          aria-expanded={inventoryExpanded}
+                        >
+                          {isActive && (
+                            <span
+                              className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full"
+                              style={{ backgroundColor: 'var(--sidebar-active-ind)' }}
+                            />
+                          )}
+                          <Icon
+                            size={15}
+                            strokeWidth={1.6}
+                            style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)', flexShrink: 0 }}
+                          />
+                          <span className="flex-1 truncate">{item.label}</span>
+                          {inventoryExpanded ? (
+                            <ChevronDown size={14} style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)' }} />
+                          ) : (
+                            <ChevronRight size={14} style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)' }} />
+                          )}
+                        </button>
+
+                        {/* Sub-items tree */}
+                        {inventoryExpanded && (
+                          <div className="pl-6 space-y-0.5 py-1 text-[11px]">
+                            {/* All */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onSelectAsset) {
+                                  onSelectAsset('', 'inventory');
+                                } else {
+                                  onTabChange('inventory');
+                                }
+                                setMobileMenuOpen(false);
+                              }}
+                              aria-current={currentTab === 'inventory' ? 'page' : undefined}
+                              aria-label="All devices"
+                              className={`w-full text-left py-1.5 px-3 text-xs transition-colors flex items-center relative cursor-pointer rounded-r ${
+                                currentTab === 'inventory'
+                                  ? 'font-semibold border-l-2 pl-2.5 shadow-2xs'
+                                  : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                              }`}
+                              style={{
+                                backgroundColor: currentTab === 'inventory' ? 'var(--sidebar-active-bg)' : 'transparent',
+                                color: currentTab === 'inventory' ? 'var(--sidebar-active-txt)' : undefined,
+                                borderColor: currentTab === 'inventory' ? 'var(--sidebar-active-ind)' : 'transparent',
+                              }}
+                            >
+                              <span className="truncate">All</span>
+                            </button>
+
+                            {/* Recent 5 Devices */}
+                            {displayAssets.map((device) => {
+                              const deviceName = device.hostname || device.brandModel || device.id;
+                              const isSelectedDevice = isDeviceScopedTab && selectedAssetId === device.id;
+                              return (
+                                <button
+                                  key={device.id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (device.id) trackDeviceClick(device.id);
+                                    if (onSelectAsset && device.id) {
+                                      onSelectAsset(device.id, 'hardware-details');
+                                    } else {
+                                      onTabChange('inventory');
+                                    }
+                                    setMobileMenuOpen(false);
+                                  }}
+                                  aria-label={`View device: ${deviceName}`}
+                                  aria-current={isSelectedDevice ? 'page' : undefined}
+                                  className={`w-full text-left py-1.5 px-3 text-xs transition-colors flex items-center relative cursor-pointer rounded-r ${
+                                    isSelectedDevice
+                                      ? 'font-semibold border-l-2 pl-2.5 shadow-2xs'
+                                      : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                                  }`}
+                                  style={{
+                                    backgroundColor: isSelectedDevice ? 'var(--sidebar-active-bg)' : 'transparent',
+                                    color: isSelectedDevice ? 'var(--sidebar-active-txt)' : undefined,
+                                    borderColor: isSelectedDevice ? 'var(--sidebar-active-ind)' : 'transparent',
+                                  }}
+                                >
+                                  <span className="truncate">{deviceName}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => { onTabChange(item.id); setMobileMenuOpen(false); }}
+                      className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] transition-colors duration-150 relative text-left group cursor-pointer ${
+                        isActive
+                          ? 'font-medium'
+                          : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                      }`}
+                      style={{
+                        backgroundColor: isActive ? 'var(--sidebar-active-bg)' : 'transparent',
+                        color: isActive ? 'var(--sidebar-active-txt)' : undefined,
+                        boxShadow: isActive ? 'inset 0 1px 0 rgba(255, 255, 255, 0.06)' : undefined,
+                      }}
+                      aria-label={item.label}
+                      aria-current={isActive ? 'page' : undefined}
+                    >
+                      {isActive && (
+                        <span
+                          className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full"
+                          style={{ backgroundColor: 'var(--sidebar-active-ind)' }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <Icon
+                        size={15}
+                        strokeWidth={1.6}
+                        aria-hidden="true"
+                        style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)', flexShrink: 0 }}
                       />
-                    )}
-                    <Icon
-                      size={16}
-                      style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)', flexShrink: 0 }}
-                    />
-                    <span className="flex-1 font-semibold text-xs">Inventory</span>
-                    {inventoryExpanded ? (
-                      <ChevronDown size={14} style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)' }} />
-                    ) : (
-                      <ChevronRight size={14} style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)' }} />
-                    )}
-                  </button>
-
-                  {/* Sub-items tree */}
-                  {inventoryExpanded && (
-                    <div className="pl-6 space-y-0.5 py-1 text-[11px]">
-                      {/* All */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onSelectAsset) {
-                            onSelectAsset('', 'inventory');
-                          } else {
-                            onTabChange('inventory');
-                          }
-                          setMobileMenuOpen(false);
-                        }}
-                        aria-current={currentTab === 'inventory' ? 'page' : undefined}
-                        aria-label="All devices"
-                        className={`w-full text-left py-1.5 px-3 text-xs transition-all flex items-center relative cursor-pointer rounded-r ${
-                          currentTab === 'inventory'
-                            ? 'font-semibold border-l-2 pl-2.5 shadow-2xs'
-                            : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-                        }`}
-                        style={{
-                          backgroundColor: currentTab === 'inventory' ? 'var(--sidebar-active-bg)' : 'transparent',
-                          color: currentTab === 'inventory' ? 'var(--sidebar-active-txt)' : undefined,
-                          borderColor: currentTab === 'inventory' ? 'var(--sidebar-active-ind)' : 'transparent',
-                        }}
-                      >
-                        <span className="truncate">All</span>
-                      </button>
-
-                      {/* Recent 5 Devices */}
-                      {displayAssets.map((device) => {
-                        const deviceName = device.hostname || device.brandModel || device.id;
-                        const isSelectedDevice = isDeviceScopedTab && selectedAssetId === device.id;
-                        return (
-                          <button
-                            key={device.id}
-                            type="button"
-                            onClick={() => {
-                              if (device.id) trackDeviceClick(device.id);
-                              if (onSelectAsset && device.id) {
-                                onSelectAsset(device.id, 'hardware-details');
-                              } else {
-                                onTabChange('inventory');
-                              }
-                              setMobileMenuOpen(false);
-                            }}
-                            aria-label={`View device: ${deviceName}`}
-                            aria-current={isSelectedDevice ? 'page' : undefined}
-                            className={`w-full text-left py-1.5 px-3 text-xs transition-all flex items-center relative cursor-pointer rounded-r ${
-                              isSelectedDevice
-                                ? 'font-semibold border-l-2 pl-2.5 shadow-2xs'
-                                : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-                            }`}
-                            style={{
-                              backgroundColor: isSelectedDevice ? 'var(--sidebar-active-bg)' : 'transparent',
-                              color: isSelectedDevice ? 'var(--sidebar-active-txt)' : undefined,
-                              borderColor: isSelectedDevice ? 'var(--sidebar-active-ind)' : 'transparent',
-                            }}
-                          >
-                            <span className="truncate">{deviceName}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            }
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => { onTabChange(item.id); setMobileMenuOpen(false); }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs transition-all duration-150 relative text-left group cursor-pointer ${
-                  isActive
-                    ? 'font-semibold'
-                    : 'font-medium text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-                }`}
-                style={{
-                  backgroundColor: isActive ? 'var(--sidebar-active-bg)' : 'transparent',
-                  color: isActive ? 'var(--sidebar-active-txt)' : undefined,
-                }}
-                aria-label={item.label}
-                aria-current={isActive ? 'page' : undefined}
-              >
-                {isActive && (
-                  <span
-                    className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full"
-                    style={{ backgroundColor: 'var(--sidebar-active-ind)' }}
-                    aria-hidden="true"
-                  />
-                )}
-                <Icon
-                  size={16}
-                  aria-hidden="true"
-                  style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)', flexShrink: 0 }}
-                />
-                <span className="flex-1 truncate">{item.label}</span>
-              </button>
-            );
-          })}
+                      <span className="flex-1 truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         {/* Bottom footer — enterprise utility links */}

@@ -441,10 +441,10 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Remote Files
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-amber-500/10 text-amber-500 border-amber-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-amber-500/10 text-amber-500 border-amber-500/20">
                 Remote Explorer
               </span>
             </div>
@@ -457,7 +457,7 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
 
       {/* Main Content Card Container */}
       <div
-        className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-all"
+        className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-colors"
         style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
       >
         
@@ -521,7 +521,7 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
             <button
               onClick={handleUpDirectory}
               disabled={!currentPath}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-40 cursor-pointer transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-40 cursor-pointer transition-colors"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 border: '1px solid var(--border)',
@@ -536,7 +536,7 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
             <button
               onClick={handleStartCreateFolder}
               disabled={loading || !!creatingType}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all border border-amber-500/30 text-amber-500 hover:bg-amber-500/10"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors border border-amber-500/30 text-amber-500 hover:bg-amber-500/10"
               title="Create New Folder"
             >
               <FolderPlus size={14} />
@@ -546,7 +546,7 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
             <button
               onClick={handleStartCreateFile}
               disabled={loading || !!creatingType}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all border border-sky-500/30 text-sky-500 hover:bg-sky-500/10"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors border border-sky-500/30 text-sky-500 hover:bg-sky-500/10"
               title="Create New File"
             >
               <FilePlus size={14} />
@@ -554,7 +554,7 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
             </button>
 
             <label
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all shadow-2xs"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors shadow-2xs"
               style={{
                 backgroundColor: 'var(--text-primary)',
                 color: 'var(--bg-surface)'
@@ -619,7 +619,7 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr
-                  className="font-mono text-[9px] font-black tracking-wider uppercase"
+                  className="font-mono text-[11px] font-semibold "
                   style={{
                     backgroundColor: 'var(--input-bg)',
                     borderBottom: '1px solid var(--border)',
@@ -660,7 +660,7 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
                             }
                           }}
                           onBlur={submitCreate}
-                          className="w-full font-mono text-xs px-2 py-0.5 rounded outline-none shadow-xs transition-all"
+                          className="w-full font-mono text-xs px-2 py-0.5 rounded outline-none shadow-xs transition-colors"
                           style={{
                             backgroundColor: 'var(--bg-surface)',
                             border: '1.5px solid #3b82f6',
@@ -718,7 +718,7 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
                                   }
                                 }}
                                 onBlur={() => submitInlineRename(item)}
-                                className="w-full font-mono text-xs px-2 py-0.5 rounded outline-none shadow-xs transition-all"
+                                className="w-full font-mono text-xs px-2 py-0.5 rounded outline-none shadow-xs transition-colors"
                                 style={{
                                   backgroundColor: 'var(--bg-surface)',
                                   border: '1.5px solid #3b82f6',

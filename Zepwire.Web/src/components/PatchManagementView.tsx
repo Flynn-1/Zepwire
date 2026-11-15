@@ -241,7 +241,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
   // Selected device detailed patches
   const selectedDeviceDetail = devicesWithPatches.find(d => d.deviceId === focusedDeviceId);
 
-  if (loading) return <div className="p-8" style={{ color: 'var(--text-primary)' }}>Loading...</div>;
+ if (loading) return <div className="p-8" style={{ color: 'var(--text-primary)' }}>Loading...</div>;
 
   // Render Inside Laptop Detail View
   if (focusedDeviceId && selectedDeviceDetail) {
@@ -254,33 +254,33 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
     const installedPatches = selectedDeviceDetail.patches.filter(p => p.isInstalled);
 
     return (
-      <div className="w-full space-y-6 animate-fade-in p-2 md:p-4 selection:bg-primary/30" style={{ color: 'var(--text-primary)' }}>
+ <div className="w-full space-y-6 animate-fade-in p-2 md:p-4 selection:bg-primary/30" style={{ color: 'var(--text-primary)' }}>
         
         {/* Back Button and Heading */}
-        <div className="flex items-center gap-3">
+ <div className="flex items-center gap-3">
           <button 
             onClick={() => setFocusedDeviceId(null)}
-            className="p-2 rounded hover:opacity-80 transition-colors flex items-center justify-center"
+ className="p-2 rounded hover:opacity-80 transition-colors flex items-center justify-center"
             style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}
             title="Go back to fleet list"
           >
             <ArrowLeft size={16} />
           </button>
           <div>
-            <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2">
               <span 
-                className={`w-2.5 h-2.5 rounded-full shadow-sm relative shrink-0 ${
+ className={`w-2.5 h-2.5 rounded-full shadow-sm relative shrink-0 ${
                   isOnline ? 'bg-green-500' : 'bg-rose-500'
                 }`}
               >
                 {isOnline && (
-                  <span className="absolute inset-0 rounded-full animate-ping opacity-50 bg-green-500"></span>
+ <span className="absolute inset-0 rounded-full opacity-50 bg-green-500"></span>
                 )}
               </span>
-              <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>{displayName}</h2>
+ <h2 className="text-lg font-medium" style={{ color: 'var(--text-primary)' }}>{displayName}</h2>
             </div>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              IP Address: <span className="font-mono">{deviceIp}</span> &bull; Platform: {osVer}
+ <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+ IP Address: <span className="font-mono tabular-nums">{deviceIp}</span> &bull; Platform: {osVer}
             </p>
           </div>
         </div>
@@ -302,10 +302,10 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
           return (
             <>
               {/* Category Filter Tabs */}
-              <div className="flex items-center gap-2 border-b pb-1" style={{ borderColor: 'var(--border)' }}>
+ <div className="flex items-center gap-2 border-b pb-1" style={{ borderColor: 'var(--border)' }}>
                 <button
                   onClick={() => setActiveCategoryTab('ALL')}
-                  className={`px-3 py-1.5 rounded text-xs font-bold transition-all ${
+ className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
                     activeCategoryTab === 'ALL'
                       ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -315,7 +315,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
                 </button>
                 <button
                   onClick={() => setActiveCategoryTab('OS')}
-                  className={`px-3 py-1.5 rounded text-xs font-bold transition-all ${
+ className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
                     activeCategoryTab === 'OS'
                       ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -325,7 +325,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
                 </button>
                 <button
                   onClick={() => setActiveCategoryTab('APP')}
-                  className={`px-3 py-1.5 rounded text-xs font-bold transition-all ${
+ className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
                     activeCategoryTab === 'APP'
                       ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -337,20 +337,20 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
 
               {/* Upgrade Actions Row */}
               {pendingPatches.length > 0 && (
-                <div className="p-3 rounded flex items-center justify-between gap-4 flex-wrap" style={{ background: 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.2)' }}>
-                  <div className="flex items-center gap-2 text-xs text-amber-400">
+ <div className="p-3 rounded flex items-center justify-between gap-4 flex-wrap" style={{ background: 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.2)' }}>
+ <div className="flex items-center gap-2 text-xs text-amber-400">
                     <Clock size={16} />
                     <span>
                       This device has <strong>{pendingPatches.length}</strong> pending updates
                       {pendingAppCount > 0 && ` (${pendingAppCount} Software, ${pendingOsCount} OS)`}.
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2">
                     {pendingAppCount > 0 && (
                       <button 
                         onClick={() => handleUpgrade(selectedDeviceDetail.deviceId)}
                         disabled={isDeviceDeploying}
-                        className="px-3 py-1 rounded text-xs font-bold transition-all disabled:opacity-50 uppercase tracking-wider"
+ className="px-3 py-1 rounded text-xs font-medium transition-colors disabled:opacity-50 "
                         style={{ background: 'transparent', border: '1px solid var(--accent)', color: 'var(--accent)' }}
                       >
                         {isDeviceDeploying ? 'Software Deployment In Progress...' : `Push All Software Updates (${pendingAppCount})`}
@@ -359,7 +359,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
                     <button 
                       onClick={() => handleUpgrade(selectedDeviceDetail.deviceId)}
                       disabled={isDeviceDeploying}
-                      className="px-3 py-1 rounded text-xs font-bold transition-all disabled:opacity-50 uppercase tracking-wider"
+ className="px-3 py-1 rounded text-xs font-medium transition-colors disabled:opacity-50 "
                       style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
                     >
                       {isDeviceDeploying ? 'Deployment In Progress...' : 'Push All Updates'}
@@ -369,28 +369,28 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
               )}
 
               {/* Patches Details Table */}
-              <div className="rounded overflow-hidden shadow-md" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
-                <div className="p-3 border-b flex justify-between items-center" style={{ borderColor: 'var(--border)', background: 'var(--bg-app)' }}>
-                  <h3 className="font-bold text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+ <div className="rounded overflow-hidden shadow-xs" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <div className="p-3 border-b flex justify-between items-center" style={{ borderColor: 'var(--border)', background: 'var(--bg-app)' }}>
+ <h3 className="font-medium text-xs " style={{ color: 'var(--text-muted)' }}>
                     {activeCategoryTab === 'APP' ? 'Software Updates' : activeCategoryTab === 'OS' ? 'OS Patches' : 'Registered Patches'} ({displayedPatches.length})
                   </h3>
                 </div>
                 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
+ <div className="overflow-x-auto">
+ <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr style={{ background: 'var(--bg-app)', borderBottom: '1px solid var(--border)' }}>
-                        <th className="px-4 py-2.5 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>Application / Patch</th>
-                        <th className="px-4 py-2.5 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>Version</th>
-                        <th className="px-4 py-2.5 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>Type / Severity</th>
-                        <th className="px-4 py-2.5 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>Status</th>
-                        <th className="px-4 py-2.5 font-medium font-label-mono uppercase text-right" style={{ color: 'var(--text-muted)' }}>Action</th>
+ <th className="px-4 py-2.5 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>Application / Patch</th>
+ <th className="px-4 py-2.5 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>Version</th>
+ <th className="px-4 py-2.5 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>Type / Severity</th>
+ <th className="px-4 py-2.5 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>Status</th>
+ <th className="px-4 py-2.5 font-medium font-label-mono text-right" style={{ color: 'var(--text-muted)' }}>Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {displayedPatches.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
+ <td colSpan={5} className="px-4 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
                             No updates found in this category.
                           </td>
                         </tr>
@@ -425,27 +425,27 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
                           const isApp = (patch.patchType || '').toUpperCase() === 'APP' || patch.severity === 'App Update';
 
                           return (
-                            <tr key={patch.id} className="transition-colors" style={{ borderBottom: '1px solid var(--border)' }}
+ <tr key={patch.id} className="transition-colors" style={{ borderBottom: '1px solid var(--border)' }}
                               onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                               onMouseLeave={e => (e.currentTarget.style.background = '')}
                             >
-                              <td className="px-4 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>
+ <td className="px-4 py-3 font-semibold" style={{ color: 'var(--text-primary)' }}>
                                 <div>{patch.patchName}</div>
-                                <div className="text-[10px] font-mono mt-0.5" style={{ color: 'var(--text-muted)' }}>{patchIdValue}</div>
+ <div className="text-xs font-mono tabular-nums mt-0.5" style={{ color: 'var(--text-muted)' }}>{patchIdValue}</div>
                               </td>
-                              <td className="px-4 py-3 font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+ <td className="px-4 py-3 font-mono tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
                                 {patch.availableVersion ? (
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-[10px] text-gray-400">{patch.currentVersion || 'Installed'}</span>
-                                    <span className="text-gray-500">&rarr;</span>
-                                    <span className="font-bold text-green-400">{patch.availableVersion}</span>
+ <div className="flex items-center gap-1.5">
+ <span className="text-xs text-gray-400">{patch.currentVersion || 'Installed'}</span>
+ <span className="text-gray-500">&rarr;</span>
+ <span className="font-medium text-green-400">{patch.availableVersion}</span>
                                   </div>
                                 ) : (
                                   <span>{patch.description || 'Latest'}</span>
                                 )}
                               </td>
-                              <td className="px-4 py-3">
-                                <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
+ <td className="px-4 py-3">
+ <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${
                                   isApp
                                     ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
                                     : patch.severity === 'Critical'
@@ -455,43 +455,43 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
                                   {isApp ? 'Software Update' : patch.severity || 'OS Update'}
                                 </span>
                               </td>
-                              <td className="px-4 py-3">
+ <td className="px-4 py-3">
                                 {patch.isInstalled ? (
-                                  <span className="text-green-400 flex items-center gap-1 font-semibold">
+ <span className="text-green-400 flex items-center gap-1 font-semibold">
                                     <CheckCircle size={12} /> Installed
                                   </span>
                                 ) : isUpgradingThisPatch ? (
-                                  <div className="space-y-1 max-w-[200px]">
-                                    <div className="flex justify-between items-center gap-2 text-[10px] font-bold" style={{ color: 'var(--accent)' }}>
-                                      <span className="flex items-center gap-1 truncate max-w-[140px]" title={currentStatusText}>
-                                        <RefreshCw size={10} className="animate-spin shrink-0" />
+ <div className="space-y-1 max-w-[200px]">
+ <div className="flex justify-between items-center gap-2 text-xs font-medium" style={{ color: 'var(--accent)' }}>
+ <span className="flex items-center gap-1 truncate max-w-[140px]" title={currentStatusText}>
+ <RefreshCw size={10} className="animate-spin shrink-0" />
                                         {currentStatusText}
                                       </span>
-                                      <span className="shrink-0">{currentPercent}%</span>
+ <span className="shrink-0">{currentPercent}%</span>
                                     </div>
-                                    <div className="w-full rounded-full h-1 overflow-hidden" style={{ background: 'var(--border)' }}>
+ <div className="w-full rounded-full h-1 overflow-hidden" style={{ background: 'var(--border)' }}>
                                       <div 
-                                        className="h-1 rounded-full transition-all duration-300"
+ className="h-1 rounded-full transition-colors duration-300"
                                         style={{ width: `${currentPercent}%`, background: 'var(--accent)' }}
                                       ></div>
                                     </div>
                                   </div>
                                 ) : completedDevices.includes(selectedDeviceDetail.deviceId) && (pendingPatches.length === 1 && pendingPatches[0].id === patch.id) ? (
-                                  <span className="text-green-400 flex items-center gap-1 font-bold animate-pulse text-[10px]">
+ <span className="text-green-400 flex items-center gap-1 font-medium text-xs">
                                     <CheckCircle size={12} /> Patch is completed!
                                   </span>
                                 ) : (
-                                  <span className="text-amber-400 flex items-center gap-1 font-semibold">
+ <span className="text-amber-400 flex items-center gap-1 font-semibold">
                                     <Clock size={12} /> Pending
                                   </span>
                                 )}
                               </td>
-                              <td className="px-4 py-3 text-right">
+ <td className="px-4 py-3 text-right">
                                 {!patch.isInstalled && (
                                   <button 
                                     onClick={() => handleSingleUpgrade(selectedDeviceDetail.deviceId, patchIdValue, isApp ? 'App' : 'OS')}
                                     disabled={isUpgradingThisPatch || isDeviceDeploying}
-                                    className="px-2.5 py-1 rounded text-[10px] font-bold transition-all disabled:opacity-50"
+ className="px-2.5 py-1 rounded text-xs font-medium transition-colors disabled:opacity-50"
                                     style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
                                     title={isUpgradingThisPatch ? 'Patch deployment in progress' : `Push upgrade for ${patch.patchName}`}
                                   >
@@ -517,53 +517,53 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
 
   // Render List View
   return (
-    <div className="w-full space-y-4 animate-fade-in p-2 md:p-4 selection:bg-primary/30" style={{ color: 'var(--text-primary)' }}>
+ <div className="w-full space-y-4 animate-fade-in p-2 md:p-4 selection:bg-primary/30" style={{ color: 'var(--text-primary)' }}>
       
       {/* High-Density Metrics Row */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
+ <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* Pending Updates */}
-        <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
-          <div className="flex justify-between items-center mb-1">
-            <span className="text-[10px] font-label-mono uppercase tracking-wider font-medium" style={{ color: 'var(--text-muted)' }}>Pending Updates</span>
-            <span className="text-[14px] font-bold" style={{ color: 'var(--accent)' }}>•</span>
+ <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <div className="flex justify-between items-center mb-1">
+ <span className="text-xs font-label-mono font-medium" style={{ color: 'var(--text-muted)' }}>Pending Updates</span>
+ <span className="text-[14px] font-medium" style={{ color: 'var(--accent)' }}>•</span>
           </div>
-          <div className="flex items-baseline gap-2">
-            <div className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{totalPendingCount}</div>
-            <div className="text-[10px] font-label-mono font-bold" style={{ color: 'var(--accent)' }}>+12 (24h)</div>
+ <div className="flex items-baseline gap-2">
+ <div className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{totalPendingCount}</div>
+ <div className="text-xs font-label-mono font-medium" style={{ color: 'var(--accent)' }}>+12 (24h)</div>
           </div>
         </div>
 
         {/* Critical Patches */}
-        <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid var(--border)' }}>
-          <div className="flex justify-between items-center mb-1">
-            <span className="text-[10px] font-label-mono uppercase tracking-wider font-medium text-rose-400">Critical Patches</span>
-            <AlertTriangle size={14} className="text-rose-400" />
+ <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid var(--border)' }}>
+ <div className="flex justify-between items-center mb-1">
+ <span className="text-xs font-label-mono font-medium text-rose-400">Critical Patches</span>
+ <AlertTriangle size={14} className="text-rose-400" />
           </div>
-          <div className="flex items-baseline gap-2">
-            <div className="text-xl font-bold text-rose-400">{criticalPatchesCount}</div>
-            <div className="text-[10px] bg-rose-500/10 text-rose-400 px-1.5 py-0.5 rounded font-label-mono font-bold">ACTION REQ</div>
+ <div className="flex items-baseline gap-2">
+ <div className="text-xl font-semibold text-rose-400">{criticalPatchesCount}</div>
+ <div className="text-xs bg-rose-500/10 text-rose-400 px-1.5 py-0.5 rounded font-label-mono font-medium">ACTION REQ</div>
           </div>
         </div>
 
         {/* Deploying */}
-        <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
-          <div className="flex justify-between items-center mb-1">
-            <span className="text-[10px] font-label-mono uppercase tracking-wider font-medium" style={{ color: 'var(--text-muted)' }}>Deploying</span>
-            <RefreshCw size={14} className={upgrading ? 'animate-spin' : ''} style={{ color: 'var(--accent)' }} />
+ <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <div className="flex justify-between items-center mb-1">
+ <span className="text-xs font-label-mono font-medium" style={{ color: 'var(--text-muted)' }}>Deploying</span>
+ <RefreshCw size={14} className={upgrading ? 'animate-spin' : ''} style={{ color: 'var(--accent)' }} />
           </div>
-          <div className="flex items-baseline gap-2">
-            <div className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>{activeDeploymentsCount < 10 ? `0${activeDeploymentsCount}` : activeDeploymentsCount}</div>
-            <div className="text-[10px] font-label-mono font-medium" style={{ color: 'var(--text-muted)' }}>NODES ACTIVE</div>
+ <div className="flex items-baseline gap-2">
+ <div className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{activeDeploymentsCount < 10 ? `0${activeDeploymentsCount}` : activeDeploymentsCount}</div>
+ <div className="text-xs font-label-mono font-medium" style={{ color: 'var(--text-muted)' }}>NODES ACTIVE</div>
           </div>
         </div>
       </section>
 
       {/* Advanced Filter Bar */}
-      <section className="p-2 rounded flex flex-col md:flex-row items-center gap-3 w-full" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
-        <div className="relative flex-1 w-full">
-          <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+ <section className="p-2 rounded flex flex-col md:flex-row items-center gap-3 w-full" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <div className="relative flex-1 w-full">
+ <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
           <input 
-            className="w-full rounded py-1 pl-8 pr-3 text-xs focus:outline-none"
+ className="w-full rounded py-1 pl-8 pr-3 text-xs focus:outline-none"
             style={{ background: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
             placeholder="Filter by name, ID, or IP..." 
             type="text"
@@ -571,7 +571,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
-        <div className="flex items-center gap-2 w-full md:w-auto overflow-visible justify-end min-w-[320px]">
+ <div className="flex items-center gap-2 w-full md:w-auto overflow-visible justify-end min-w-[320px]">
           <CustomSelect
             value={osFilter}
             options={[
@@ -595,7 +595,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
         </div>
           <button 
             onClick={() => loadPatches()} 
-            className="p-1 rounded transition-colors"
+ className="p-1 rounded transition-colors"
             style={{ color: 'var(--text-muted)' }}
             title="Refresh"
           >
@@ -604,23 +604,23 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
       </section>
 
       {/* Fleet Table Display */}
-      <div className="rounded overflow-hidden shadow-md" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+ <div className="rounded overflow-hidden shadow-xs" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <div className="overflow-x-auto">
+ <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr style={{ background: 'var(--bg-app)', borderBottom: '1px solid var(--border)' }}>
-                <th className="px-3 py-2 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>Hostname / Serial</th>
-                <th className="px-3 py-2 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>Serial Number</th>
-                <th className="px-3 py-2 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>OS Version</th>
-                <th className="px-3 py-2 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>Last Sync</th>
-                <th className="px-3 py-2 font-medium font-label-mono uppercase" style={{ color: 'var(--text-muted)' }}>Status</th>
-                <th className="px-3 py-2 font-medium font-label-mono uppercase text-right" style={{ color: 'var(--text-muted)' }}>Ops</th>
+ <th className="px-3 py-2 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>Hostname / Serial</th>
+ <th className="px-3 py-2 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>Serial Number</th>
+ <th className="px-3 py-2 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>OS Version</th>
+ <th className="px-3 py-2 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>Last Sync</th>
+ <th className="px-3 py-2 font-medium font-label-mono " style={{ color: 'var(--text-muted)' }}>Status</th>
+ <th className="px-3 py-2 font-medium font-label-mono text-right" style={{ color: 'var(--text-muted)' }}>Ops</th>
               </tr>
             </thead>
             <tbody>
               {filteredDevices.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
+ <td colSpan={6} className="px-3 py-8 text-center" style={{ color: 'var(--text-muted)' }}>
                     No devices match current filters
                   </td>
                 </tr>
@@ -649,7 +649,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
 
                   if (isDevUpgrading) {
                     statusLabel = `UPGRADING (${devPercent}%)`;
-                    statusBadgeStyle = 'bg-sky-950/30 text-sky-400 border-sky-900/40 animate-pulse';
+                    statusBadgeStyle = 'bg-sky-950/30 text-sky-400 border-sky-900/40 ';
                   } else if (hasCritical) {
                     statusLabel = 'CRITICAL';
                     statusBadgeStyle = 'bg-rose-950/30 text-rose-400 border-rose-900/40';
@@ -662,54 +662,54 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
                     <tr 
                       key={dev.deviceId}
                       onClick={() => setFocusedDeviceId(dev.deviceId)}
-                      className="cursor-pointer transition-colors"
+ className="cursor-pointer transition-colors"
                       style={{ borderBottom: '1px solid var(--border)' }}
                       onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-hover)')}
                       onMouseLeave={e => (e.currentTarget.style.background = '')}
                     >
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center gap-2">
+ <td className="px-3 py-2.5">
+ <div className="flex items-center gap-2">
                           <span 
-                            className={`w-2 h-2 rounded-full shadow-sm relative shrink-0 ${
+ className={`w-2 h-2 rounded-full shadow-sm relative shrink-0 ${
                               isOnline ? 'bg-green-500' : 'bg-rose-500'
                             }`}
                             title={isOnline ? "Device is Online" : "Device is Offline"}
                           >
                             {isOnline && (
-                              <span className="absolute inset-0 rounded-full animate-ping opacity-50 bg-green-500"></span>
+ <span className="absolute inset-0 rounded-full opacity-50 bg-green-500"></span>
                             )}
                           </span>
-                          <Laptop size={14} className="shrink-0 text-slate-400" />
-                          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{displayName}</span>
+ <Laptop size={14} className="shrink-0 text-[var(--text-muted)]" />
+ <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{displayName}</span>
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 font-label-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>{serialNum}</td>
-                      <td className="px-3 py-2.5 font-label-mono text-[11px]" style={{ color: 'var(--text-primary)' }}>{osVer}</td>
-                      <td className="px-3 py-2.5" style={{ color: 'var(--text-muted)' }}>{lastSync}</td>
-                      <td className="px-3 py-2.5">
-                        <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border uppercase tracking-tight ${statusBadgeStyle}`}>
+ <td className="px-3 py-2.5 font-label-mono text-xs" style={{ color: 'var(--text-muted)' }}>{serialNum}</td>
+ <td className="px-3 py-2.5 font-label-mono text-[11px]" style={{ color: 'var(--text-primary)' }}>{osVer}</td>
+ <td className="px-3 py-2.5" style={{ color: 'var(--text-muted)' }}>{lastSync}</td>
+ <td className="px-3 py-2.5">
+ <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium border tracking-tight ${statusBadgeStyle}`}>
                           {statusLabel}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 text-right font-semibold" onClick={(e) => e.stopPropagation()}>
+ <td className="px-3 py-2.5 text-right font-semibold" onClick={(e) => e.stopPropagation()}>
                         {isDevUpgrading ? (
-                          <div className="flex flex-col items-end gap-0.5">
-                            <span className="text-[10px] flex items-center gap-1 font-bold" style={{ color: 'var(--accent)' }}>
-                              <RefreshCw size={10} className="animate-spin" />
+ <div className="flex flex-col items-end gap-0.5">
+ <span className="text-xs flex items-center gap-1 font-medium" style={{ color: 'var(--accent)' }}>
+ <RefreshCw size={10} className="animate-spin" />
                               {devPercent}%
                             </span>
-                            <span className="text-[9px] max-w-[120px] truncate" style={{ color: 'var(--text-muted)' }} title={devStatusText}>
+ <span className="text-[11px] max-w-[120px] truncate" style={{ color: 'var(--text-muted)' }} title={devStatusText}>
                               {devStatusText}
                             </span>
                           </div>
                         ) : completedDevices.includes(dev.deviceId) ? (
-                          <span className="text-green-400 flex items-center justify-end gap-1 text-[10px] font-bold">
+ <span className="text-green-400 flex items-center justify-end gap-1 text-xs font-medium">
                             <CheckCircle size={12} /> Patch is completed
                           </span>
                         ) : pendingCount > 0 ? (
                           <button 
                             onClick={() => handleUpgrade(dev.deviceId)}
-                            className="px-2.5 py-0.5 rounded text-[10px] font-bold transition-all"
+ className="px-2.5 py-0.5 rounded text-xs font-medium transition-colors"
                             style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
                           >
                             PUSH
@@ -725,15 +725,15 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
         </div>
 
         {/* Pagination footer */}
-        <div className="p-2 flex justify-between items-center" style={{ background: 'var(--bg-app)', borderTop: '1px solid var(--border)' }}>
-          <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+ <div className="p-2 flex justify-between items-center" style={{ background: 'var(--bg-app)', borderTop: '1px solid var(--border)' }}>
+ <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
             Viewing 1-{filteredDevices.length} of {filteredDevices.length} nodes
           </span>
-          <div className="flex gap-1">
-            <button disabled className="p-1 rounded transition-colors opacity-50 cursor-not-allowed">
+ <div className="flex gap-1">
+ <button disabled className="p-1 rounded transition-colors opacity-50 cursor-not-allowed">
               <ChevronLeft size={16} style={{ color: 'var(--text-muted)' }} />
             </button>
-            <button disabled className="p-1 rounded transition-colors opacity-50 cursor-not-allowed">
+ <button disabled className="p-1 rounded transition-colors opacity-50 cursor-not-allowed">
               <ChevronRight size={16} style={{ color: 'var(--text-muted)' }} />
             </button>
           </div>

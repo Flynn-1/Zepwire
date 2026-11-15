@@ -98,7 +98,7 @@ export default function SystemChangeLogsView({
 
   if (!asset) {
     return (
-      <div className="p-8 text-center" style={{ color: 'var(--text-muted)' }}>
+ <div className="p-8 text-center" style={{ color: 'var(--text-muted)' }}>
         Loading device details...
       </div>
     );
@@ -243,7 +243,7 @@ export default function SystemChangeLogsView({
     const textLower = event.title.toLowerCase();
     if (textLower.includes('uninstall') || textLower.includes('removed') || textLower.includes('deleted')) {
       return (
-        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-500 border border-rose-500/20 flex items-center gap-1 shrink-0">
+ <span className="px-2 py-0.5 rounded text-xs font-medium bg-rose-500/10 text-rose-500 border border-rose-500/20 flex items-center gap-1 shrink-0">
           <Trash2 size={11} />
           <span>Removed</span>
         </span>
@@ -251,7 +251,7 @@ export default function SystemChangeLogsView({
     }
     if (textLower.includes('install') || textLower.includes('added') || textLower.includes('provisioned')) {
       return (
-        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center gap-1 shrink-0">
+ <span className="px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 flex items-center gap-1 shrink-0">
           <CheckCircle2 size={11} />
           <span>Installed</span>
         </span>
@@ -259,14 +259,14 @@ export default function SystemChangeLogsView({
     }
     if (textLower.includes('upgrade') || textLower.includes('update') || textLower.includes('patch')) {
       return (
-        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/10 text-sky-500 border border-sky-500/20 flex items-center gap-1 shrink-0">
+ <span className="px-2 py-0.5 rounded text-xs font-medium bg-sky-500/10 text-sky-500 border border-sky-500/20 flex items-center gap-1 shrink-0">
           <RefreshCw size={11} />
           <span>Upgraded</span>
         </span>
       );
     }
     return (
-      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20 flex items-center gap-1 shrink-0">
+ <span className="px-2 py-0.5 rounded text-xs font-medium bg-amber-500/10 text-amber-500 border border-amber-500/20 flex items-center gap-1 shrink-0">
         <Wrench size={11} />
         <span>{event.status || 'Changed'}</span>
       </span>
@@ -274,54 +274,54 @@ export default function SystemChangeLogsView({
   };
 
   return (
-    <div className="w-full space-y-6" style={{ color: 'var(--text-primary)' }}>
+ <div className="w-full space-y-6" style={{ color: 'var(--text-primary)' }}>
 
       {/* Interactive Breadcrumb Trail Navigation */}
       {onBack && (
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 pb-1 select-none">
+ <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
           <button
             onClick={onBack}
-            className="hover:underline transition-colors cursor-pointer text-sky-600 font-bold"
+ className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium"
             title="Open Device Groups Tab"
           >
             Group
           </button>
-          <span className="text-slate-400 font-mono text-[11px]">\</span>
+ <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
           <button
             onClick={onBack}
-            className="hover:underline transition-colors cursor-pointer text-sky-600 font-bold"
+ className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium"
             title={`Open group view for: ${asset.group || asset.department || 'Unassigned'}`}
           >
             {asset.group || asset.department || 'Unassigned'}
           </button>
-          <span className="text-slate-400 font-mono text-[11px]">\</span>
-          <button onClick={onBack} className="hover:underline transition-colors cursor-pointer text-slate-700 dark:text-slate-200 font-bold">
+ <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
+ <button onClick={onBack} className="hover:underline transition-colors cursor-pointer text-[var(--text-primary)] font-medium">
             {asset.hostname || asset.brandModel || asset.id}
           </button>
-          <span className="text-slate-400 font-mono text-[11px]">\</span>
-          <span className="text-sky-600 font-bold">Change Logs</span>
+ <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
+ <span className="text-sky-600 font-medium">Change Logs</span>
         </div>
       )}
 
       {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
-        <div className="flex items-center gap-4">
+ <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
+ <div className="flex items-center gap-4">
           <div
-            className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
+ className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
             style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
           >
-            <History size={24} className="text-amber-500" />
+ <History size={24} className="text-amber-500" />
           </div>
           <div>
-            <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+ <div className="flex items-center gap-3 mb-1 flex-wrap">
+ <h2 className="font-mono tabular-nums text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 System Change Logs
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-amber-500/10 text-amber-500 border-amber-500/20">
+ <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border bg-amber-500/10 text-amber-500 border-amber-500/20">
                 Audit History
               </span>
             </div>
-            <p className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>
+ <p className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>
               {asset.serial || asset.id} • System Audit Logs
             </p>
           </div>
@@ -330,22 +330,22 @@ export default function SystemChangeLogsView({
 
       {/* Main Content Card Container */}
       <div
-        className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-all"
+ className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-colors"
         style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
       >
 
         {/* Filter & Action Toolbar */}
         <div
-          className="p-4 flex flex-wrap items-center justify-between gap-3 shrink-0"
+ className="p-4 flex flex-wrap items-center justify-between gap-3 shrink-0"
           style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)' }}
         >
-          <div className="flex items-center gap-2 flex-1 min-w-[240px]">
-            <div className="relative flex-1">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+ <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+ <div className="relative flex-1">
+ <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
               <input
                 type="text"
                 placeholder="Search by log title, description, technician..."
-                className="w-full rounded-lg pl-8 pr-3 py-1.5 text-xs outline-none transition-colors"
+ className="w-full rounded-lg pl-8 pr-3 py-1.5 text-xs outline-none transition-colors"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
                   border: '1px solid var(--border)',
@@ -362,15 +362,15 @@ export default function SystemChangeLogsView({
             <button
               onClick={() => fetchSystemActivities()}
               disabled={loading}
-              className="p-2 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+ className="p-2 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
               style={{ color: 'var(--text-muted)' }}
               title="Reload System Logs"
             >
-              <RotateCw size={13} className={loading ? 'animate-spin' : ''} />
+ <RotateCw size={13} className={loading ? 'animate-spin' : ''} />
             </button>
           </div>
 
-          <div className="flex items-center gap-2 min-w-[170px]">
+ <div className="flex items-center gap-2 min-w-[170px]">
             <CustomSelect
               value={filterCategory}
               options={[
@@ -388,22 +388,22 @@ export default function SystemChangeLogsView({
         </div>
 
         {/* Content Body */}
-        <div className="overflow-x-auto min-h-[350px]" style={{ backgroundColor: 'var(--bg-surface)' }}>
+ <div className="overflow-x-auto min-h-[350px]" style={{ backgroundColor: 'var(--bg-surface)' }}>
           {loading ? (
-            <div className="py-20 flex flex-col items-center justify-center gap-3" style={{ color: 'var(--text-muted)' }}>
-              <RotateCw size={28} className="animate-spin text-sky-500" />
-              <span className="text-xs font-semibold">Querying system change logs...</span>
+ <div className="py-20 flex flex-col items-center justify-center gap-3" style={{ color: 'var(--text-muted)' }}>
+ <RotateCw size={28} className="animate-spin text-sky-500" />
+ <span className="text-xs font-semibold">Querying system change logs...</span>
             </div>
           ) : error ? (
-            <div className="py-16 flex flex-col items-center justify-center gap-3 px-8 text-center">
-              <ShieldAlert size={38} className="text-amber-500" />
+ <div className="py-16 flex flex-col items-center justify-center gap-3 px-8 text-center">
+ <ShieldAlert size={38} className="text-amber-500" />
               <div>
-                <p className="text-xs font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Error Loading Change Logs</p>
-                <p className="text-xs max-w-md" style={{ color: 'var(--text-muted)' }}>{error.message}</p>
+ <p className="text-xs font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Error Loading Change Logs</p>
+ <p className="text-xs max-w-md" style={{ color: 'var(--text-muted)' }}>{error.message}</p>
               </div>
               <button
                 onClick={() => fetchSystemActivities()}
-                className="mt-2 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+ className="mt-2 px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                 style={{
                   backgroundColor: 'var(--text-primary)',
                   color: 'var(--bg-surface)'
@@ -413,39 +413,39 @@ export default function SystemChangeLogsView({
               </button>
             </div>
           ) : paginatedEvents.length === 0 ? (
-            <div className="py-20 flex flex-col items-center justify-center gap-2" style={{ color: 'var(--text-muted)' }}>
-              <FileText size={36} className="opacity-40" />
-              <span className="text-sm font-semibold">No change logs found</span>
-              <span className="text-xs opacity-75">No system software or maintenance events match current filters.</span>
+ <div className="py-20 flex flex-col items-center justify-center gap-2" style={{ color: 'var(--text-muted)' }}>
+ <FileText size={36} className="opacity-40" />
+ <span className="text-sm font-semibold">No change logs found</span>
+ <span className="text-xs opacity-75">No system software or maintenance events match current filters.</span>
             </div>
           ) : (
-            <div className="p-4 space-y-3">
+ <div className="p-4 space-y-3">
               {paginatedEvents.map(event => (
                 <div
                   key={event.id}
-                  className="p-4 rounded-xl transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shadow-2xs hover:bg-[var(--bg-hover)]"
+ className="p-4 rounded-xl transition-colors flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shadow-2xs hover:bg-[var(--bg-hover)]"
                   style={{
                     backgroundColor: 'var(--input-bg)',
                     border: '1px solid var(--border)'
                   }}
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <span className="font-bold text-xs" style={{ color: 'var(--text-primary)' }}>{event.title}</span>
+ <div className="space-y-1">
+ <div className="flex items-center gap-2.5 flex-wrap">
+ <span className="font-medium text-xs" style={{ color: 'var(--text-primary)' }}>{event.title}</span>
                       {getEventBadge(event)}
                     </div>
                     {event.description && !event.description.startsWith('Target:') && (
-                      <p className="text-xs m-0" style={{ color: 'var(--text-muted)' }}>{event.description}</p>
+ <p className="text-xs m-0" style={{ color: 'var(--text-muted)' }}>{event.description}</p>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-4 text-[11px] font-mono shrink-0 self-end sm:self-center" style={{ color: 'var(--text-muted)' }}>
-                    <div className="flex items-center gap-1">
-                      <User size={12} className="opacity-60" />
+ <div className="flex items-center gap-4 text-[11px] font-mono tabular-nums shrink-0 self-end sm:self-center" style={{ color: 'var(--text-muted)' }}>
+ <div className="flex items-center gap-1">
+ <User size={12} className="opacity-60" />
                       <span>{event.user}</span>
                     </div>
-                    <div className="flex items-center gap-1">
-                      <Clock size={12} className="opacity-60" />
+ <div className="flex items-center gap-1">
+ <Clock size={12} className="opacity-60" />
                       <span>{event.date}</span>
                     </div>
                   </div>
@@ -457,7 +457,7 @@ export default function SystemChangeLogsView({
 
         {/* Card Footer with Item Count & Pagination */}
         <div
-          className="p-4 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs font-mono"
+ className="p-4 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs font-mono tabular-nums"
           style={{
             backgroundColor: 'var(--input-bg)',
             borderTop: '1px solid var(--border)',
@@ -465,14 +465,14 @@ export default function SystemChangeLogsView({
           }}
         >
           <div>
-            Showing <span className="font-bold" style={{ color: 'var(--text-primary)' }}>{totalItems > 0 ? startIndex + 1 : 0}</span> to <span className="font-bold" style={{ color: 'var(--text-primary)' }}>{endIndex}</span> of <span className="font-bold" style={{ color: 'var(--text-primary)' }}>{totalItems}</span> logs (90-day retention policy)
+ Showing <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{totalItems > 0 ? startIndex + 1 : 0}</span> to <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{endIndex}</span> of <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{totalItems}</span> logs (90-day retention policy)
           </div>
 
-          <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2">
             <button
               onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
               disabled={currentPage === 1 || loading}
-              className="p-1 rounded disabled:opacity-40 transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
+ className="p-1 rounded disabled:opacity-40 transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
             >
               <ChevronLeft size={15} />
             </button>
@@ -482,7 +482,7 @@ export default function SystemChangeLogsView({
             <button
               onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
               disabled={currentPage === totalPages || loading}
-              className="p-1 rounded disabled:opacity-40 transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
+ className="p-1 rounded disabled:opacity-40 transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
             >
               <ChevronRight size={15} />
             </button>

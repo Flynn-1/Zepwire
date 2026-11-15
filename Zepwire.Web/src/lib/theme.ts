@@ -18,34 +18,34 @@ export const THEMES: ThemeDefinition[] = [
     id: 'light',
     label: 'Light',
     group: 'Basics',
-    preview: ['#f8fafc', '#ffffff', '#0f172a', '#1e293b'],
+    preview: ['#f5f7fa', '#ffffff', '#0d9488', '#111827'],
     vars: {
-      '--bg-app':       '#f1f5f9',
+      '--bg-app':       '#f5f7fa',
       '--bg-surface':   '#ffffff',
-      '--bg-sidebar':   '#ffffff',
-      '--border':       '#e2e8f0',
-      '--text-primary': '#0f172a',
-      '--text-muted':   '#64748b',
-      '--accent':       '#0f172a',
+      '--bg-sidebar':   '#eef1f6',
+      '--border':       'rgba(17, 24, 39, 0.09)',
+      '--text-primary': '#111827',
+      '--text-muted':   '#6b7487',
+      '--accent':       '#111827',
       '--accent-fg':    '#ffffff',
-      '--ring':         '#0f172a',
+      '--ring':         '#0d9488',
     }
   },
   {
     id: 'dark',
     label: 'Dark',
     group: 'Basics',
-    preview: ['#0f172a', '#1e293b', '#38bdf8', '#f1f5f9'],
+    preview: ['#0b0d14', '#11141c', '#eef0f5', '#14b8a6'],
     vars: {
-      '--bg-app':       '#0f172a',
-      '--bg-surface':   '#1e293b',
-      '--bg-sidebar':   '#0f172a',
-      '--border':       '#334155',
-      '--text-primary': '#f1f5f9',
-      '--text-muted':   '#94a3b8',
-      '--accent':       '#38bdf8',
-      '--accent-fg':    '#0f172a',
-      '--ring':         '#38bdf8',
+      '--bg-app':       '#0b0d14',
+      '--bg-surface':   '#11141c',
+      '--bg-sidebar':   '#07080d',
+      '--border':       'rgba(238, 240, 245, 0.09)',
+      '--text-primary': '#eef0f5',
+      '--text-muted':   '#7a8296',
+      '--accent':       '#eef0f5',
+      '--accent-fg':    '#0b0d14',
+      '--ring':         '#14b8a6',
     }
   },
   {
@@ -493,16 +493,17 @@ export function applyTheme(themeId: string): void {
   root.style.setProperty('--bg-active', activeOverlay);
   root.style.setProperty('--surface-hover', hoverOverlay);
 
-  // Input background
+  // Input background — distinct surface step from card
   root.style.setProperty('--input-bg', isDark
-    ? bgSurface
-    : '#f8fafc');
+    ? '#1a1e28'
+    : '#eceff4');
 
-  // Accent variants
-  const accentColor = theme.vars['--accent'] ?? '#0f172a';
-  root.style.setProperty('--accent-bg', `color-mix(in srgb, ${accentColor} 12%, transparent)`);
-  root.style.setProperty('--accent-border', `color-mix(in srgb, ${accentColor} 30%, transparent)`);
-  root.style.setProperty('--accent-transparent', `color-mix(in srgb, ${accentColor} 10%, transparent)`);
+  // Accent variants (use ring/signal color for active highlights when accent is off-white)
+  const accentColor = theme.vars['--accent'] ?? '#111827';
+  const signalColor = theme.vars['--ring'] ?? accentColor;
+  root.style.setProperty('--accent-bg', `color-mix(in srgb, ${signalColor} 12%, transparent)`);
+  root.style.setProperty('--accent-border', `color-mix(in srgb, ${signalColor} 30%, transparent)`);
+  root.style.setProperty('--accent-transparent', `color-mix(in srgb, ${signalColor} 10%, transparent)`);
 
   // Text aliases
   root.style.setProperty('--text-secondary', theme.vars['--text-muted'] ?? '#64748b');
@@ -519,14 +520,14 @@ export function applyTheme(themeId: string): void {
     root.style.setProperty('--sidebar-brand-to',   '#0f172a');
   }
 
-  // Sidebar active item — use accent color tinted background
-  root.style.setProperty('--sidebar-active-bg',  `color-mix(in srgb, ${accentColor} 12%, transparent)`);
-  root.style.setProperty('--sidebar-active-txt', accentColor);
-  root.style.setProperty('--sidebar-active-ind', accentColor);
+  // Sidebar active item — crisp raised surface step with signal highlight
+  root.style.setProperty('--sidebar-active-bg',  isDark ? '#1a1e28' : '#ffffff');
+  root.style.setProperty('--sidebar-active-txt', isDark ? '#eef0f5' : '#111827');
+  root.style.setProperty('--sidebar-active-ind', signalColor);
 
   // Sidebar icon/text default
-  root.style.setProperty('--sidebar-icon',      isDark ? 'rgba(255,255,255,0.45)' : '#94a3b8');
-  root.style.setProperty('--sidebar-text',      isDark ? 'rgba(255,255,255,0.75)' : '#475569');
+  root.style.setProperty('--sidebar-icon',      isDark ? '#71717a' : '#64748b');
+  root.style.setProperty('--sidebar-text',      isDark ? '#d4d4d8' : '#334155');
   root.style.setProperty('--sidebar-hover-bg',  isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)');
 
   // Input focus ring uses ring color

@@ -233,6 +233,118 @@ public class OrganizationManagementController : ControllerBase
         return NoContent();
     }
 
+    public class UpdateUserProfileRequest
+    {
+        public string UserId { get; set; } = string.Empty;
+        public string CurrentEmail { get; set; } = string.Empty;
+        public string? FirstName { get; set; }
+        public string? LastName { get; set; }
+        public string? Email { get; set; }
+        public string? Username { get; set; }
+    }
+
+    [HttpPut("UpdateUserProfile")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:view")]
+    public async Task<IActionResult> UpdateUserProfile([FromBody] UpdateUserProfileRequest request)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+
+        ZepwireUser? user = null;
+        if (!string.IsNullOrWhiteSpace(request.UserId))
+        {
+            user = await _userManager.FindByIdAsync(request.UserId.Trim());
+        }
+        if (user == null && !string.IsNullOrWhiteSpace(request.CurrentEmail))
+        {
+            user = await _userManager.FindByEmailAsync(request.CurrentEmail.Trim());
+        }
+        if (user == null || user.OrganizationID != orgId)
+        {
+            return NotFound("User not found in this organization.");
+        }
+
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            var callerResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+            if (callerResult.IsSuccess)
+            {
+                var caller = callerResult.Value;
+                var callerRole = caller.UserOptions?.Role ?? string.Empty;
+                var isCallerAdmin = caller.IsAdministrator ||
+                                    caller.IsServerAdmin ||
+                                    caller.IsRootServerAdmin ||
+                                    string.Equals(callerRole, "System Administrator", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(callerRole, "IT Administrator", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(callerRole, "MSP Administrator", StringComparison.OrdinalIgnoreCase);
+                if (caller.Id != user.Id && !isCallerAdmin)
+                {
+                    return Forbid();
+                }
+            }
+        }
+
+        var trimmedEmail = request.Email?.Trim();
+        if (!string.IsNullOrWhiteSpace(trimmedEmail) &&
+            !string.Equals(user.Email, trimmedEmail, StringComparison.OrdinalIgnoreCase))
+        {
+            var existingByEmail = await _userManager.FindByEmailAsync(trimmedEmail);
+            if (existingByEmail != null && existingByEmail.Id != user.Id)
+            {
+                return BadRequest("That email address is already in use by another user.");
+            }
+            var emailResult = await _userManager.SetEmailAsync(user, trimmedEmail);
+            if (!emailResult.Succeeded)
+            {
+                return BadRequest(string.Join(", ", emailResult.Errors.Select(e => e.Description)));
+            }
+        }
+
+        var trimmedUsername = request.Username?.Trim();
+        if (!string.IsNullOrWhiteSpace(trimmedUsername) &&
+            !string.Equals(user.UserName, trimmedUsername, StringComparison.OrdinalIgnoreCase))
+        {
+            var existingByName = await _userManager.FindByNameAsync(trimmedUsername);
+            if (existingByName != null && existingByName.Id != user.Id)
+            {
+                return BadRequest("That username is already in use by another user.");
+            }
+            var userNameResult = await _userManager.SetUserNameAsync(user, trimmedUsername);
+            if (!userNameResult.Succeeded)
+            {
+                return BadRequest(string.Join(", ", userNameResult.Errors.Select(e => e.Description)));
+            }
+        }
+
+        user.UserOptions ??= new Zepwire.Shared.Models.ZepwireUserOptions();
+        user.UserOptions.FirstName = request.FirstName?.Trim() ?? string.Empty;
+        user.UserOptions.LastName = request.LastName?.Trim() ?? string.Empty;
+        var combinedName = string.Join(" ", new[] { user.UserOptions.FirstName, user.UserOptions.LastName }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (!string.IsNullOrWhiteSpace(combinedName))
+        {
+            user.UserOptions.DisplayName = combinedName;
+        }
+
+        var updateResult = await _userManager.UpdateAsync(user);
+        if (!updateResult.Succeeded)
+        {
+            return BadRequest(string.Join(", ", updateResult.Errors.Select(e => e.Description)));
+        }
+
+        return Ok(new
+        {
+            user.Id,
+            FirstName = user.UserOptions.FirstName,
+            LastName = user.UserOptions.LastName,
+            DisplayName = user.UserOptions.DisplayName,
+            Email = user.Email,
+            UserName = user.UserName
+        });
+    }
+
     [HttpGet("GetRolePermissions")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     public async Task<ActionResult<Zepwire.Server.Models.RolePermissionConfig>> GetRolePermissions()

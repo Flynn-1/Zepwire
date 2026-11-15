@@ -823,29 +823,29 @@ export default function InventoryView({
   };
 
   return (
-    <div className="w-full space-y-4">
+ <div className="w-full space-y-4">
 
       {/* Interactive Breadcrumb Trail Navigation matching Reference Screenshot */}
-      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 pb-1 select-none">
-        <button onClick={() => onTabChange('inventory')} className="hover:underline transition-colors cursor-pointer text-sky-600 font-bold">
+ <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
+ <button onClick={() => onTabChange('inventory')} className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium">
           Devices
         </button>
-        <span className="text-slate-400 font-mono text-[11px]">\</span>
-        <span className="text-slate-700 font-bold">All</span>
+ <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
+ <span className="text-[var(--text-muted)] font-medium">All</span>
       </div>
 
       {/* View Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-sans text-2xl font-bold text-slate-900 tracking-tight">Asset Inventory</h2>
-          <p className="font-sans text-xs text-slate-500 mt-1">Manage and track all hardware assets in circulation.</p>
+          <h2 className="font-sans text-xl font-semibold text-[var(--text-primary)] tracking-tight">Asset Inventory</h2>
+          <p className="font-sans text-xs text-[var(--text-muted)] mt-0.5">Manage and track all hardware assets in circulation.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Bulk actions menu */}
           {selectedAssetIds.size > 0 && (
             <button
               onClick={handleBulkDelete}
-              className="h-9 px-3.5 flex items-center gap-2 bg-rose-50 text-rose-700 hover:bg-rose-100 font-sans text-xs font-semibold rounded border border-rose-200 transition-colors"
+              className="h-9 px-3.5 flex items-center gap-2 bg-rose-500/10 text-rose-500 hover:bg-rose-500/15 font-sans text-xs font-medium rounded-lg border border-rose-500/20 transition-colors cursor-pointer"
               type="button"
               {...deleteProps}
             >
@@ -856,21 +856,21 @@ export default function InventoryView({
 
           <button
             onClick={handleExportCSV}
-            className="h-9 px-4 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-semibold rounded hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
+            className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
             type="button"
             {...exportProps}
           >
-            <Download size={15} />
+            <Download size={14} />
             <span>Export CSV</span>
           </button>
 
           <button
             onClick={() => setShowBulkImport(true)}
-            className="h-9 px-4 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-semibold rounded hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
+            className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
             type="button"
             {...importProps}
           >
-            <Upload size={15} />
+            <Upload size={14} />
             <span>Import CSV</span>
           </button>
 
@@ -879,24 +879,22 @@ export default function InventoryView({
               setSelectedRecordingDevice(null);
               setShowRecordingsModal(true);
             }}
-            className="h-9 px-4 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-semibold rounded hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
+            className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors shadow-xs cursor-pointer"
             type="button"
             title="View Remote Control Session Recordings"
           >
-            <Film size={15} className="text-violet-500" />
+            <Film size={14} className="text-[var(--ring)]" />
             <span>Recordings</span>
           </button>
         </div>
       </div>
 
       {/* Structured Filter Bar */}
-      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg p-4 shadow-3xs">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-
-
+      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-3.5 shadow-xs">
+        <div className="flex flex-wrap items-end gap-3">
           {/* Category Dropdown */}
-          <div className="space-y-1.5">
-            <span className="font-mono text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Category</span>
+          <div className="min-w-[180px] flex-1 space-y-1">
+            <span className="font-sans text-[11px] font-medium text-[var(--text-muted)]">Category</span>
             <CustomSelect
               value={selectedCategory}
               options={categoryOptions}
@@ -908,8 +906,8 @@ export default function InventoryView({
           </div>
 
           {/* Status Dropdown */}
-          <div className="space-y-1.5">
-            <span className="font-mono text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider">Status</span>
+          <div className="min-w-[180px] flex-1 space-y-1">
+            <span className="font-sans text-[11px] font-medium text-[var(--text-muted)]">Status</span>
             <CustomSelect
               value={selectedStatus}
               options={[
@@ -928,7 +926,7 @@ export default function InventoryView({
           <div className="flex gap-2">
             <button
               onClick={handleResetFilters}
-              className="h-9 px-4 flex items-center justify-center bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded hover:bg-[var(--bg-hover)] transition-colors w-full cursor-pointer"
+              className="h-9 px-3.5 flex items-center justify-center bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] font-sans text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
               type="button"
             >
               <RefreshCw size={13} className="mr-1.5" />
@@ -940,15 +938,15 @@ export default function InventoryView({
       </div>
 
       {/* Main Asset Data Box */}
-      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg shadow-3xs flex flex-col overflow-hidden">
-        <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full text-left border-collapse min-w-[900px]">
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg shadow-3xs flex flex-col overflow-hidden">
+ <div className="overflow-x-auto custom-scrollbar">
+ <table className="w-full text-left border-collapse min-w-[900px]">
             <thead>
-              <tr className="bg-[var(--input-bg)] border-b border-[var(--border)]">
-                <th className="px-4 py-2.5 w-11 text-center">
+ <tr className="bg-[var(--input-bg)] border-b border-[var(--border)]">
+ <th className="px-4 py-2.5 w-11 text-center">
                   <input
                     type="checkbox"
-                    className="rounded border-[var(--border)] text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)] w-4 h-4 cursor-pointer"
                     checked={isAllSelected}
                     onChange={(e) => handleSelectAll(e.target.checked)}
                   />
@@ -957,75 +955,75 @@ export default function InventoryView({
                 {/* Hostname Column Header */}
                 <th
                   onClick={() => handleSort('id')}
-                  className="px-4 py-2.5 font-mono text-[10px] font-black text-[var(--text-muted)] tracking-wider uppercase cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
+ className="px-4 py-2.5 font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
                 >
-                  <div className="flex items-center gap-1.5">
+ <div className="flex items-center gap-1.5">
                     <span>Hostname</span>
-                    <span className="text-[var(--text-muted)]">⇅</span>
+ <span className="text-[var(--text-muted)]">⇅</span>
                   </div>
                 </th>
 
                 {/* OS Type Column Header */}
                 <th
                   onClick={() => handleSort('os')}
-                  className="px-4 py-2.5 font-mono text-[10px] font-black text-[var(--text-muted)] tracking-wider uppercase cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
+ className="px-4 py-2.5 font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
                 >
-                  <div className="flex items-center gap-1.5">
+ <div className="flex items-center gap-1.5">
                     <span>OS Type</span>
-                    <span className="text-[var(--text-muted)]">⇅</span>
+ <span className="text-[var(--text-muted)]">⇅</span>
                   </div>
                 </th>
 
                 {/* Device Group Column Header */}
                 <th
                   onClick={() => handleSort('group')}
-                  className="px-4 py-2.5 font-mono text-[10px] font-black text-[var(--text-muted)] tracking-wider uppercase cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
+ className="px-4 py-2.5 font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
                 >
-                  <div className="flex items-center gap-1.5">
+ <div className="flex items-center gap-1.5">
                     <span>Device Group</span>
-                    <span className="text-[var(--text-muted)]">⇅</span>
+ <span className="text-[var(--text-muted)]">⇅</span>
                   </div>
                 </th>
 
                 {/* Serial Column Header */}
                 <th
                   onClick={() => handleSort('serial')}
-                  className="px-4 py-2.5 font-mono text-[10px] font-black text-[var(--text-muted)] tracking-wider uppercase cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
+ className="px-4 py-2.5 font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
                 >
-                  <div className="flex items-center gap-1.5">
+ <div className="flex items-center gap-1.5">
                     <span>Serial Number</span>
-                    <span className="text-[var(--text-muted)]">⇅</span>
+ <span className="text-[var(--text-muted)]">⇅</span>
                   </div>
                 </th>
 
                 {/* Status Column Header */}
                 <th
                   onClick={() => handleSort('status')}
-                  className="px-4 py-2.5 font-mono text-[10px] font-black text-[var(--text-muted)] tracking-wider uppercase cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
+ className="px-4 py-2.5 font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
                 >
-                  <div className="flex items-center gap-1.5">
+ <div className="flex items-center gap-1.5">
                     <span>Status</span>
-                    <span className="text-[var(--text-muted)]">⇅</span>
+ <span className="text-[var(--text-muted)]">⇅</span>
                   </div>
                 </th>
 
                 {/* Last User Header */}
                 <th
                   onClick={() => handleSort('lastUser')}
-                  className="px-4 py-2.5 font-mono text-[10px] font-black text-[var(--text-muted)] tracking-wider uppercase cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
+ className="px-4 py-2.5 font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--bg-hover)] select-none transition-colors"
                 >
-                  <div className="flex items-center gap-1.5">
+ <div className="flex items-center gap-1.5">
                     <span>Last User</span>
-                    <span className="text-[var(--text-muted)]">⇅</span>
+ <span className="text-[var(--text-muted)]">⇅</span>
                   </div>
                 </th>
 
-                <th className="px-4 py-2.5 font-mono text-[10px] font-black text-[var(--text-muted)] tracking-wider uppercase text-right w-20 pr-6">
+ <th className="px-4 py-2.5 font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] text-right w-20 pr-6">
                   Actions
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border)]">
+ <tbody className="divide-y divide-[var(--border)]">
 
               {/* ME-10: Virtual scroll mode (>200 devices) */}
               {useVirtualMode ? (
@@ -1053,7 +1051,7 @@ export default function InventoryView({
                             <div
                               key={asset.id}
                               style={{ position: 'absolute', top: offsetTop, height: VIRTUAL_ROW_HEIGHT, width: '100%', display: 'flex', alignItems: 'center', borderBottom: '1px solid var(--border)' }}
-                              className="hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+ className="hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                               role="row"
                               aria-rowindex={index + 1}
                               onClick={() => onSelectAssetAndTab(asset.id, 'hardware-details')}
@@ -1062,32 +1060,32 @@ export default function InventoryView({
                               <div style={{ width: 48, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
                                 <input
                                   type="checkbox"
-                                  className="rounded border-[var(--border)] text-indigo-600 w-4 h-4 cursor-pointer"
+ className="rounded border-[var(--border)] text-[var(--accent)] w-4 h-4 cursor-pointer"
                                   checked={isChecked}
                                   onChange={(e) => handleSelectRow(asset.id, e.target.checked)}
                                   aria-label={`Select device ${asset.hostname || asset.id}`}
                                 />
                               </div>
-                              <div className="flex-1 min-w-0 flex items-center gap-2 px-2 text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+ <div className="flex-1 min-w-0 flex items-center gap-2 px-2 text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                                 {getOnlineStatus(asset.lastSeen) === 'Online' ? (
-                                  <span className="relative flex h-2 w-2 shrink-0" aria-label="Online">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+ <span className="relative flex h-2 w-2 shrink-0" aria-label="Online">
+ <span className=" absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+ <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
                                   </span>
                                 ) : (
-                                  <span className="h-2 w-2 rounded-full shrink-0 bg-gray-300" aria-label="Offline" />
+ <span className="h-2 w-2 rounded-full shrink-0 bg-gray-300" aria-label="Offline" />
                                 )}
-                                <span className="truncate">{asset.hostname || asset.brandModel || asset.id}</span>
+ <span className="truncate">{asset.hostname || asset.brandModel || asset.id}</span>
                               </div>
-                              <div className="w-28 text-xs truncate hidden md:block px-2" style={{ color: 'var(--text-muted)' }}>
+ <div className="w-28 text-xs truncate hidden md:block px-2" style={{ color: 'var(--text-muted)' }}>
                                 {getOsDisplay(asset).osType}
                               </div>
-                              <div className="w-24 hidden lg:block px-2">
-                                <span className={`text-[10px] px-2 py-0.5 rounded border font-semibold ${badgeStyle}`}>
+ <div className="w-24 hidden lg:block px-2">
+ <span className={`text-xs px-2 py-0.5 rounded border font-semibold ${badgeStyle}`}>
                                   {asset.status || 'Unknown'}
                                 </span>
                               </div>
-                              <div className="w-32 text-xs truncate hidden xl:block px-2" style={{ color: 'var(--text-muted)' }}>
+ <div className="w-32 text-xs truncate hidden xl:block px-2" style={{ color: 'var(--text-muted)' }}>
                                 {asset.assignedTo || '—'}
                               </div>
                             </div>
@@ -1096,7 +1094,7 @@ export default function InventoryView({
                       </div>
                     </div>
                     {/* Virtual scroll status bar */}
-                    <div className="text-center text-[10px] py-1 border-t" style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}>
+ <div className="text-center text-xs py-1 border-t" style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}>
                       Showing all {filteredAssets.length.toLocaleString()} devices (virtual scroll active)
                     </div>
                   </td>
@@ -1105,7 +1103,7 @@ export default function InventoryView({
                 /* Standard paginated mode (<= 200 devices) */
                 paginatedAssets.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-6 py-12 text-center text-[var(--text-muted)] font-sans text-xs">
+ <td colSpan={8} className="px-6 py-12 text-center text-[var(--text-muted)] font-sans text-xs">
                       No hardware assets match the selected criteria. Try adjusting your search query or filters.
                     </td>
                   </tr>
@@ -1136,95 +1134,95 @@ export default function InventoryView({
                     return (
                       <tr
                         key={asset.id}
-                        className="hover:bg-[var(--bg-hover)] transition-colors group relative cursor-pointer"
+ className="hover:bg-[var(--bg-hover)] transition-colors group relative cursor-pointer"
                         onClick={() => onSelectAssetAndTab(asset.id, 'hardware-details')}
                       >
                         {/* Checkbox column */}
                         <td
-                          className="px-4 py-3 text-center"
+ className="px-4 py-3 text-center"
                           onClick={(e) => e.stopPropagation()} // Stop row level selection details click trigger
                         >
                           <input
                             type="checkbox"
-                            className="rounded border-[var(--border)] text-indigo-600 focus:ring-indigo-500 w-4 h-4 cursor-pointer"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)] w-4 h-4 cursor-pointer"
                             checked={isChecked}
                             onChange={(e) => handleSelectRow(asset.id, e.target.checked)}
                           />
                         </td>
 
                         {/* Hostname Column */}
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5">
+ <td className="px-4 py-3">
+ <div className="flex items-center gap-1.5">
                             {getOnlineStatus(asset.lastSeen) === 'Online' ? (
-                              <span className="relative flex h-2 w-2 shrink-0">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" title="Online (Active)"></span>
+ <span className="relative flex h-2 w-2 shrink-0">
+ <span className=" absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+ <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" title="Online (Active)"></span>
                               </span>
                             ) : (
-                              <span className="inline-flex rounded-full h-2 w-2 bg-slate-500 shrink-0" title="Offline (Inactive)"></span>
+ <span className="inline-flex rounded-full h-2 w-2 bg-slate-500 shrink-0" title="Offline (Inactive)"></span>
                             )}
-                            <span className="font-mono text-xs text-[var(--text-primary)] font-bold hover:text-sky-500 underline decoration-slate-500/40 decoration-dotted underline-offset-4 transition-colors">
+ <span className="font-mono tabular-nums text-xs text-[var(--text-primary)] font-medium hover:text-sky-500 underline decoration-slate-500/40 decoration-dotted underline-offset-4 transition-colors">
                               {asset.hostname || asset.id}
                             </span>
                           </div>
                         </td>
 
                         {/* OS Type Display */}
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col">
-                            <span className="font-sans text-xs font-bold text-[var(--text-primary)] leading-tight flex items-center gap-1.5">
+ <td className="px-4 py-3">
+ <div className="flex flex-col">
+ <span className="font-sans text-xs font-medium text-[var(--text-primary)] leading-tight flex items-center gap-1.5">
                               {getOsDisplay(asset).osType}
                             </span>
-                            <span className="font-sans text-[11px] text-[var(--text-muted)] mt-0.5 leading-none">
+ <span className="font-sans text-[11px] text-[var(--text-muted)] mt-0.5 leading-none">
                               {getOsDisplay(asset).detail}
                             </span>
                           </div>
                         </td>
 
                         {/* Device Group Column */}
-                        <td className="px-4 py-3">
+ <td className="px-4 py-3">
                           {asset.group ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                              <Layers size={12} className="text-indigo-400 shrink-0" />
+ <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+ <Layers size={12} className="text-indigo-400 shrink-0" />
                               <span>{asset.group}</span>
                             </span>
                           ) : (
-                            <span className="font-sans text-xs text-[var(--text-muted)] italic">
+ <span className="font-sans text-xs text-[var(--text-muted)] italic">
                               Unassigned
                             </span>
                           )}
                         </td>
 
                         {/* Serial Display */}
-                        <td className="px-4 py-3">
-                          <span className="font-mono text-xs text-[var(--text-muted)] font-medium">
+ <td className="px-4 py-3">
+ <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] font-medium">
                             {asset.serial}
                           </span>
                         </td>
 
                         {/* Status Badging Column (Online / Offline Telemetry) */}
-                        <td className="px-4 py-3">
+ <td className="px-4 py-3">
                           {getOnlineStatus(asset.lastSeen) === 'Online' ? (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20">
+ <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[11px] font-medium border bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20">
                               Online
                             </span>
                           ) : (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]">
+ <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[11px] font-medium border bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]">
                               Offline
                             </span>
                           )}
                         </td>
 
                         {/* Last User Column */}
-                        <td className="px-4 py-3">
-                          <span className="font-mono text-xs text-[var(--text-muted)] font-semibold italic">
+ <td className="px-4 py-3">
+ <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] font-semibold italic">
                             {asset.lastUser || (asset.status === 'Assigned' ? asset.assignedTo : 'Unassigned')}
                           </span>
                         </td>
 
                         {/* Actions dot dropdown element */}
                         <td
-                          className="px-4 py-3 text-right pr-6 relative"
+ className="px-4 py-3 text-right pr-6 relative"
                           onClick={(e) => e.stopPropagation()} // Prevent row selection trigger
                         >
                           <button
@@ -1250,7 +1248,7 @@ export default function InventoryView({
                               setMenuAnchorRect({ top, left });
                               setActiveActionsMenuId(asset.id);
                             }}
-                            className="p-1 text-slate-400 hover:text-slate-800 rounded transition-colors cursor-pointer"
+ className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded transition-colors cursor-pointer"
                             style={{ background: 'transparent', border: 'none' }}
                             title="Actions menu"
                             type="button"
@@ -1263,7 +1261,7 @@ export default function InventoryView({
                             <>
                               {/* Backdrop dismissal overlay */}
                               <div
-                                className="fixed inset-0 z-[99998]"
+ className="fixed inset-0 z-[99998]"
                                 onClick={() => setActiveActionsMenuId(null)}
                               />
                               <div
@@ -1275,11 +1273,11 @@ export default function InventoryView({
                                   maxHeight: 'calc(100vh - 20px)',
                                   zIndex: 99999
                                 }}
-                                className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-2xl py-1.5 text-left text-xs text-[var(--text-primary)] animate-in fade-in duration-100 overflow-y-auto custom-scrollbar"
+ className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-2xl py-1.5 text-left text-xs text-[var(--text-primary)] animate-in fade-in duration-100 overflow-y-auto custom-scrollbar"
                               >
                                 {/* Section: Remote Actions */}
-                                <div className="px-3.5 py-1.5 mb-0.5">
-                                  <span className="font-mono text-[9px] font-black text-[var(--text-muted)] uppercase tracking-widest block">Remote Actions</span>
+ <div className="px-3.5 py-1.5 mb-0.5">
+ <span className="font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] block">Remote Actions</span>
                                 </div>
 
                                 {!chatProps.disabled && (
@@ -1288,12 +1286,12 @@ export default function InventoryView({
                                       handleStartChat(asset);
                                       setActiveActionsMenuId(null);
                                     }}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                                     type="button"
                                     {...chatProps}
                                   >
-                                    <MessageSquare size={13} className="text-blue-500 shrink-0" />
-                                    <span className="font-medium">Chat</span>
+ <MessageSquare size={13} className="text-blue-500 shrink-0" />
+ <span className="font-medium">Chat</span>
                                   </button>
                                 )}
 
@@ -1304,12 +1302,12 @@ export default function InventoryView({
                                       setActiveActionsMenuId(null);
                                     }}
                                     disabled={rcLoading === asset.id || remoteControlProps.disabled}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors disabled:opacity-50 cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors disabled:opacity-50 cursor-pointer"
                                     type="button"
                                     {...remoteControlProps}
                                   >
-                                    {rcLoading === asset.id ? <Loader2 size={13} className="text-sky-500 animate-spin shrink-0" /> : <Monitor size={13} className="text-sky-500 shrink-0" />}
-                                    <span className="font-medium">Remote Control</span>
+ {rcLoading === asset.id ? <Loader2 size={13} className="text-sky-500 animate-spin shrink-0" /> : <Monitor size={13} className="text-sky-500 shrink-0" />}
+ <span className="font-medium">Remote Control</span>
                                   </button>
                                 )}
 
@@ -1320,12 +1318,12 @@ export default function InventoryView({
                                       setActiveActionsMenuId(null);
                                     }}
                                     disabled={rcLoading === asset.id || viewOnlyProps.disabled}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors disabled:opacity-50 cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors disabled:opacity-50 cursor-pointer"
                                     type="button"
                                     {...viewOnlyProps}
                                   >
-                                    <Eye size={13} className="text-[var(--text-muted)] shrink-0" />
-                                    <span className="font-medium">View Only</span>
+ <Eye size={13} className="text-[var(--text-muted)] shrink-0" />
+ <span className="font-medium">View Only</span>
                                   </button>
                                 )}
 
@@ -1335,11 +1333,11 @@ export default function InventoryView({
                                     setShowRecordingsModal(true);
                                     setActiveActionsMenuId(null);
                                   }}
-                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                                   type="button"
                                 >
-                                  <Film size={13} className="text-violet-500 shrink-0" />
-                                  <span className="font-medium">Recordings</span>
+ <Film size={13} className="text-violet-500 shrink-0" />
+ <span className="font-medium">Recordings</span>
                                 </button>
 
                                 {!wakeProps.disabled && (
@@ -1348,12 +1346,12 @@ export default function InventoryView({
                                       handleWake(asset);
                                       setActiveActionsMenuId(null);
                                     }}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                                     type="button"
                                     {...wakeProps}
                                   >
-                                    <Zap size={13} className="text-amber-500 shrink-0" />
-                                    <span className="font-medium">Wake</span>
+ <Zap size={13} className="text-amber-500 shrink-0" />
+ <span className="font-medium">Wake</span>
                                   </button>
                                 )}
 
@@ -1363,20 +1361,20 @@ export default function InventoryView({
                                       handleUploadFile(asset);
                                       setActiveActionsMenuId(null);
                                     }}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                                     type="button"
                                     {...uploadProps}
                                   >
-                                    <Upload size={13} className="text-emerald-500 shrink-0" />
-                                    <span className="font-medium">Upload File</span>
+ <Upload size={13} className="text-emerald-500 shrink-0" />
+ <span className="font-medium">Upload File</span>
                                   </button>
                                 )}
 
-                                <div className="h-px bg-[var(--border)] my-1" />
+ <div className="h-px bg-[var(--border)] my-1" />
 
                                 {/* Section: Asset Management */}
-                                <div className="px-3.5 py-1.5 mb-0.5">
-                                  <span className="font-mono text-[9px] font-black text-[var(--text-muted)] uppercase tracking-widest block">Asset Management</span>
+ <div className="px-3.5 py-1.5 mb-0.5">
+ <span className="font-mono tabular-nums text-[11px] font-medium text-[var(--text-muted)] block">Asset Management</span>
                                 </div>
 
                                 <button
@@ -1384,14 +1382,14 @@ export default function InventoryView({
                                     onSelectAssetAndTab(asset.id, 'hardware-details');
                                     setActiveActionsMenuId(null);
                                   }}
-                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                                   type="button"
                                 >
-                                  <Eye size={13} className="text-[var(--text-muted)] shrink-0" />
-                                  <span className="font-medium">View Details</span>
+ <Eye size={13} className="text-[var(--text-muted)] shrink-0" />
+ <span className="font-medium">View Details</span>
                                 </button>
 
-                                <div className="h-px bg-[var(--border)] my-1" />
+ <div className="h-px bg-[var(--border)] my-1" />
 
                                 {!uninstallProps.disabled && (
                                   <button
@@ -1399,11 +1397,11 @@ export default function InventoryView({
                                       handleUninstall(asset);
                                       setActiveActionsMenuId(null);
                                     }}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-rose-500 hover:bg-rose-500/10 transition-colors font-medium cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-rose-500 hover:bg-rose-500/10 transition-colors font-medium cursor-pointer"
                                     type="button"
                                     {...uninstallProps}
                                   >
-                                    <PackageX size={13} className="shrink-0" />
+ <PackageX size={13} className="shrink-0" />
                                     <span>Uninstall Agent</span>
                                   </button>
                                 )}
@@ -1414,10 +1412,10 @@ export default function InventoryView({
                                       setDeleteConfirmTargetId(asset.id);
                                       setActiveActionsMenuId(null);
                                     }}
-                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-rose-500 hover:bg-rose-500/10 transition-colors font-medium cursor-pointer"
+ className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-rose-500 hover:bg-rose-500/10 transition-colors font-medium cursor-pointer"
                                     type="button"
                                   >
-                                    <Trash2 size={13} className="shrink-0" />
+ <Trash2 size={13} className="shrink-0" />
                                     <span>Delete Record</span>
                                   </button>
                                 )}
@@ -1438,12 +1436,12 @@ export default function InventoryView({
         </div>
 
         {/* Dynamic Pagination Footer */}
-        <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 border-t border-[var(--border)] bg-[var(--bg-surface)] gap-4">
+ <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 border-t border-[var(--border)] bg-[var(--bg-surface)] gap-4">
 
           {/* Sizing indicators info */}
-          <div className="flex items-center gap-2">
-            <span className="font-sans text-xs text-[var(--text-muted)]">Showing</span>
-            <div className="w-20">
+ <div className="flex items-center gap-2">
+ <span className="font-sans text-xs text-[var(--text-muted)]">Showing</span>
+ <div className="w-20">
               <CustomSelect
                 value={String(pageSize)}
                 options={[
@@ -1457,17 +1455,17 @@ export default function InventoryView({
                 }}
               />
             </div>
-            <span className="font-sans text-xs text-[var(--text-muted)]">of {filteredAssets.length} results</span>
+ <span className="font-sans text-xs text-[var(--text-muted)]">of {filteredAssets.length} results</span>
           </div>
 
           {/* Navigation Action Buttons pagination */}
-          <div className="flex items-center gap-1 select-none">
+ <div className="flex items-center gap-1 select-none">
 
             {/* Prev button */}
             <button
               onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
               disabled={currentPage === 1}
-              className="p-1.5 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-all disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
+ className="p-1.5 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
               type="button"
               title="Previous Page"
             >
@@ -1483,7 +1481,7 @@ export default function InventoryView({
 
               if (!isFirstOrLast && !isNearSelected) {
                 if (pageIdx === 2 || pageIdx === totalPages - 1) {
-                  return <span key={pageIdx} className="text-[var(--text-muted)] px-1 text-xs font-bold">...</span>;
+ return <span key={pageIdx} className="text-[var(--text-muted)] px-1 text-xs font-medium">...</span>;
                 }
                 return null;
               }
@@ -1492,10 +1490,10 @@ export default function InventoryView({
                 <button
                   key={pageIdx}
                   onClick={() => setCurrentPage(pageIdx)}
-                  className={`
-                    w-8 h-8 flex items-center justify-center font-sans text-xs font-bold rounded transition-all duration-200 cursor-pointer
+ className={`
+                    w-8 h-8 flex items-center justify-center font-sans text-xs font-medium rounded transition-colors duration-200 cursor-pointer
                     ${currentPage === pageIdx
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-[var(--accent)] text-white'
                       : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                     }
                   `}
@@ -1510,7 +1508,7 @@ export default function InventoryView({
             <button
               onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
               disabled={currentPage === totalPages}
-              className="p-1.5 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-all disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
+ className="p-1.5 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
               type="button"
               title="Next Page"
             >
@@ -1531,32 +1529,32 @@ export default function InventoryView({
           const offlineCount = selectedCount - onlineCount;
 
           return (
-            <section className="bg-[#2d2d2d] rounded-md shadow-md flex flex-col overflow-hidden border border-[#3e3e42] mt-6">
+ <section className="bg-[#2d2d2d] rounded-md shadow-xs flex flex-col overflow-hidden border border-[#3e3e42] mt-6">
               {/* Terminal Header */}
-              <div className="flex items-center justify-between bg-[#1e1e1e] text-slate-300 px-3 py-2 border-b border-[#3e3e42] text-xs">
-                <div className="flex items-center gap-2 font-semibold">
+ <div className="flex items-center justify-between bg-[#1e1e1e] text-slate-300 px-3 py-2 border-b border-[#3e3e42] text-xs">
+ <div className="flex items-center gap-2 font-semibold">
                   <Terminal size={14} />
                   <span>Remote Diagnostic Terminal ({selectedCount} selected)</span>
                 </div>
-                <div className="flex items-center gap-4">
+ <div className="flex items-center gap-4">
                   {onlineCount === 1 && !isInteractiveSessionActive && (
                     <button
                       onClick={() => setIsInteractiveSessionActive(true)}
-                      className="px-3 py-1 bg-[#007acc] hover:bg-[#005f9e] text-white font-bold rounded shadow transition-colors flex items-center gap-1.5"
+ className="px-3 py-1 bg-[#007acc] hover:bg-[#005f9e] text-white font-medium rounded shadow transition-colors flex items-center gap-1.5"
                     >
                       <Terminal size={12} /> Connect Interactive Terminal
                     </button>
                   )}
-                  <div className="flex items-center gap-1.5">
-                    <span className={`w-2 h-2 rounded-full ${onlineCount > 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                    <span className="font-mono text-[10px] text-slate-400">
+ <div className="flex items-center gap-1.5">
+ <span className={`w-2 h-2 rounded-full ${onlineCount > 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+ <span className="font-mono tabular-nums text-xs text-[var(--text-muted)]">
                       {onlineCount} Online {offlineCount > 0 ? `| ${offlineCount} Offline` : ''}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSelectedAssetIds(new Set())}
-                    className="flex items-center gap-1 text-slate-400 hover:text-white transition-colors"
+ className="flex items-center gap-1 text-[var(--text-muted)] hover:text-white transition-colors"
                   >
                     <span>Deselect All</span>
                   </button>
@@ -1564,9 +1562,9 @@ export default function InventoryView({
               </div>
 
               {/* Terminal Output */}
-              <div ref={terminalContainerRef} className="p-4 font-mono text-[13px] h-[300px] overflow-y-auto whitespace-pre-wrap flex flex-col gap-0.5 relative text-left">
+ <div ref={terminalContainerRef} className="p-4 font-mono tabular-nums text-[13px] h-[300px] overflow-y-auto whitespace-pre-wrap flex flex-col gap-0.5 relative text-left">
                 {isInteractiveSessionActive ? (
-                  <div className="absolute inset-0 z-10 bg-[#1e1e1e]">
+ <div className="absolute inset-0 z-10 bg-[#1e1e1e]">
                     <InteractiveTerminal
                       deviceId={onlineAssets[0].id}
                       shellMode={shellMode}
@@ -1578,20 +1576,20 @@ export default function InventoryView({
                   <>
                     {terminalOutput.map(function (line, i) {
                       if (line.cls === 'font-weight-bold') {
-                        return <div key={i} className="text-white font-bold mt-2">{line.text}</div>;
+ return <div key={i} className="text-white font-medium mt-2">{line.text}</div>;
                       }
                       if (line.cls === 'text-danger') {
-                        return <div key={i} className="text-rose-400">{line.text}</div>;
+ return <div key={i} className="text-rose-400">{line.text}</div>;
                       }
                       if (line.cls === 'text-info') {
-                        return <div key={i} className="text-[#4ec9b0]">{line.text}</div>;
+ return <div key={i} className="text-[#4ec9b0]">{line.text}</div>;
                       }
-                      return <div key={i} className="text-[#569cd6]">{line.text || <>&nbsp;</>}</div>;
+ return <div key={i} className="text-[#569cd6]">{line.text || <>&nbsp;</>}</div>;
                     })}
 
                     {isExecutingCommand && (
-                      <div className="flex items-center gap-2 text-[#6a9955] mt-2">
-                        <div className="w-1.5 h-3 bg-[#6a9955] animate-pulse" /> Running...
+ <div className="flex items-center gap-2 text-[#6a9955] mt-2">
+ <div className="w-1.5 h-3 bg-[#6a9955] " /> Running...
                       </div>
                     )}
                     <div ref={terminalEndRef} />
@@ -1618,7 +1616,7 @@ export default function InventoryView({
                             { text: '', cls: '' },
                           ]);
                         }}
-                        className="absolute top-2.5 right-4 px-3 py-1 bg-transparent hover:bg-slate-700 text-slate-400 hover:text-slate-200 text-xs rounded border border-slate-700 transition-colors cursor-pointer"
+ className="absolute top-2.5 right-4 px-3 py-1 bg-transparent hover:bg-slate-700 text-[var(--text-muted)] hover:text-slate-200 text-xs rounded border border-slate-700 transition-colors cursor-pointer"
                       >
                         Clear Log
                       </button>
@@ -1628,19 +1626,19 @@ export default function InventoryView({
               </div>
 
               {/* Terminal Input Bar */}
-              <div className="p-2 bg-[#252526] border-t border-[#454545] flex items-center gap-2 rounded-b-md">
+ <div className="p-2 bg-[#252526] border-t border-[#454545] flex items-center gap-2 rounded-b-md">
                 <button
-                  className="bg-[#454545] hover:bg-[#505050] text-white px-3 py-1.5 rounded shadow-sm text-sm font-bold transition-colors disabled:opacity-40"
+ className="bg-[#454545] hover:bg-[#505050] text-white px-3 py-1.5 rounded shadow-sm text-sm font-medium transition-colors disabled:opacity-40"
                   disabled={isInteractiveSessionActive}
                 >
                   ?
                 </button>
-                <div className={`w-32 ${isInteractiveSessionActive ? 'opacity-40 pointer-events-none' : ''}`}>
+ <div className={`w-32 ${isInteractiveSessionActive ? 'opacity-40 pointer-events-none' : ''}`}>
                   <CustomSelect
                     value={shellMode}
                     theme="dark"
                     searchable={false}
-                    buttonClassName="h-8 !rounded text-xs font-mono !border-[#555] !bg-[#3c3c3c] hover:!bg-[#484848] !text-slate-200"
+                    buttonClassName="h-8 !rounded text-xs font-mono tabular-nums !border-[#555] !bg-[#3c3c3c] hover:!bg-[#484848] !text-slate-200"
                     options={(() => {
                       // Detect OS from the first selected online asset to show correct shells
                       const firstOnline = onlineAssets[0] || targetAssets[0];
@@ -1667,7 +1665,7 @@ export default function InventoryView({
                 <input
                   type="text"
                   placeholder={isInteractiveSessionActive ? "Input is handled directly in the interactive terminal canvas above" : "Enter a terminal command to run on selected online devices"}
-                  className="flex-1 bg-[#3c3c3c] text-slate-200 border border-[#555] placeholder-slate-500 px-3 py-1.5 rounded shadow-sm outline-none text-sm font-mono disabled:opacity-50 disabled:bg-[#2a2a2a]"
+ className="flex-1 bg-[#3c3c3c] text-slate-200 border border-[#555] placeholder-slate-500 px-3 py-1.5 rounded shadow-sm outline-none text-sm font-mono tabular-nums disabled:opacity-50 disabled:bg-[#2a2a2a]"
                   value={terminalInput}
                   onChange={function (e) { setTerminalInput(e.target.value); }}
                   onKeyDown={function (e) {
@@ -1681,7 +1679,7 @@ export default function InventoryView({
                 {isInteractiveSessionActive && (
                   <button
                     onClick={() => setIsInteractiveSessionActive(false)}
-                    className="bg-rose-500 hover:bg-rose-600 text-white px-3 py-1.5 rounded shadow-sm text-sm font-bold transition-colors ml-2"
+ className="bg-rose-500 hover:bg-rose-600 text-white px-3 py-1.5 rounded shadow-sm text-sm font-medium transition-colors ml-2"
                   >
                     Disconnect
                   </button>
@@ -1694,24 +1692,24 @@ export default function InventoryView({
 
       {/* Individual Asset Delete Confirmation Modal */}
       {deleteConfirmTargetId && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-sm w-full p-5 space-y-4 animate-in zoom-in-95 duration-200">
-            <h4 className="text-sm font-bold text-slate-900">Delete Asset</h4>
-            <p className="text-xs text-slate-500">
-              Are you sure you want to permanently delete the asset <span className="font-bold text-slate-800">"{deleteConfirmTargetId}"</span>? This action cannot be undone.
+ <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+ <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-5 space-y-4 animate-in zoom-in-95 duration-200">
+ <h4 className="text-sm font-medium text-[var(--text-primary)]">Delete Asset</h4>
+ <p className="text-xs text-[var(--text-muted)]">
+ Are you sure you want to permanently delete the asset <span className="font-medium text-[var(--text-primary)]">"{deleteConfirmTargetId}"</span>? This action cannot be undone.
             </p>
-            <div className="flex justify-end gap-2.5 pt-2">
+ <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteConfirmTargetId(null)}
-                className="px-3.5 py-1.5 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded text-xs font-semibold cursor-pointer"
+ className="px-3.5 py-1.5 border border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--input-bg)] rounded text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={executeIndividualDelete}
-                className="px-3.5 py-1.5 bg-rose-600 text-white rounded text-xs font-bold hover:bg-rose-500 transition-colors cursor-pointer"
+ className="px-3.5 py-1.5 bg-rose-600 text-white rounded text-xs font-medium hover:bg-rose-500 transition-colors cursor-pointer"
               >
                 Delete
               </button>
@@ -1722,24 +1720,24 @@ export default function InventoryView({
 
       {/* Bulk Delete Confirmation Modal */}
       {deleteConfirmBulk && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-sm w-full p-5 space-y-4 animate-in zoom-in-95 duration-200">
-            <h4 className="text-sm font-bold text-slate-900 font-sans">Delete Selected Assets</h4>
-            <p className="text-xs text-slate-500 font-sans">
-              Are you sure you want to delete <span className="font-bold text-slate-800">{selectedAssetIds.size}</span> selected asset(s)? This action cannot be undone.
+ <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+ <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-5 space-y-4 animate-in zoom-in-95 duration-200">
+ <h4 className="text-sm font-medium text-[var(--text-primary)] font-sans">Delete Selected Assets</h4>
+ <p className="text-xs text-[var(--text-muted)] font-sans">
+ Are you sure you want to delete <span className="font-medium text-[var(--text-primary)]">{selectedAssetIds.size}</span> selected asset(s)? This action cannot be undone.
             </p>
-            <div className="flex justify-end gap-2.5 pt-2">
+ <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteConfirmBulk(false)}
-                className="px-3.5 py-1.5 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded text-xs font-semibold cursor-pointer"
+ className="px-3.5 py-1.5 border border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--input-bg)] rounded text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={executeBulkDelete}
-                className="px-3.5 py-1.5 bg-rose-600 text-white rounded text-xs font-bold hover:bg-rose-500 transition-colors cursor-pointer"
+ className="px-3.5 py-1.5 bg-rose-600 text-white rounded text-xs font-medium hover:bg-rose-500 transition-colors cursor-pointer"
               >
                 Delete
               </button>
@@ -1750,20 +1748,20 @@ export default function InventoryView({
 
       {/* Success Notification Modal */}
       {deleteSuccessMessage && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-200">
-            <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+ <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+ <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-200">
+ <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
               <Check size={24} />
             </div>
             <div>
-              <h4 className="text-base font-bold text-slate-900">Success</h4>
-              <p className="text-xs text-slate-500 mt-1">{deleteSuccessMessage}</p>
+ <h4 className="text-base font-medium text-[var(--text-primary)]">Success</h4>
+ <p className="text-xs text-[var(--text-muted)] mt-1">{deleteSuccessMessage}</p>
             </div>
-            <div className="pt-2">
+ <div className="pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteSuccessMessage(null)}
-                className="w-full py-2 bg-slate-950 text-white rounded text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer"
+ className="w-full py-2 bg-slate-950 text-white rounded text-xs font-medium hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 Close
               </button>
@@ -1774,20 +1772,20 @@ export default function InventoryView({
 
       {/* Error/Warning Notification Modal */}
       {errorMessage && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-200">
-            <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+ <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+ <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-200">
+ <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
               <AlertCircle size={24} />
             </div>
             <div>
-              <h4 className="text-base font-bold text-slate-900 font-sans">Alert</h4>
-              <p className="text-xs text-slate-500 mt-1 font-sans">{errorMessage}</p>
+ <h4 className="text-base font-medium text-[var(--text-primary)] font-sans">Alert</h4>
+ <p className="text-xs text-[var(--text-muted)] mt-1 font-sans">{errorMessage}</p>
             </div>
-            <div className="pt-2">
+ <div className="pt-2">
               <button
                 type="button"
                 onClick={() => setErrorMessage(null)}
-                className="w-full py-2 bg-slate-950 text-white rounded text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer"
+ className="w-full py-2 bg-slate-950 text-white rounded text-xs font-medium hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 Close
               </button>
@@ -1833,9 +1831,9 @@ export default function InventoryView({
 
       {/* CHAT MODAL */}
       {chatTargetAsset && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-4">
+ <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-4">
           <div
-            className="rounded-2xl shadow-2xl border w-full max-w-md flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
+ className="rounded-xl shadow-2xl border w-full max-w-md flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
             style={{
               maxHeight: '80vh',
               backgroundColor: 'var(--bg-surface)',
@@ -1845,22 +1843,22 @@ export default function InventoryView({
           >
             {/* Header */}
             <div
-              className="flex items-center justify-between px-5 py-3.5 shadow-xs"
+ className="flex items-center justify-between px-5 py-3.5 shadow-xs"
               style={{
                 backgroundColor: 'var(--accent)',
                 color: 'var(--accent-fg)'
               }}
             >
-              <div className="flex items-center gap-2.5">
+ <div className="flex items-center gap-2.5">
                 <MessageSquare size={16} />
                 <div>
-                  <div className="font-bold text-sm leading-tight">Chat Session</div>
-                  <div className="text-[11px] opacity-80 font-mono mt-0.5">{chatTargetAsset.id} · {chatTargetAsset.brandModel}</div>
+ <div className="font-medium text-sm leading-tight">Chat Session</div>
+ <div className="text-[11px] opacity-80 font-mono tabular-nums mt-0.5">{chatTargetAsset.id} · {chatTargetAsset.brandModel}</div>
                 </div>
               </div>
               <button
                 onClick={handleCloseChat}
-                className="p-1.5 rounded-lg opacity-80 hover:opacity-100 hover:bg-white/15 transition-all cursor-pointer"
+ className="p-1.5 rounded-lg opacity-80 hover:opacity-100 hover:bg-white/15 transition-colors cursor-pointer"
                 title="Close Chat"
               >
                 <X size={16} />
@@ -1869,20 +1867,20 @@ export default function InventoryView({
 
             {/* Messages */}
             <div
-              className="flex-1 overflow-y-auto p-4 space-y-3"
+ className="flex-1 overflow-y-auto p-4 space-y-3"
               style={{
                 minHeight: '220px',
                 backgroundColor: 'var(--bg-app)'
               }}
             >
               {chatMessages.map((msg, i) => (
-                <div key={i} className={`flex ${msg.sender === 'You' ? 'justify-end' : 'justify-start'}`}>
+ <div key={i} className={`flex ${msg.sender === 'You' ? 'justify-end' : 'justify-start'}`}>
                   <div
-                    className={`max-w-[82%] px-4 py-2.5 text-xs shadow-xs transition-all ${msg.sender === 'You'
-                      ? 'rounded-2xl rounded-tr-xs font-medium'
+ className={`max-w-[82%] px-4 py-2.5 text-xs shadow-xs transition-colors ${msg.sender === 'You'
+                      ? 'rounded-xl rounded-tr-xs font-medium'
                       : msg.sender === 'System'
                         ? 'w-full text-center italic rounded-xl py-2 px-3.5 border my-1 text-[11px]'
-                        : 'rounded-2xl rounded-tl-xs border'
+                        : 'rounded-xl rounded-tl-xs border'
                       }`}
                     style={
                       msg.sender === 'You'
@@ -1893,13 +1891,13 @@ export default function InventoryView({
                     }
                   >
                     {msg.sender !== 'You' && msg.sender !== 'System' && (
-                      <div className="font-bold text-[10px] mb-1 opacity-75 font-mono">
+ <div className="font-medium text-xs mb-1 opacity-75 font-mono tabular-nums">
                         {msg.sender}
                       </div>
                     )}
-                    <div className="leading-relaxed whitespace-pre-wrap">{msg.text}</div>
+ <div className="leading-relaxed whitespace-pre-wrap">{msg.text}</div>
                     <div
-                      className="text-[10px] mt-1 text-right opacity-60 font-mono"
+ className="text-xs mt-1 text-right opacity-60 font-mono tabular-nums"
                       style={{ color: msg.sender === 'You' ? 'var(--accent-fg)' : 'var(--text-muted)' }}
                     >
                       {msg.time}
@@ -1912,7 +1910,7 @@ export default function InventoryView({
 
             {/* Input Bar */}
             <div
-              className="flex items-center gap-2.5 p-3 border-t"
+ className="flex items-center gap-2.5 p-3 border-t"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border)'
@@ -1921,7 +1919,7 @@ export default function InventoryView({
               <input
                 type="text"
                 placeholder="Type a message..."
-                className="flex-1 rounded-full px-4 py-2 text-xs font-sans outline-none transition-all"
+ className="flex-1 rounded-full px-4 py-2 text-xs font-sans outline-none transition-colors"
                 style={{
                   backgroundColor: 'var(--bg-app)',
                   borderColor: 'var(--border)',
@@ -1934,7 +1932,7 @@ export default function InventoryView({
               <button
                 type="button"
                 onClick={handleSendChatMessage}
-                className="w-8 h-8 flex items-center justify-center rounded-full shrink-0 shadow-xs transition-all active:scale-95 cursor-pointer hover:opacity-90"
+ className="w-8 h-8 flex items-center justify-center rounded-full shrink-0 shadow-xs transition-colors active:scale-95 cursor-pointer hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--accent)',
                   color: 'var(--accent-fg)'
@@ -1950,35 +1948,35 @@ export default function InventoryView({
 
       {/* WAKE MODAL */}
       {wakeTargetAsset && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4 animate-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+ <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+ <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-6 space-y-4 animate-in zoom-in-95 duration-200">
+ <div className="flex items-center gap-3">
+ <div className="w-10 h-10 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
                 <Zap size={20} />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-slate-900">Wake Device</h4>
-                <p className="text-xs text-slate-500 font-mono mt-0.5">{wakeTargetAsset.id}</p>
+ <h4 className="text-sm font-medium text-[var(--text-primary)]">Wake Device</h4>
+ <p className="text-xs text-[var(--text-muted)] font-mono tabular-nums mt-0.5">{wakeTargetAsset.id}</p>
               </div>
             </div>
-            <p className="text-xs text-slate-600">
-              Send a <span className="font-semibold text-slate-800">Wake-on-LAN</span> magic packet to <span className="font-semibold text-slate-800">{wakeTargetAsset.brandModel}</span>. The device must be on the same network segment and have WoL enabled in BIOS.
+ <p className="text-xs text-[var(--text-muted)]">
+ Send a <span className="font-semibold text-[var(--text-primary)]">Wake-on-LAN</span> magic packet to <span className="font-semibold text-[var(--text-primary)]">{wakeTargetAsset.brandModel}</span>. The device must be on the same network segment and have WoL enabled in BIOS.
             </p>
             {wakeStatus === 'error' && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
+ <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
                 <AlertCircle size={13} /> {wakeError}
               </div>
             )}
             {wakeStatus === 'sent' && (
-              <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
+ <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
                 <Check size={13} /> Wake-on-LAN packet sent successfully!
               </div>
             )}
-            <div className="flex justify-end gap-2.5 pt-1">
+ <div className="flex justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => { setWakeTargetAsset(null); setWakeStatus('idle'); }}
-                className="px-3.5 py-1.5 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg text-xs font-semibold cursor-pointer"
+ className="px-3.5 py-1.5 border border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--input-bg)] rounded-lg text-xs font-semibold cursor-pointer"
               >
                 {wakeStatus === 'sent' ? 'Close' : 'Cancel'}
               </button>
@@ -1987,9 +1985,9 @@ export default function InventoryView({
                   type="button"
                   onClick={executeWake}
                   disabled={wakeStatus === 'sending'}
-                  className="px-3.5 py-1.5 bg-amber-500 text-white rounded-lg text-xs font-bold hover:bg-amber-400 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+ className="px-3.5 py-1.5 bg-amber-500 text-white rounded-lg text-xs font-medium hover:bg-amber-400 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  {wakeStatus === 'sending' ? <><Loader2 size={12} className="animate-spin" /> Sending...</> : <><Zap size={12} /> Send WoL Packet</>}
+ {wakeStatus === 'sending' ? <><Loader2 size={12} className="animate-spin" /> Sending...</> : <><Zap size={12} /> Send WoL Packet</>}
                 </button>
               )}
             </div>
@@ -1999,26 +1997,26 @@ export default function InventoryView({
 
       {/* UPLOAD FILE MODAL */}
       {uploadTargetAsset && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+ <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
           <div
-            className="rounded-2xl shadow-2xl border max-w-sm w-full p-6 space-y-4 animate-in zoom-in-95 duration-200"
+ className="rounded-xl shadow-2xl border max-w-sm w-full p-6 space-y-4 animate-in zoom-in-95 duration-200"
             style={{
               backgroundColor: 'var(--bg-surface)',
               color: 'var(--text-primary)',
               borderColor: 'var(--border)'
             }}
           >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+ <div className="flex items-center gap-3">
+ <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
                 <Upload size={20} />
               </div>
               <div>
-                <h4 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Upload File to Device</h4>
-                <p className="text-xs font-mono mt-0.5" style={{ color: 'var(--text-muted)' }}>{uploadTargetAsset.id}</p>
+ <h4 className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>Upload File to Device</h4>
+ <p className="text-xs font-mono tabular-nums mt-0.5" style={{ color: 'var(--text-muted)' }}>{uploadTargetAsset.id}</p>
               </div>
               <button
                 onClick={() => setUploadTargetAsset(null)}
-                className="ml-auto p-1 hover:opacity-70"
+ className="ml-auto p-1 hover:opacity-70"
                 style={{ color: 'var(--text-muted)' }}
               >
                 <X size={16} />
@@ -2026,11 +2024,11 @@ export default function InventoryView({
             </div>
             {uploadStatus === 'idle' && (
               <>
-                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Select a file to upload to <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{uploadTargetAsset.brandModel}</span>. The file will be transferred to the device.
+ <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+ Select a file to upload to <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{uploadTargetAsset.brandModel}</span>. The file will be transferred to the device.
                 </p>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+ <div className="space-y-1.5">
+ <label className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
                     Destination Directory Path (Optional)
                   </label>
                   <input
@@ -2038,64 +2036,64 @@ export default function InventoryView({
                     placeholder="e.g. C:\Temp or leave empty for default"
                     value={uploadDestPath}
                     onChange={(e) => setUploadDestPath(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg border text-xs focus:outline-none focus:ring-2"
+ className="w-full px-3 py-1.5 rounded-lg border text-xs focus:outline-none focus:ring-2"
                     style={{
                       backgroundColor: 'var(--bg-app)',
                       color: 'var(--text-primary)',
                       borderColor: 'var(--border)',
                     }}
                   />
-                  <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+ <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                     If empty, files will be saved in the default shared folder on the device.
                   </p>
                 </div>
                 <div
-                  className="border-2 border-dashed rounded-xl p-6 text-center cursor-pointer hover:border-emerald-500 transition-all group"
+ className="border-2 border-dashed rounded-xl p-6 text-center cursor-pointer hover:border-emerald-500 transition-colors group"
                   style={{
                     borderColor: 'var(--border)',
                     backgroundColor: 'var(--bg-app)'
                   }}
                   onClick={() => uploadInputRef.current?.click()}
                 >
-                  <Upload size={28} className="mx-auto text-slate-400 group-hover:text-emerald-500 mb-2 transition-colors" />
-                  <p className="text-xs font-semibold group-hover:text-emerald-500" style={{ color: 'var(--text-primary)' }}>Click to browse files</p>
-                  <p className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>Any file type supported</p>
+ <Upload size={28} className="mx-auto text-[var(--text-muted)] group-hover:text-emerald-500 mb-2 transition-colors" />
+ <p className="text-xs font-semibold group-hover:text-emerald-500" style={{ color: 'var(--text-primary)' }}>Click to browse files</p>
+ <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Any file type supported</p>
                 </div>
                 <input
                   ref={uploadInputRef}
                   type="file"
-                  className="hidden"
+ className="hidden"
                   onChange={e => { if (e.target.files?.[0]) executeUploadFile(e.target.files[0]); }}
                 />
               </>
             )}
             {uploadStatus === 'uploading' && (
-              <div className="space-y-3">
-                <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Uploading...</p>
-                <div className="w-full bg-slate-500/10 rounded-full h-2.5 overflow-hidden">
+ <div className="space-y-3">
+ <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Uploading...</p>
+ <div className="w-full bg-slate-500/10 rounded-full h-2.5 overflow-hidden">
                   <div
-                    className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+ className="h-full bg-emerald-500 rounded-full transition-colors duration-300"
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
-                <p className="text-xs text-right font-mono" style={{ color: 'var(--text-muted)' }}>{uploadProgress}%</p>
+ <p className="text-xs text-right font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>{uploadProgress}%</p>
               </div>
             )}
             {uploadStatus === 'done' && (
-              <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
+ <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
                 <Check size={13} /> File uploaded successfully!
               </div>
             )}
             {uploadStatus === 'error' && (
-              <div className="bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
+ <div className="bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
                 <AlertCircle size={13} /> {uploadError}
               </div>
             )}
-            <div className="flex justify-end">
+ <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => { setUploadTargetAsset(null); setUploadStatus('idle'); }}
-                className="px-3.5 py-1.5 border rounded-lg text-xs font-semibold cursor-pointer hover:opacity-80"
+ className="px-3.5 py-1.5 border rounded-lg text-xs font-semibold cursor-pointer hover:opacity-80"
                 style={{
                   borderColor: 'var(--border)',
                   color: 'var(--text-primary)',
@@ -2111,42 +2109,43 @@ export default function InventoryView({
 
       {/* UNINSTALL AGENT MODAL */}
       {uninstallTargetAsset && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4 animate-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+ <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+ <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-6 space-y-4 animate-in zoom-in-95 duration-200">
+ <div className="flex items-center gap-3">
+ <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <PackageX size={20} />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-slate-900">Uninstall Agent</h4>
-                <p className="text-xs text-slate-500 font-mono mt-0.5">{uninstallTargetAsset.id}</p>
+ <h4 className="text-sm font-medium text-[var(--text-primary)]">Uninstall Agent</h4>
+ <p className="text-xs text-[var(--text-muted)] font-mono tabular-nums mt-0.5">{uninstallTargetAsset.id}</p>
               </div>
             </div>
             {uninstallStatus === 'idle' && (
               <>
-                <p className="text-xs text-slate-600">
-                  This will <span className="font-bold text-rose-700">permanently uninstall</span> the Zepwire agent from <span className="font-semibold">{uninstallTargetAsset.brandModel}</span>. The device will no longer appear in the dashboard after the agent is removed.
+ <p className="text-xs text-[var(--text-muted)]">
+ This will <span className="font-medium text-rose-700">permanently uninstall</span> the Zepwire agent from <span className="font-semibold">{uninstallTargetAsset.brandModel}</span>. The device will no longer appear in the dashboard after the agent is removed.
                 </p>
-                <div className="bg-rose-50 border border-rose-200 text-rose-700 text-[11px] rounded-lg px-3 py-2">
-                  ⚠️ This action cannot be easily undone. You will need to manually reinstall the agent on the device.
+ <div className="bg-rose-50 border border-rose-200 text-rose-700 text-[11px] rounded-lg px-3 py-2 flex items-start gap-2">
+ <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                  <span>This action cannot be easily undone. You will need to manually reinstall the agent on the device.</span>
                 </div>
               </>
             )}
             {uninstallStatus === 'error' && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
+ <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
                 <AlertCircle size={13} /> {uninstallError}
               </div>
             )}
             {uninstallStatus === 'sent' && (
-              <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
+ <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-lg px-3 py-2 flex items-center gap-2">
                 <Check size={13} /> Uninstall command sent to the device successfully.
               </div>
             )}
-            <div className="flex justify-end gap-2.5 pt-1">
+ <div className="flex justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => { setUninstallTargetAsset(null); setUninstallStatus('idle'); }}
-                className="px-3.5 py-1.5 border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-lg text-xs font-semibold cursor-pointer"
+ className="px-3.5 py-1.5 border border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--input-bg)] rounded-lg text-xs font-semibold cursor-pointer"
               >
                 {uninstallStatus === 'sent' ? 'Close' : 'Cancel'}
               </button>
@@ -2155,9 +2154,9 @@ export default function InventoryView({
                   type="button"
                   onClick={executeUninstall}
                   disabled={uninstallStatus === 'sending'}
-                  className="px-3.5 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-bold hover:bg-rose-500 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+ className="px-3.5 py-1.5 bg-rose-600 text-white rounded-lg text-xs font-medium hover:bg-rose-500 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  {uninstallStatus === 'sending' ? <><Loader2 size={12} className="animate-spin" /> Sending...</> : <><PackageX size={12} /> Uninstall Agent</>}
+ {uninstallStatus === 'sending' ? <><Loader2 size={12} className="animate-spin" /> Sending...</> : <><PackageX size={12} /> Uninstall Agent</>}
                 </button>
               )}
             </div>

@@ -1027,7 +1027,10 @@ export default function App() {
       />
 
       {/* Primary Layout Block */}
-      <div className="flex-1 flex flex-col md:ml-[180px] w-full md:w-[calc(100%-180px)] min-h-screen">
+      <div
+        className="flex-1 flex flex-col md:ml-[200px] w-full md:w-[calc(100%-200px)] min-h-screen"
+        style={{ backgroundColor: 'var(--bg-app)' }}
+      >
         
         {/* Topbar Context Search Header */}
         <Topbar 
@@ -1051,12 +1054,17 @@ export default function App() {
         )}
 
         {/* Dynamic Context Canvas — ME-9: Suspense enables lazy chunk loading */}
-        <main className="flex-1 overflow-y-auto px-4 py-8 md:px-6 md:py-8 custom-scrollbar">
-          <ErrorBoundary section="Main View">
-            <Suspense fallback={<TabLoadingFallback />}>
-              {renderTabContent()}
-            </Suspense>
-          </ErrorBoundary>
+        <main
+          className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:py-6 custom-scrollbar"
+          style={{ backgroundColor: 'var(--bg-app)' }}
+        >
+          <div className="max-w-[1600px] mx-auto w-full">
+            <ErrorBoundary section="Main View">
+              <Suspense fallback={<TabLoadingFallback />}>
+                {renderTabContent()}
+              </Suspense>
+            </ErrorBoundary>
+          </div>
         </main>
         
       </div>

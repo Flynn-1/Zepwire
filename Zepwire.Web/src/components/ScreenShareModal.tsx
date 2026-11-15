@@ -849,7 +849,7 @@ export default function ScreenShareModal({ assetId, onClose }: ScreenShareModalP
                     </span>
                   )}
                 </h2>
-                <p className="font-mono text-[9px] text-slate-400 uppercase tracking-wider">Session ID: {assetId}</p>
+                <p className="font-mono text-[11px] text-slate-400 ">Session ID: {assetId}</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
@@ -886,7 +886,7 @@ export default function ScreenShareModal({ assetId, onClose }: ScreenShareModalP
                     <button
                       type="button"
                       onClick={startPresenting}
-                      className="flex flex-col items-center justify-center gap-3 p-6 rounded-xl border border-slate-700 hover:border-sky-500 bg-slate-850 hover:bg-sky-500/10 transition-all group cursor-pointer"
+                      className="flex flex-col items-center justify-center gap-3 p-6 rounded-xl border border-slate-700 hover:border-sky-500 bg-slate-850 hover:bg-sky-500/10 transition-colors group cursor-pointer"
                     >
                       <Monitor size={36} className="text-slate-400 group-hover:text-sky-400 transition-colors" />
                       <span className="font-sans text-xs font-bold">Share Screen</span>
@@ -894,7 +894,7 @@ export default function ScreenShareModal({ assetId, onClose }: ScreenShareModalP
                     <button
                       type="button"
                       onClick={startViewing}
-                      className="flex flex-col items-center justify-center gap-3 p-6 rounded-xl border border-slate-700 hover:border-sky-500 bg-slate-850 hover:bg-sky-500/10 transition-all group cursor-pointer"
+                      className="flex flex-col items-center justify-center gap-3 p-6 rounded-xl border border-slate-700 hover:border-sky-500 bg-slate-850 hover:bg-sky-500/10 transition-colors group cursor-pointer"
                     >
                       <Video size={36} className="text-slate-400 group-hover:text-sky-400 transition-colors" />
                       <span className="font-sans text-xs font-bold">Watch Screen</span>
@@ -947,7 +947,7 @@ export default function ScreenShareModal({ assetId, onClose }: ScreenShareModalP
                       <button
                         type="button"
                         onClick={handleFullScreen}
-                        className="absolute bottom-4 right-4 p-2 bg-slate-900/80 hover:bg-slate-800 text-white rounded-lg transition-all border border-slate-700/80 cursor-pointer flex items-center justify-center gap-1.5 text-xs z-20 shadow-lg"
+                        className="absolute bottom-4 right-4 p-2 bg-slate-900/80 hover:bg-slate-800 text-white rounded-lg transition-colors border border-slate-700/80 cursor-pointer flex items-center justify-center gap-1.5 text-xs z-20 shadow-lg"
                       >
                         <Maximize size={14} />
                         <span>Full Screen</span>
@@ -968,7 +968,7 @@ export default function ScreenShareModal({ assetId, onClose }: ScreenShareModalP
                         <p className="font-sans text-sm font-bold text-white">Connecting...</p>
                         <p className="font-sans text-xs text-slate-400 max-w-xs">Waiting for the user to start screen sharing...</p>
                         <div className="mt-2 p-3 bg-slate-800 rounded-lg border border-slate-700 w-full max-w-sm">
-                          <p className="text-[10px] text-slate-400 font-mono mb-1.5 uppercase tracking-wider text-center">Share this support link:</p>
+                          <p className="text-[10px] text-slate-400 font-mono mb-1.5  text-center">Share this support link:</p>
                           <input
                             type="text"
                             readOnly
@@ -989,7 +989,7 @@ export default function ScreenShareModal({ assetId, onClose }: ScreenShareModalP
                         <button
                           type="button"
                           onClick={isRecording ? stopRecording : startRecording}
-                          className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 font-bold transition-all cursor-pointer ${isRecording
+                          className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 font-bold transition-colors cursor-pointer ${isRecording
                               ? 'bg-rose-600 text-white animate-pulse'
                               : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
                             }`}
@@ -1004,7 +1004,7 @@ export default function ScreenShareModal({ assetId, onClose }: ScreenShareModalP
                         <button
                           type="button"
                           onClick={() => setIsDrawingMode(!isDrawingMode)}
-                          className={`p-1.5 rounded transition-all cursor-pointer ${isDrawingMode
+                          className={`p-1.5 rounded transition-colors cursor-pointer ${isDrawingMode
                               ? 'bg-sky-500 text-white'
                               : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
                             }`}
@@ -1159,7 +1159,7 @@ export default function ScreenShareModal({ assetId, onClose }: ScreenShareModalP
                             <span>{fileTransfer.progress}%</span>
                           </div>
                           <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
-                            <div className="h-full bg-sky-500 transition-all duration-100" style={{ width: `${fileTransfer.progress}%` }} />
+                            <div className="h-full bg-sky-500 transition-[width] duration-100" style={{ width: `${fileTransfer.progress}%` }} />
                           </div>
                         </div>
                       )}

@@ -179,7 +179,7 @@ export default function ApiKeysView({
       {showHelp && (
         <div className="bg-[var(--input-bg)] border border-[var(--border)] rounded-xl p-5 shadow-xs text-xs text-[var(--text-primary)] space-y-2 animate-in slide-in-from-top-2">
           <div className="flex justify-between items-center pb-2 border-b border-[var(--border)]">
-            <h4 className="font-bold text-[var(--text-primary)] uppercase tracking-wide">How to use API keys</h4>
+            <h4 className="font-bold text-[var(--text-primary)] ">How to use API keys</h4>
             <button
               type="button"
               onClick={() => setShowHelp(false)}

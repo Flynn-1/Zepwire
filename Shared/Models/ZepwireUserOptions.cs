@@ -9,6 +9,14 @@ public class ZepwireUserOptions
     [StringLength(100)]
     public string? DisplayName { get; set; }
 
+    [Display(Name = "First Name")]
+    [StringLength(100)]
+    public string? FirstName { get; set; }
+
+    [Display(Name = "Last Name")]
+    [StringLength(100)]
+    public string? LastName { get; set; }
+
     [Display(Name = "PS Core Shortcut")]
     [StringLength(10)]
     public string CommandModeShortcutPSCore { get; set; } = "/pscore";

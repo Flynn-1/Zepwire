@@ -116,7 +116,7 @@ export function Modal({
             <div className="min-w-0">
               <h2
                 id="modal-title"
-                className="font-sans text-sm font-bold text-[var(--text-primary)] truncate"
+                className="font-sans text-sm font-semibold text-[var(--text-primary)] truncate"
               >
                 {title}
               </h2>

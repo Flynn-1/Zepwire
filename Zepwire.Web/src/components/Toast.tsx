@@ -45,7 +45,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         {toasts.map(toast => (
           <div
             key={toast.id}
-            className={`px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold font-sans pointer-events-auto transition-all animate-in slide-in-from-bottom-5 duration-200 flex items-center justify-between gap-3 border ${
+            className={`px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold font-sans pointer-events-auto transition-colors animate-in slide-in-from-bottom-5 duration-200 flex items-center justify-between gap-3 border ${
               toast.type === 'success'
                 ? 'bg-[var(--bg-surface)] text-emerald-500 border-emerald-500/40 backdrop-blur-md'
                 : toast.type === 'error'

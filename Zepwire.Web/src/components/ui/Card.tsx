@@ -30,7 +30,7 @@ export const CardTitle = forwardRef<HTMLHeadingElement, React.HTMLAttributes<HTM
   ({ className, ...props }, ref) => (
     <h3
       ref={ref}
-      className={cn('text-sm font-bold text-[var(--text-primary)]', className)}
+      className={cn('text-sm font-semibold text-[var(--text-primary)]', className)}
       {...props}
     />
   )
@@ -110,7 +110,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={cn(
-          'rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-xs overflow-hidden transition-all',
+          'rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-xs overflow-hidden transition-[border-color,box-shadow]',
           hoverable && 'hover:border-[var(--accent-border)] hover:shadow-md cursor-pointer',
           className
         )}

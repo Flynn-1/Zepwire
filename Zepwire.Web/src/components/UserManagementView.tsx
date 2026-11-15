@@ -43,6 +43,7 @@ import {
   ExternalLink,
   Copy,
   ChevronRight,
+  ArrowLeft,
   Shield,
   Smartphone,
   AlertTriangle,
@@ -60,6 +61,9 @@ interface UserManagementViewProps {
     email: string;
     password?: string;
     name: string;
+    firstName?: string;
+    lastName?: string;
+    username?: string;
     role?: string;
     isServerAdmin?: boolean;
     isRootServerAdmin?: boolean;
@@ -234,7 +238,7 @@ const ToggleSwitch = ({ isOn, onToggle, disabled = false }: { isOn: boolean; onT
     onClick={onToggle}
     disabled={disabled}
     type="button"
-    className={`relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out cursor-pointer ${
+ className={`relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out cursor-pointer ${
       disabled ? 'opacity-40 cursor-not-allowed' : ''
     } ${
       isOn 
@@ -243,7 +247,7 @@ const ToggleSwitch = ({ isOn, onToggle, disabled = false }: { isOn: boolean; onT
     }`}
   >
     <span
-      className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full shadow-xs transition duration-200 ease-in-out ${
+ className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full shadow-xs transition duration-200 ease-in-out ${
         isOn 
           ? 'translate-x-3.5 bg-[var(--accent-fg)]' 
           : 'translate-x-0.5 bg-[var(--text-muted)]'
@@ -269,6 +273,10 @@ export default function UserManagementView({
   const [twoFactorFilter, setTwoFactorFilter] = useState('ALL');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
+  const [userDetailSection, setUserDetailSection] = useState<'info' | 'authentication' | 'privileges' | 'devices'>('info');
+  const [userProfileOverrides, setUserProfileOverrides] = useState<Record<string, { firstName: string; lastName: string; email: string; username: string }>>({});
+  const [userProfileDraft, setUserProfileDraft] = useState<{ firstName: string; lastName: string; email: string; username: string } | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Permission guards
   const { disabledProps: inviteProps } = usePermissionProps(PERMISSIONS.USERS_INVITE);
@@ -771,53 +779,46 @@ export default function UserManagementView({
   const isSelf = selectedUser?.email.toLowerCase() === loggedInUser.email.toLowerCase();
 
   return (
-    <div className="bg-[var(--bg-surface)] text-[var(--text-primary)] font-sans h-full rounded-xl border border-[var(--border)] overflow-hidden flex flex-col">
-      {/* Top Application Bar */}
-      <header className="px-6 py-4 border-b border-[var(--border)] bg-[var(--bg-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-base font-semibold text-[var(--text-primary)] tracking-tight">Users &amp; Access</h1>
-            <span className="text-xs text-[var(--text-muted)] font-mono">/</span>
-            <span className="text-xs text-[var(--text-muted)] font-medium">Identity &amp; Access Management</span>
-          </div>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            Manage technician accounts, assigned endpoint hardware, two-factor authentication (2FA), and RBAC roles.
-          </p>
-        </div>
+    <div className="space-y-6 text-[var(--text-primary)] font-sans pb-8">
+      {/* OneLogin-style Underline Tabs + Action */}
+      <div className="border-b border-[var(--border)] flex items-center justify-between gap-4">
+        <div className="flex items-center gap-6">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('members');
+              setIsDetailDrawerOpen(false);
+            }}
+            className={`pb-2.5 text-xs flex items-center gap-2 border-b-2 -mb-px transition-colors cursor-pointer ${
+              activeTab === 'members'
+                ? 'border-[var(--ring)] text-[var(--text-primary)] font-semibold'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium'
+            }`}
+          >
+            <Users size={13} />
+            <span>Users</span>
+            <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--input-bg)] font-mono tabular-nums text-[var(--text-muted)]">
+              {userAccounts.length}
+            </span>
+          </button>
 
-        <div className="flex items-center gap-2.5">
-          {/* Segmented Control */}
-          <div className="p-1 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg flex items-center">
+          {canManagePermissions && (
             <button
-              onClick={() => setActiveTab('members')}
-              className={`flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
-                activeTab === 'members'
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs font-semibold'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              type="button"
+              onClick={() => setActiveTab('rbac')}
+              className={`pb-2.5 text-xs flex items-center gap-2 border-b-2 -mb-px transition-colors cursor-pointer ${
+                activeTab === 'rbac'
+                  ? 'border-[var(--ring)] text-[var(--text-primary)] font-semibold'
+                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium'
               }`}
             >
-              <Users size={13} />
-              <span>Members</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded font-mono bg-[var(--input-bg)] text-[var(--text-muted)]">
-                {userAccounts.length}
-              </span>
+              <Key size={13} />
+              <span>Roles &amp; Permissions</span>
             </button>
+          )}
+        </div>
 
-            {canManagePermissions && (
-              <button
-                onClick={() => setActiveTab('rbac')}
-                className={`flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer ${
-                  activeTab === 'rbac'
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs font-semibold'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Key size={13} />
-                <span>Roles &amp; Matrix</span>
-              </button>
-            )}
-          </div>
-
+        <div className="pb-2">
           <Button
             variant="primary"
             size="sm"
@@ -825,319 +826,130 @@ export default function UserManagementView({
             onClick={() => setIsModalOpen(true)}
             {...inviteProps}
           >
-            Add Member
+            New User
           </Button>
         </div>
-      </header>
+      </div>
 
-      {/* Main View Container */}
-      <div className="flex-1 overflow-y-auto flex flex-col p-6 gap-5">
-        {/* Banner Feedback */}
-        {errorMessage && (
-          <div className="bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 px-4 py-3 rounded-xl flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2.5">
-              <ShieldAlert size={16} className="shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-            <button onClick={() => setErrorMessage(null)} className="text-rose-600 dark:text-rose-400 hover:opacity-80 p-0.5 cursor-pointer">
-              <X size={14} />
-            </button>
+      {/* Banner Feedback */}
+      {errorMessage && (
+        <div className="bg-rose-500/10 border border-rose-500/20 text-rose-500 px-4 py-3 rounded-xl flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2.5">
+            <ShieldAlert size={16} className="shrink-0" />
+            <span>{errorMessage}</span>
           </div>
-        )}
+          <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-500 hover:opacity-80 p-0.5 cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
-        {successMessage && (
-          <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 px-4 py-3 rounded-xl flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2.5">
-              <Check size={16} className="shrink-0" />
-              <span className="font-medium">{successMessage}</span>
-            </div>
-            <button onClick={() => setSuccessMessage(null)} className="text-emerald-600 dark:text-emerald-400 hover:opacity-80 p-0.5 cursor-pointer">
-              <X size={14} />
-            </button>
+      {successMessage && (
+        <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 px-4 py-3 rounded-xl flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2.5">
+            <Check size={16} className="shrink-0" />
+            <span className="font-medium">{successMessage}</span>
           </div>
-        )}
+          <button type="button" onClick={() => setSuccessMessage(null)} className="text-emerald-500 hover:opacity-80 p-0.5 cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
-        {/* Tab 1: Members Table & Inspector Drawer */}
-        {activeTab === 'members' && (
-          <div className="flex flex-col gap-4 flex-1">
-            {/* Toolbar */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-1 max-w-md">
-                <Input
-                  leftIcon={Search}
-                  placeholder="Filter by name, email, or role..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  onClear={() => setSearchQuery('')}
-                />
-              </div>
+      {/* Tab 1: Members Directory & Inspector */}
+      {activeTab === 'members' && (
+        <div className="space-y-4">
+          {isDetailDrawerOpen && selectedUser ? (
+            /* OneLogin-style Full-Page User Detail View */
+            (() => {
+              const isRoot = !!selectedUser.isRootServerAdmin;
+              const isServerAdmin = selectedUser.isServerAdmin || selectedUser.role === 'Server Administrator' || isRoot;
+              const effectiveRole = isRoot
+                ? 'Root Server Administrator'
+                : isServerAdmin
+                ? 'Server Administrator'
+                : selectedUser.role || 'Support Technician';
+              const isUserSelf = selectedUser.email.toLowerCase() === loggedInUser.email.toLowerCase();
+              const is2FA = twoFactorOverrides[selectedUser.email.toLowerCase()] !== undefined
+                ? twoFactorOverrides[selectedUser.email.toLowerCase()]
+                : !!selectedUser.twoFactorEnabled;
 
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="w-40">
-                  <CustomSelect
-                    value={roleFilter}
-                    options={[
-                      { value: 'ALL', label: 'All Roles' },
-                      ...supportedRoles.map(r => ({ value: r, label: r })),
-                      { value: 'Server Administrator', label: 'Server Admin' }
-                    ]}
-                    onChange={val => setRoleFilter(val)}
-                  />
-                </div>
+              const hierCheck = canModifyUserRole(
+                loggedInUser.role,
+                !!loggedInUser.isServerAdmin,
+                effectiveRole
+              );
+              const isRoleDisabled = isUserSelf || isRoot || isServerAdmin || !hierCheck.allowed || !!changeRoleProps.disabled;
+              const callerRank = getRoleRank(loggedInUser.role);
+              const allAvailableRoles = supportedRoles.filter(
+                r => r.toLowerCase() !== 'server administrator' && r.toLowerCase() !== 'root server administrator'
+              );
+              const allowedRoles = allAvailableRoles
+                .filter(r => loggedInUser.isServerAdmin || loggedInUser.role === 'System Administrator' || getRoleRank(r) < callerRank)
+                .map(r => ({ value: r, label: r }));
 
-                <div className="w-36">
-                  <CustomSelect
-                    value={twoFactorFilter}
-                    options={[
-                      { value: 'ALL', label: 'All 2FA' },
-                      { value: 'ENABLED', label: '2FA Enabled' },
-                      { value: 'DISABLED', label: '2FA Disabled' }
-                    ]}
-                    onChange={val => setTwoFactorFilter(val)}
-                  />
-                </div>
+              const detailTabs = [
+                { id: 'info' as const, label: 'User Info', icon: User },
+                { id: 'authentication' as const, label: 'Authentication', icon: Shield },
+                { id: 'privileges' as const, label: 'Privileges & Role', icon: Key },
+                { id: 'devices' as const, label: 'Assigned Devices', icon: Laptop, count: userAssignedAssets.length },
+              ];
 
-                <span className="text-[11px] font-mono text-[var(--text-muted)] pl-2">
-                  {filteredUsers.length} {filteredUsers.length === 1 ? 'member' : 'members'}
-                </span>
-              </div>
-            </div>
+              const rawDisplayName =
+                selectedUser.name && selectedUser.name.trim().toLowerCase() !== selectedUser.email.trim().toLowerCase()
+                  ? selectedUser.name
+                  : selectedUser.email.split('@')[0];
 
-            {/* Split Screen Master-Detail Layout */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start flex-1">
-              {/* Directory Table */}
-              <div className={`${isDetailDrawerOpen ? 'lg:col-span-7' : 'lg:col-span-12'} transition-all duration-200`}>
-                <div className="border border-[var(--border)] rounded-xl bg-[var(--bg-surface)] overflow-hidden shadow-2xs">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] bg-[var(--bg-app)] text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider font-mono">
-                        <th className="py-2.5 px-4">Member</th>
-                        <th className="py-2.5 px-3">Role</th>
-                        <th className="py-2.5 px-3">Two-Factor (2FA)</th>
-                        <th className="py-2.5 px-3 hidden sm:table-cell">Assigned Hardware</th>
-                        <th className="py-2.5 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border)] text-xs">
-                      {filteredUsers.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} className="py-12 text-center text-[var(--text-muted)]">
-                            <p className="text-xs">No team members match your filter criteria.</p>
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredUsers.map(user => {
-                          const isRoot = !!user.isRootServerAdmin;
-                          const isServerAdmin = user.isServerAdmin || user.role === 'Server Administrator' || isRoot;
-                          const roleLabel = isRoot ? 'Root Server Admin' : (isServerAdmin ? 'Server Administrator' : (user.role || 'Support Technician'));
-                          const isSelected = selectedUserId === user.email;
+              const profileKey = (selectedUser.id || selectedUser.email).toLowerCase();
+              const savedOverride = userProfileOverrides[profileKey];
+              const nameParts = rawDisplayName.trim().split(/\s+/);
+              const baseProfile = savedOverride || {
+                firstName: selectedUser.firstName || nameParts[0] || rawDisplayName,
+                lastName: selectedUser.lastName ?? (nameParts.length > 1 ? nameParts.slice(1).join(' ') : ''),
+                email: selectedUser.email,
+                username: selectedUser.username || selectedUser.email.split('@')[0],
+              };
+              const activeProfile = userProfileDraft || baseProfile;
+              const displayName = [activeProfile.firstName, activeProfile.lastName].filter(Boolean).join(' ') || activeProfile.username || selectedUser.email;
+              const isProfileDirty = Boolean(
+                userProfileDraft &&
+                (userProfileDraft.firstName !== baseProfile.firstName ||
+                  userProfileDraft.lastName !== baseProfile.lastName ||
+                  userProfileDraft.email !== baseProfile.email ||
+                  userProfileDraft.username !== baseProfile.username)
+              );
+              const accountScope = isRoot ? 'Root Server Admin' : isServerAdmin ? 'Server Admin' : 'Standard';
 
-                          const is2FA = twoFactorOverrides[user.email.toLowerCase()] !== undefined
-                            ? twoFactorOverrides[user.email.toLowerCase()]
-                            : !!user.twoFactorEnabled;
-
-                          const memberAssets = assets.filter(a => {
-                            const assigned = (a.assignedTo || '').trim().toLowerCase();
-                            return assigned && (assigned === user.name.trim().toLowerCase() || assigned === user.email.trim().toLowerCase());
-                          });
-
-                          return (
-                            <tr
-                              key={user.email}
-                              onClick={() => {
-                                setSelectedUserId(user.email);
-                                setIsDetailDrawerOpen(true);
-                              }}
-                              className={`group cursor-pointer transition-colors ${
-                                isSelected && isDetailDrawerOpen
-                                  ? 'bg-[var(--sidebar-active-bg)]'
-                                  : 'hover:bg-[var(--bg-hover)]'
-                              }`}
-                            >
-                              {/* Member Column */}
-                              <td className="py-3 px-4">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 rounded-lg bg-[var(--input-bg)] border border-[var(--border)] flex items-center justify-center text-xs font-bold text-[var(--text-primary)] shrink-0 font-mono">
-                                    {user.name ? user.name.slice(0, 2).toUpperCase() : 'US'}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <div className="font-medium text-[var(--text-primary)] flex items-center gap-1.5 truncate">
-                                      <span className="truncate">{user.name}</span>
-                                      {user.email.toLowerCase() === loggedInUser.email.toLowerCase() && (
-                                        <Badge variant="accent" size="sm">YOU</Badge>
-                                      )}
-                                      {isRoot && (
-                                        <Badge variant="warning" size="sm">ROOT</Badge>
-                                      )}
-                                    </div>
-                                    <div className="text-[11px] text-[var(--text-muted)] truncate">{user.email}</div>
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* Role Column */}
-                              <td className="py-3 px-3">
-                                <Badge
-                                  variant={
-                                    isRoot
-                                      ? 'warning'
-                                      : isServerAdmin
-                                      ? 'info'
-                                      : (user.role || '').toLowerCase().includes('admin')
-                                      ? 'accent'
-                                      : 'neutral'
-                                  }
-                                >
-                                  {roleLabel}
-                                </Badge>
-                              </td>
-
-                              {/* 2FA Column */}
-                              <td className="py-3 px-3">
-                                {is2FA ? (
-                                  <Badge variant="success" dot pill>Active</Badge>
-                                ) : (
-                                  <Badge variant="neutral" dot pill>Not configured</Badge>
-                                )}
-                              </td>
-
-                              {/* Hardware Column */}
-                              <td className="py-3 px-3 hidden sm:table-cell">
-                                {memberAssets.length > 0 ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--text-primary)]">
-                                    <Laptop size={12} className="text-[var(--text-muted)]" />
-                                    {memberAssets.length} {memberAssets.length === 1 ? 'device' : 'devices'}
-                                  </span>
-                                ) : (
-                                  <span className="text-[11px] text-[var(--text-muted)]">—</span>
-                                )}
-                              </td>
-
-                              {/* Actions Column */}
-                              <td className="py-3 px-4 text-right">
-                                <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                                  {/* Quick Reset 2FA button */}
-                                  <button
-                                    type="button"
-                                    onClick={() => setTwoFactorUserToReset({ id: user.id, email: user.email, name: user.name })}
-                                    title="Reset Two-Factor Authentication"
-                                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-amber-600 dark:hover:text-amber-400 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                                  >
-                                    <RotateCcw size={13} />
-                                  </button>
-
-                                  {/* Inspect Drawer button */}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedUserId(user.email);
-                                      setIsDetailDrawerOpen(true);
-                                    }}
-                                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                                  >
-                                    <ChevronRight size={14} />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Slide-in Inspector Detail Drawer */}
-              {isDetailDrawerOpen && selectedUser && (
-                <div className="lg:col-span-5 border border-[var(--border)] rounded-xl bg-[var(--bg-surface)] overflow-hidden shadow-sm flex flex-col animate-in fade-in duration-150">
-                  {/* Drawer Header */}
-                  <div className="px-5 py-3.5 border-b border-[var(--border)] bg-[var(--bg-app)] flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--text-primary)]">Member Details</span>
-                    <button
-                      onClick={() => setIsDetailDrawerOpen(false)}
-                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 rounded-md cursor-pointer transition-colors"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-
-                  <div className="p-5 space-y-5 text-xs">
-                    {/* Identity Summary */}
-                    <div className="flex items-center gap-3 pb-4 border-b border-[var(--border)]">
-                      <div className="w-12 h-12 rounded-xl bg-[var(--input-bg)] border border-[var(--border)] flex items-center justify-center text-sm font-bold text-[var(--text-primary)] shrink-0 font-mono">
-                        {selectedUser.name ? selectedUser.name.slice(0, 2).toUpperCase() : 'US'}
+              return (
+                <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl overflow-hidden shadow-xs">
+                  {/* OneLogin-style Top Breadcrumb Header */}
+                  <div className="px-6 py-4 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-[var(--input-bg)] border border-[var(--border)] flex items-center justify-center text-[var(--text-muted)] shrink-0">
+                        <User size={18} />
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">{selectedUser.name}</h3>
-                          {selectedUser.isRootServerAdmin && (
-                            <Badge variant="warning" size="sm">ROOT</Badge>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mt-0.5">
-                          <span className="truncate">{selectedUser.email}</span>
-                          <button
-                            onClick={() => handleCopyEmail(selectedUser.email)}
-                            className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                            title="Copy email"
-                          >
-                            {copiedEmail ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
-                          </button>
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setIsDetailDrawerOpen(false)}
+                          className="text-[11px] font-medium text-[var(--ring)] hover:underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded"
+                        >
+                          Users /
+                        </button>
+                        <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                          <h2 className="text-base font-semibold text-[var(--text-primary)] tracking-tight truncate">
+                            {displayName}
+                          </h2>
+                          {isUserSelf && <Badge variant="accent" size="sm">You</Badge>}
+                          {isRoot && <Badge variant="warning" size="sm">Root</Badge>}
                         </div>
                       </div>
                     </div>
 
-                    {/* Authentication & Security Controls */}
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase tracking-wider">
-                          Authentication &amp; Security
-                        </span>
-                        <Shield size={12} className="text-[var(--text-muted)]" />
-                      </div>
-
-                      {/* 2FA Card */}
-                      <div className="p-3.5 rounded-lg border border-[var(--border)] bg-[var(--bg-app)] space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <Smartphone size={14} className="text-[var(--text-muted)]" />
-                            <span className="text-xs font-semibold text-[var(--text-primary)]">Two-Factor Authentication</span>
-                          </div>
-                          {twoFactorOverrides[selectedUser.email.toLowerCase()] !== undefined ? (
-                            twoFactorOverrides[selectedUser.email.toLowerCase()] ? (
-                              <Badge variant="success" dot pill>Active</Badge>
-                            ) : (
-                              <Badge variant="neutral" dot pill>Disabled</Badge>
-                            )
-                          ) : selectedUser.twoFactorEnabled ? (
-                            <Badge variant="success" dot pill>Active</Badge>
-                          ) : (
-                            <Badge variant="neutral" dot pill>Not configured</Badge>
-                          )}
-                        </div>
-
-                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                          Technician locked out of their authenticator app? You can reset their 2FA key so they can sign in and register a new device.
-                        </p>
-
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          fullWidth
-                          icon={RotateCcw}
-                          onClick={() => setTwoFactorUserToReset({ id: selectedUser.id, email: selectedUser.email, name: selectedUser.name })}
-                          className="text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 border-amber-500/30 hover:bg-amber-500/10"
-                        >
-                          Reset 2FA Secret
-                        </Button>
-                      </div>
-
-                      {/* Password Reset Trigger */}
+                    <div className="flex items-center gap-2 shrink-0">
                       <Button
                         variant="secondary"
-                        size="md"
-                        fullWidth
+                        size="sm"
                         icon={Key}
                         onClick={() => {
                           setResetPasswordEmail(selectedUser.email);
@@ -1148,292 +960,728 @@ export default function UserManagementView({
                           setIsResetPasswordModalOpen(true);
                         }}
                       >
-                        Reset Account Password
+                        Reset Password
                       </Button>
-                    </div>
-
-                    {/* Assigned Hardware */}
-                    <div className="space-y-2 pt-2 border-t border-[var(--border)]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase tracking-wider">
-                          Assigned Endpoints ({userAssignedAssets.length})
-                        </span>
-                        <Laptop size={12} className="text-[var(--text-muted)]" />
-                      </div>
-
-                      {userAssignedAssets.length === 0 ? (
-                        <p className="text-[11px] text-[var(--text-muted)] italic py-1">No hardware assets currently assigned to this member.</p>
-                      ) : (
-                        <div className="space-y-1.5">
-                          {userAssignedAssets.map(asset => (
-                            <div
-                              key={asset.id}
-                              onClick={() => onSelectAssetAndTab(asset.id, 'summary')}
-                              className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-app)] hover:border-[var(--accent)] transition-colors cursor-pointer flex items-center justify-between group"
-                            >
-                              <div className="min-w-0">
-                                <div className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
-                                  {asset.brandModel || 'Hardware Endpoint'}
-                                </div>
-                                <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">
-                                  SN: {asset.serial || asset.id}
-                                </div>
-                              </div>
-                              <ExternalLink size={12} className="text-[var(--text-muted)] group-hover:text-[var(--accent)] shrink-0" />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Role Tier */}
-                    <div className="space-y-1.5 pt-2 border-t border-[var(--border)]">
-                      <span className="text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase tracking-wider">
-                        Assigned Role Tier
-                      </span>
-
-                      {(() => {
-                        const isUserSelf = selectedUser.email.toLowerCase() === loggedInUser.email.toLowerCase();
-                        const isRoot = !!selectedUser.isRootServerAdmin;
-                        const isServerAdmin = selectedUser.isServerAdmin || selectedUser.role === 'Server Administrator' || isRoot;
-                        const effectiveRole = isRoot ? 'Root Server Administrator' : (isServerAdmin ? 'Server Administrator' : (selectedUser.role || 'Support Technician'));
-
-                        const hierCheck = canModifyUserRole(
-                          loggedInUser.role,
-                          !!loggedInUser.isServerAdmin,
-                          effectiveRole
-                        );
-                        const isRoleDisabled = isUserSelf || isRoot || isServerAdmin || !hierCheck.allowed || !!changeRoleProps.disabled;
-
-                        const callerRank = getRoleRank(loggedInUser.role);
-                        const allAvailableRoles = supportedRoles.filter(r =>
-                          r.toLowerCase() !== 'server administrator' &&
-                          r.toLowerCase() !== 'root server administrator'
-                        );
-                        const allowedRoles = allAvailableRoles
-                          .filter(r => loggedInUser.isServerAdmin || loggedInUser.role === 'System Administrator' || getRoleRank(r) < callerRank)
-                          .map(r => ({ value: r, label: r }));
-
-                        return (
-                          <div style={isRoleDisabled ? { opacity: 0.6, pointerEvents: 'none' } : undefined}>
-                            <CustomSelect
-                              value={effectiveRole}
-                              options={allowedRoles}
-                              onChange={val => {
-                                if (isRoleDisabled) return;
-                                onUpdateUserRole(selectedUser.email, val);
-                              }}
-                            />
-                          </div>
-                        );
-                      })()}
-                    </div>
-
-                    {/* Danger Zone */}
-                    <div className="pt-3 border-t border-[var(--border)]">
                       <Button
                         variant="danger"
-                        size="md"
-                        fullWidth
+                        size="sm"
                         icon={Trash2}
                         disabled={isSelf || !!revokeProps.disabled}
                         onClick={() => handleRevokeAccess(selectedUser.email)}
                         {...revokeProps}
                       >
-                        Revoke Member Access
+                        Revoke Access
                       </Button>
+                    </div>
+                  </div>
+
+                  {/* OneLogin-style 2-Column Workspace: Left Nav + Right Form */}
+                  <div className="flex flex-col lg:flex-row">
+                    <nav
+                      aria-label="User sections"
+                      className="w-full lg:w-52 bg-[var(--bg-app)]/30 border-b lg:border-b-0 lg:border-r border-[var(--border)] py-3 shrink-0"
+                    >
+                      {detailTabs.map((tab) => {
+                        const active = userDetailSection === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setUserDetailSection(tab.id)}
+                            className={`w-full h-10 px-5 text-xs flex items-center justify-between transition-colors cursor-pointer border-l-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${
+                              active
+                                ? 'border-[var(--ring)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold'
+                                : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
+                            }`}
+                          >
+                            <span className="truncate">{tab.label}</span>
+                            {typeof tab.count === 'number' && (
+                              <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                                {tab.count}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </nav>
+
+                    <div className="flex-1 min-w-0 p-6 md:p-8 space-y-6">
+                      {userDetailSection === 'info' && (
+                        <div className="space-y-6">
+                          {/* Large Circular Avatar + Active Status */}
+                          <div className="space-y-3">
+                            <div className="w-20 h-20 rounded-full bg-[var(--input-bg)] border border-[var(--border)] flex items-center justify-center text-[var(--text-muted)]">
+                              <User size={34} strokeWidth={1.5} />
+                            </div>
+                            <div className="flex items-center gap-2.5">
+                              <span className="text-xs font-medium text-[var(--text-muted)]">Status</span>
+                              <Badge variant="success" dot pill>Active</Badge>
+                            </div>
+                          </div>
+
+                          {/* 3-Column OneLogin Form Grid */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-5">
+                            <div className="space-y-1.5">
+                              <label htmlFor="user-first-name" className="block text-xs font-medium text-[var(--text-muted)]">First name</label>
+                              <input
+                                id="user-first-name"
+                                type="text"
+                                value={activeProfile.firstName}
+                                onChange={(e) => setUserProfileDraft({ ...activeProfile, firstName: e.target.value })}
+                                placeholder="First name"
+                                className="w-full h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+                              />
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label htmlFor="user-last-name" className="block text-xs font-medium text-[var(--text-muted)]">Last name</label>
+                              <input
+                                id="user-last-name"
+                                type="text"
+                                value={activeProfile.lastName}
+                                onChange={(e) => setUserProfileDraft({ ...activeProfile, lastName: e.target.value })}
+                                placeholder="Last name"
+                                className="w-full h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+                              />
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label htmlFor="user-email" className="block text-xs font-medium text-[var(--text-muted)]">Email</label>
+                              <div className="relative flex items-center">
+                                <input
+                                  id="user-email"
+                                  type="email"
+                                  value={activeProfile.email}
+                                  onChange={(e) => setUserProfileDraft({ ...activeProfile, email: e.target.value })}
+                                  placeholder="user@company.com"
+                                  className="w-full h-9 pl-3 pr-9 rounded-md border border-[var(--border)] bg-[var(--input-bg)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyEmail(activeProfile.email)}
+                                  className="absolute right-2 p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                  title="Copy email"
+                                >
+                                  {copiedEmail ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label htmlFor="user-username" className="block text-xs font-medium text-[var(--text-muted)]">Username</label>
+                              <input
+                                id="user-username"
+                                type="text"
+                                value={activeProfile.username}
+                                onChange={(e) => setUserProfileDraft({ ...activeProfile, username: e.target.value })}
+                                placeholder="Username"
+                                className="w-full h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--ring)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors"
+                              />
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-xs font-medium text-[var(--text-muted)]">Role Tier</label>
+                              <div className="h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] flex items-center text-xs text-[var(--text-primary)] truncate">
+                                {effectiveRole}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-xs font-medium text-[var(--text-muted)]">Two-Factor (2FA)</label>
+                              <div className="h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] flex items-center text-xs text-[var(--text-primary)] truncate">
+                                {is2FA ? 'Enabled (TOTP)' : 'Not configured'}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-xs font-medium text-[var(--text-muted)]">Assigned Devices</label>
+                              <div className="h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] flex items-center text-xs font-mono tabular-nums text-[var(--text-primary)]">
+                                {userAssignedAssets.length}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-xs font-medium text-[var(--text-muted)]">Account Scope</label>
+                              <div className="h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] flex items-center text-xs text-[var(--text-primary)] truncate">
+                                {accountScope}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <label className="block text-xs font-medium text-[var(--text-muted)]">Directory ID</label>
+                              <div className="h-9 px-3 rounded-md border border-[var(--border)] bg-[var(--input-bg)] flex items-center text-xs font-mono text-[var(--text-muted)] truncate">
+                                {selectedUser.id || selectedUser.email}
+                              </div>
+                            </div>
+                          </div>
+
+                          {isProfileDirty && (
+                            <div className="pt-4 border-t border-[var(--border)] flex items-center justify-end gap-2">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={isSavingProfile}
+                                onClick={() => setUserProfileDraft(null)}
+                              >
+                                Discard
+                              </Button>
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                icon={Save}
+                                loading={isSavingProfile}
+                                onClick={async () => {
+                                  if (!userProfileDraft || isSavingProfile) return;
+                                  setIsSavingProfile(true);
+                                  setErrorMessage(null);
+                                  try {
+                                    const updated = await api.updateUserProfile({
+                                      userId: selectedUser.id,
+                                      currentEmail: baseProfile.email || selectedUser.email,
+                                      firstName: userProfileDraft.firstName,
+                                      lastName: userProfileDraft.lastName,
+                                      email: userProfileDraft.email,
+                                      username: userProfileDraft.username,
+                                    });
+                                    setUserProfileOverrides(prev => ({
+                                      ...prev,
+                                      [profileKey]: {
+                                        firstName: updated.firstName ?? userProfileDraft.firstName,
+                                        lastName: updated.lastName ?? userProfileDraft.lastName,
+                                        email: updated.email ?? userProfileDraft.email,
+                                        username: updated.userName ?? userProfileDraft.username,
+                                      },
+                                    }));
+                                    setUserProfileDraft(null);
+                                    setSuccessMessage(`Saved profile details for ${displayName}.`);
+                                    setTimeout(() => setSuccessMessage(null), 3500);
+                                  } catch (err: any) {
+                                    setErrorMessage(err?.message || 'Failed to update user profile.');
+                                  } finally {
+                                    setIsSavingProfile(false);
+                                  }
+                                }}
+                              >
+                                Save User
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {userDetailSection === 'authentication' && (
+                        <div className="space-y-5">
+                          <div className="pb-3.5 border-b border-[var(--border)]">
+                            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Authentication &amp; Security</h3>
+                            <p className="text-xs text-[var(--text-muted)] mt-0.5">Manage multi-factor authentication and password credentials.</p>
+                          </div>
+
+                          <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-app)]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <Smartphone size={15} className="text-[var(--text-muted)]" />
+                                <span className="text-xs font-semibold text-[var(--text-primary)]">Two-Factor Authentication (TOTP)</span>
+                                {is2FA ? (
+                                  <Badge variant="success" dot pill>Active</Badge>
+                                ) : (
+                                  <Badge variant="neutral" dot pill>Not configured</Badge>
+                                )}
+                              </div>
+                              <p className="text-xs text-[var(--text-muted)] max-w-xl">
+                                Resetting the 2FA secret immediately revokes the current authenticator key so the user can enroll a new device on next sign-in.
+                              </p>
+                            </div>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              icon={RotateCcw}
+                              onClick={() => setTwoFactorUserToReset({ id: selectedUser.id, email: selectedUser.email, name: selectedUser.name })}
+                              className="shrink-0 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10"
+                            >
+                              Reset 2FA Secret
+                            </Button>
+                          </div>
+
+                          <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-app)]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <Key size={15} className="text-[var(--text-muted)]" />
+                                <span className="text-xs font-semibold text-[var(--text-primary)]">Account Password</span>
+                              </div>
+                              <p className="text-xs text-[var(--text-muted)] max-w-xl">
+                                Issue a new password for this account. Communicate temporary credentials securely.
+                              </p>
+                            </div>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              icon={Key}
+                              onClick={() => {
+                                setResetPasswordEmail(selectedUser.email);
+                                setNewPassword('');
+                                setConfirmPassword('');
+                                setResetPasswordError(null);
+                                setResetPasswordSuccess(null);
+                                setIsResetPasswordModalOpen(true);
+                              }}
+                              className="shrink-0"
+                            >
+                              Reset Password
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {userDetailSection === 'privileges' && (
+                        <div className="space-y-5">
+                          <div className="pb-3.5 border-b border-[var(--border)]">
+                            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Privileges &amp; Role Assignment</h3>
+                            <p className="text-xs text-[var(--text-muted)] mt-0.5">Assign the RBAC role that governs this user&apos;s console permissions.</p>
+                          </div>
+
+                          <div className="max-w-md space-y-2">
+                            <label className="block text-xs font-medium text-[var(--text-primary)]">
+                              Assigned Role Tier
+                            </label>
+                            <div style={isRoleDisabled ? { opacity: 0.6, pointerEvents: 'none' } : undefined}>
+                              <CustomSelect
+                                value={effectiveRole}
+                                options={allowedRoles}
+                                onChange={val => {
+                                  if (isRoleDisabled) return;
+                                  onUpdateUserRole(selectedUser.email, val);
+                                }}
+                              />
+                            </div>
+                            {isRoleDisabled && (
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                {isUserSelf
+                                  ? 'You cannot modify your own role tier.'
+                                  : isRoot || isServerAdmin
+                                  ? 'Server Administrator roles are protected from inline role changes.'
+                                  : 'You do not have sufficient hierarchy permissions to modify this role.'}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {userDetailSection === 'devices' && (
+                        <div className="space-y-5">
+                          <div className="pb-3.5 border-b border-[var(--border)]">
+                            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                              Assigned Endpoints ({userAssignedAssets.length})
+                            </h3>
+                            <p className="text-xs text-[var(--text-muted)] mt-0.5">Hardware assets currently assigned to {selectedUser.name}.</p>
+                          </div>
+
+                          {userAssignedAssets.length === 0 ? (
+                            <div className="py-10 text-center border border-dashed border-[var(--border)] rounded-xl text-xs text-[var(--text-muted)]">
+                              No hardware assets currently assigned to this member.
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              {userAssignedAssets.map(asset => (
+                                <div
+                                  key={asset.id}
+                                  onClick={() => onSelectAssetAndTab(asset.id, 'summary')}
+                                  className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-app)]/50 hover:border-[var(--ring)] transition-colors cursor-pointer flex items-center justify-between gap-3 group"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                                      {asset.brandModel || 'Hardware Endpoint'}
+                                    </div>
+                                    <div className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] truncate mt-0.5">
+                                      {asset.hostname ? `${asset.hostname} · ` : ''}SN: {asset.serial || asset.id}
+                                    </div>
+                                  </div>
+                                  <ExternalLink size={14} className="text-[var(--text-muted)] group-hover:text-[var(--text-primary)] shrink-0" />
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
-          </div>
-        )}
+              );
+            })()
+          ) : (
+            /* Unified OneLogin-style Directory Card */
+            <div className="border border-[var(--border)] rounded-xl bg-[var(--bg-surface)] overflow-hidden shadow-xs">
+              {/* Integrated Search & Filter Toolbar */}
+              <div className="px-4 py-3 border-b border-[var(--border)] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+                <div className="flex-1 max-w-md">
+                  <Input
+                    leftIcon={Search}
+                    placeholder="Search users by name, email, or role..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onClear={() => setSearchQuery('')}
+                  />
+                </div>
 
-        {/* Tab 2: Roles & Permissions Matrix */}
-        {activeTab === 'rbac' && (
-          <div className="flex flex-col lg:flex-row gap-5 flex-1">
-            {/* Roles Sidebar */}
-            <div className="w-full lg:w-64 border border-[var(--border)] bg-[var(--bg-app)] p-3 rounded-xl flex flex-col gap-1.5 shrink-0">
-              <span className="text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase tracking-wider px-2 py-1">
-                Roles Architecture
-              </span>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <div className="w-44">
+                    <CustomSelect
+                      value={roleFilter}
+                      options={[
+                        { value: 'ALL', label: 'All Roles' },
+                        ...supportedRoles.map(r => ({ value: r, label: r })),
+                        { value: 'Server Administrator', label: 'Server Admin' }
+                      ]}
+                      onChange={val => setRoleFilter(val)}
+                    />
+                  </div>
 
-              <div className="space-y-1">
-                {supportedRoles.map(role => {
-                  const isBuiltIn = ['System Administrator', 'IT Security Specialist', 'IT Administrator', 'Support Technician', 'Network Engineer'].includes(role);
-                  const isSelected = selectedRoleTab === role;
-                  return (
-                    <button
-                      key={role}
-                      onClick={() => setSelectedRoleTab(role)}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-all flex items-center justify-between cursor-pointer ${
-                        isSelected
-                          ? 'bg-[var(--sidebar-active-bg)] text-[var(--text-primary)] font-semibold shadow-xs border border-[var(--border)]'
-                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <span className="truncate">{role}</span>
-                      <span className="text-[9px] font-mono text-[var(--text-muted)] ml-1">
-                        {isBuiltIn ? 'System' : 'Custom'}
-                      </span>
-                    </button>
-                  );
-                })}
+                  <div className="w-36">
+                    <CustomSelect
+                      value={twoFactorFilter}
+                      options={[
+                        { value: 'ALL', label: 'All 2FA' },
+                        { value: 'ENABLED', label: '2FA Enabled' },
+                        { value: 'DISABLED', label: '2FA Disabled' }
+                      ]}
+                      onChange={val => setTwoFactorFilter(val)}
+                    />
+                  </div>
+
+                  <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] px-1.5">
+                    {filteredUsers.length} {filteredUsers.length === 1 ? 'user' : 'users'}
+                  </span>
+                </div>
               </div>
 
-              {/* Add Custom Role */}
-              <div className="mt-2 pt-2 border-t border-[var(--border)]">
-                {isAddingRoleInline ? (
-                  <div className="space-y-1.5">
-                    <input
-                      type="text"
-                      placeholder="Role title..."
-                      value={newCustomRoleInput}
-                      onChange={(e) => setNewCustomRoleInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleAddCustomRole(newCustomRoleInput);
-                        if (e.key === 'Escape') setIsAddingRoleInline(false);
-                      }}
-                      className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-2.5 py-1 text-xs text-[var(--text-primary)] outline-none"
-                    />
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => handleAddCustomRole(newCustomRoleInput)}
-                        className="flex-1"
-                      >
-                        Create
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => { setIsAddingRoleInline(false); setNewCustomRoleInput(''); }}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
+              {/* Directory Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--bg-app)]/60 text-[11px] font-medium text-[var(--text-muted)]">
+                      <th className="py-2.5 px-4">Name</th>
+                      <th className="py-2.5 px-3">Email</th>
+                      <th className="py-2.5 px-3">Role</th>
+                      <th className="py-2.5 px-3">2FA</th>
+                      <th className="py-2.5 px-3 hidden sm:table-cell">Devices</th>
+                      <th className="py-2.5 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)] text-xs">
+                    {filteredUsers.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-12 text-center text-[var(--text-muted)]">
+                          <p className="text-xs">No users match your filter criteria.</p>
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredUsers.map(user => {
+                        const isRoot = !!user.isRootServerAdmin;
+                        const isServerAdmin = user.isServerAdmin || user.role === 'Server Administrator' || isRoot;
+                        const roleLabel = isRoot ? 'Root Server Admin' : (isServerAdmin ? 'Server Administrator' : (user.role || 'Support Technician'));
+
+                        const is2FA = twoFactorOverrides[user.email.toLowerCase()] !== undefined
+                          ? twoFactorOverrides[user.email.toLowerCase()]
+                          : !!user.twoFactorEnabled;
+
+                        const memberAssets = assets.filter(a => {
+                          const assigned = (a.assignedTo || '').trim().toLowerCase();
+                          return assigned && (assigned === user.name.trim().toLowerCase() || assigned === user.email.trim().toLowerCase());
+                        });
+
+                        const displayName = user.name && user.name.trim().toLowerCase() !== user.email.trim().toLowerCase()
+                          ? user.name
+                          : user.email.split('@')[0];
+
+                        return (
+                          <tr
+                            key={user.email}
+                            onClick={() => {
+                              setSelectedUserId(user.email);
+                              setUserDetailSection('info');
+                              setIsDetailDrawerOpen(true);
+                            }}
+                            className="group cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                          >
+                            {/* Name Column */}
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <div className="flex items-center gap-2">
+                                <span className="font-medium text-[var(--text-primary)] group-hover:text-[var(--ring)] transition-colors">
+                                  {displayName}
+                                </span>
+                                {user.email.toLowerCase() === loggedInUser.email.toLowerCase() && (
+                                  <Badge variant="accent" size="sm">You</Badge>
+                                )}
+                                {isRoot && (
+                                  <Badge variant="warning" size="sm">Root</Badge>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Email Column */}
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <span className="font-mono text-[11px] text-[var(--text-muted)]">{user.email}</span>
+                            </td>
+
+                            {/* Role Column */}
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <Badge
+                                variant={
+                                  isRoot
+                                    ? 'warning'
+                                    : isServerAdmin
+                                    ? 'info'
+                                    : (user.role || '').toLowerCase().includes('admin')
+                                    ? 'accent'
+                                    : 'neutral'
+                                }
+                              >
+                                {roleLabel}
+                              </Badge>
+                            </td>
+
+                            {/* 2FA Column */}
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              {is2FA ? (
+                                <Badge variant="success" dot pill>Active</Badge>
+                              ) : (
+                                <Badge variant="neutral" dot pill>Not configured</Badge>
+                              )}
+                            </td>
+
+                            {/* Devices Column */}
+                            <td className="py-3 px-3 hidden sm:table-cell whitespace-nowrap">
+                              {memberAssets.length > 0 ? (
+                                <span className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-[var(--text-primary)]">
+                                  <Laptop size={12} className="text-[var(--text-muted)]" />
+                                  {memberAssets.length}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-[var(--text-muted)]">—</span>
+                              )}
+                            </td>
+
+                            {/* Actions Column */}
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  onClick={() => setTwoFactorUserToReset({ id: user.id, email: user.email, name: user.name })}
+                                  title="Reset Two-Factor Authentication"
+                                  className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-amber-500 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                                >
+                                  <RotateCcw size={13} />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedUserId(user.email);
+                                    setUserDetailSection('info');
+                                    setIsDetailDrawerOpen(true);
+                                  }}
+                                  title="Open User Profile"
+                                  className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                                >
+                                  <ChevronRight size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: OneLogin-style Roles & Permissions Matrix */}
+      {activeTab === 'rbac' && (
+        <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl overflow-hidden shadow-xs flex flex-col lg:flex-row">
+          {/* Left Roles Rail */}
+          <div className="w-full lg:w-64 bg-[var(--bg-app)]/30 border-b lg:border-b-0 lg:border-r border-[var(--border)] flex flex-col shrink-0">
+            <div className="px-4 py-3.5 border-b border-[var(--border)] flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">Roles</span>
+              {!isAddingRoleInline && (
+                <button
+                  type="button"
+                  onClick={() => setIsAddingRoleInline(true)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ring)] hover:underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded"
+                >
+                  <Plus size={12} />
+                  <span>New Role</span>
+                </button>
+              )}
+            </div>
+
+            {isAddingRoleInline && (
+              <div className="p-3 border-b border-[var(--border)] bg-[var(--bg-surface)] space-y-2">
+                <input
+                  type="text"
+                  placeholder="Role title..."
+                  value={newCustomRoleInput}
+                  onChange={(e) => setNewCustomRoleInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddCustomRole(newCustomRoleInput);
+                    if (e.key === 'Escape') setIsAddingRoleInline(false);
+                  }}
+                  className="w-full h-8 bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--ring)]"
+                />
+                <div className="flex items-center gap-1.5">
                   <Button
-                    variant="outline"
+                    variant="primary"
                     size="sm"
-                    icon={Plus}
-                    onClick={() => setIsAddingRoleInline(true)}
-                    className="w-full border-dashed"
+                    onClick={() => handleAddCustomRole(newCustomRoleInput)}
+                    className="flex-1"
                   >
-                    Create Role
+                    Create
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => { setIsAddingRoleInline(false); setNewCustomRoleInput(''); }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="py-2 flex-1">
+              {supportedRoles.map(role => {
+                const isBuiltIn = ['System Administrator', 'IT Security Specialist', 'IT Administrator', 'Support Technician', 'Network Engineer'].includes(role);
+                const isSelected = selectedRoleTab === role;
+                return (
+                  <button
+                    type="button"
+                    key={role}
+                    onClick={() => setSelectedRoleTab(role)}
+                    className={`w-full h-10 px-4 text-left text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer border-l-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${
+                      isSelected
+                        ? 'border-[var(--ring)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold'
+                        : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] font-medium'
+                    }`}
+                  >
+                    <span className="truncate">{role}</span>
+                    <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                      {isBuiltIn ? 'System' : 'Custom'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right Role Privileges Workspace */}
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="px-6 py-4 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)]">{selectedRoleTab}</h2>
+                  {['System Administrator', 'IT Security Specialist', 'IT Administrator', 'Support Technician', 'Network Engineer'].includes(selectedRoleTab) ? (
+                    <Badge variant="neutral">System Role</Badge>
+                  ) : (
+                    <Badge variant="accent">Custom</Badge>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">Configure module access and granular administrative privileges.</p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant={isDirty ? 'primary' : 'secondary'}
+                  size="sm"
+                  icon={Save}
+                  disabled={isSavingPermissions || !isDirty}
+                  loading={isSavingPermissions}
+                  onClick={handleSavePermissions}
+                >
+                  {isDirty ? 'Save Changes' : 'Saved'}
+                </Button>
+
+                {!['System Administrator', 'IT Security Specialist', 'IT Administrator', 'Support Technician', 'Network Engineer'].includes(selectedRoleTab) && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    icon={Trash2}
+                    onClick={() => handleDeleteRole(selectedRoleTab)}
+                  >
+                    Delete
                   </Button>
                 )}
               </div>
             </div>
 
-            {/* Matrix View */}
-            <div className="flex-1 border border-[var(--border)] rounded-xl bg-[var(--bg-surface)] p-5 flex flex-col gap-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-bold text-[var(--text-primary)]">{selectedRoleTab}</h2>
-                    {['System Administrator', 'IT Security Specialist', 'IT Administrator', 'Support Technician', 'Network Engineer'].includes(selectedRoleTab) ? (
-                      <Badge variant="neutral">System Role</Badge>
-                    ) : (
-                      <Badge variant="accent">Custom</Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-[var(--text-muted)] mt-0.5">Configure feature accessibility and granular administrative rights.</p>
-                </div>
+            {/* Structured Module & Privilege Rows */}
+            <div className="divide-y divide-[var(--border)]">
+              {PERMISSION_CATEGORIES.map(cat => {
+                const allCatIds = [
+                  cat.mainId,
+                  ...(cat.legacyId ? [cat.legacyId] : []),
+                  ...cat.perms.map(p => p.id),
+                  ...(cat.implicitPerms || [])
+                ];
+                const currentRolePerms = permissionsConfig?.permissions[selectedRoleTab] || [];
+                const isMainEnabled = currentRolePerms.some(p => allCatIds.includes(p)) || cat.mainId === 'dashboard';
+                const activeSubCount = cat.perms.filter(p => currentRolePerms.includes(p.id)).length;
 
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant={isDirty ? 'primary' : 'secondary'}
-                    size="sm"
-                    icon={Save}
-                    disabled={isSavingPermissions || !isDirty}
-                    loading={isSavingPermissions}
-                    onClick={handleSavePermissions}
-                  >
-                    {isDirty ? 'Save Changes' : 'Saved'}
-                  </Button>
-
-                  {!['System Administrator', 'IT Security Specialist', 'IT Administrator', 'Support Technician', 'Network Engineer'].includes(selectedRoleTab) && (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      icon={Trash2}
-                      onClick={() => handleDeleteRole(selectedRoleTab)}
-                    >
-                      Delete
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {/* Categorized Permissions */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {PERMISSION_CATEGORIES.map(cat => {
-                  const allCatIds = [
-                    cat.mainId,
-                    ...(cat.legacyId ? [cat.legacyId] : []),
-                    ...cat.perms.map(p => p.id),
-                    ...(cat.implicitPerms || [])
-                  ];
-                  const currentRolePerms = permissionsConfig?.permissions[selectedRoleTab] || [];
-                  const isMainEnabled = currentRolePerms.some(p => allCatIds.includes(p)) || cat.mainId === 'dashboard';
-                  const activeSubCount = cat.perms.filter(p => currentRolePerms.includes(p.id)).length;
-
-                  return (
-                    <div key={cat.name} className="border border-[var(--border)] rounded-lg bg-[var(--bg-app)] overflow-hidden">
-                      <div className="p-3 flex items-center justify-between bg-[var(--input-bg)]">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[var(--text-muted)]">{cat.icon}</span>
-                          <span className="text-xs font-semibold text-[var(--text-primary)]">{cat.name}</span>
-                          {cat.perms.length > 0 && isMainEnabled && (
-                            <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                              ({activeSubCount}/{cat.perms.length})
-                            </span>
-                          )}
-                        </div>
-
-                        <ToggleSwitch
-                          isOn={isMainEnabled}
-                          onToggle={() => {
-                            if (cat.mainId === 'dashboard') return;
-                            const allSubIds = [
-                              ...cat.perms.map(p => p.id),
-                              ...(cat.implicitPerms || [])
-                            ];
-                            handleMatrixToggle(selectedRoleTab, cat.mainId, true, allSubIds);
-                          }}
-                        />
+                return (
+                  <div key={cat.name} className="px-6 py-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-[var(--text-muted)] shrink-0">{cat.icon}</span>
+                        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">{cat.name}</span>
+                        {cat.perms.length > 0 && isMainEnabled && (
+                          <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                            {activeSubCount}/{cat.perms.length}
+                          </span>
+                        )}
                       </div>
 
-                      {cat.perms.length > 0 && isMainEnabled && (
-                        <div className="p-2.5 space-y-1 bg-[var(--bg-surface)] border-t border-[var(--border)]">
-                          {cat.perms.map(perm => (
+                      <ToggleSwitch
+                        isOn={isMainEnabled}
+                        onToggle={() => {
+                          if (cat.mainId === 'dashboard') return;
+                          const allSubIds = [
+                            ...cat.perms.map(p => p.id),
+                            ...(cat.implicitPerms || [])
+                          ];
+                          handleMatrixToggle(selectedRoleTab, cat.mainId, true, allSubIds);
+                        }}
+                      />
+                    </div>
+
+                    {cat.perms.length > 0 && isMainEnabled && (
+                      <div className="mt-3 pt-3 border-t border-[var(--border)]/60 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+                        {cat.perms.map(perm => {
+                          const enabled = currentRolePerms.includes(perm.id);
+                          return (
                             <div
                               key={perm.id}
-                              className="flex items-center justify-between py-1 px-2 rounded hover:bg-[var(--bg-hover)] transition-colors text-[11px]"
+                              className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[var(--bg-app)]/40 border border-[var(--border)]/60 text-xs"
                             >
-                              <span className={currentRolePerms.includes(perm.id) ? 'text-[var(--text-primary)] font-medium' : 'text-[var(--text-muted)]'}>
+                              <span className={enabled ? 'text-[var(--text-primary)] font-medium truncate' : 'text-[var(--text-muted)] truncate'}>
                                 {perm.label}
                               </span>
                               <ToggleSwitch
-                                isOn={currentRolePerms.includes(perm.id)}
+                                isOn={enabled}
                                 onToggle={() => handleMatrixToggle(selectedRoleTab, perm.id, false)}
                               />
                             </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* 2FA Reset Confirmation Dialog */}
       {twoFactorUserToReset && (
@@ -1537,7 +1785,7 @@ export default function UserManagementView({
                 <button
                   type="button"
                   onClick={() => generateStrongPassword('new')}
-                  className="text-[10px] font-medium text-[var(--accent)] hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-medium text-[var(--ring)] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <RefreshCw size={10} />
                   <span>Generate Strong Password</span>
@@ -1549,7 +1797,7 @@ export default function UserManagementView({
                   required
                   value={newUserForm.password}
                   onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                  className="w-full h-9 rounded-lg text-xs bg-[var(--input-bg)] text-[var(--text-primary)] border border-[var(--border)] px-3 pr-8 focus:outline-none focus:border-[var(--input-focus-border)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors placeholder:text-[var(--text-muted)]"
+                  className="w-full h-9 rounded-lg text-xs bg-[var(--input-bg)] text-[var(--text-primary)] border border-[var(--border)] px-3 pr-8 focus:outline-none focus:border-[var(--ring)] transition-colors placeholder:text-[var(--text-muted)]"
                   placeholder="Min. 6 characters"
                 />
                 <button
@@ -1607,13 +1855,13 @@ export default function UserManagementView({
         >
           <form id="reset-password-form" onSubmit={handleResetPasswordSubmit} className="space-y-3.5">
             {resetPasswordError && (
-              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs">
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs">
                 {resetPasswordError}
               </div>
             )}
 
             {resetPasswordSuccess && (
-              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs">
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-xs">
                 {resetPasswordSuccess}
               </div>
             )}
@@ -1624,7 +1872,7 @@ export default function UserManagementView({
                 <button
                   type="button"
                   onClick={() => generateStrongPassword('reset')}
-                  className="text-[10px] font-medium text-[var(--accent)] hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-medium text-[var(--ring)] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <RefreshCw size={10} />
                   <span>Generate Strong Password</span>
@@ -1637,7 +1885,7 @@ export default function UserManagementView({
                   value={newPassword}
                   onChange={e => setNewPassword(e.target.value)}
                   placeholder="Enter new password"
-                  className="w-full h-9 rounded-lg text-xs bg-[var(--input-bg)] text-[var(--text-primary)] border border-[var(--border)] px-3 pr-8 focus:outline-none focus:border-[var(--input-focus-border)] focus:ring-2 focus:ring-[var(--input-focus-ring)] transition-colors placeholder:text-[var(--text-muted)]"
+                  className="w-full h-9 rounded-lg text-xs bg-[var(--input-bg)] text-[var(--text-primary)] border border-[var(--border)] px-3 pr-8 focus:outline-none focus:border-[var(--ring)] transition-colors placeholder:text-[var(--text-muted)]"
                 />
                 <button
                   type="button"

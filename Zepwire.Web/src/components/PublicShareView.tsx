@@ -602,7 +602,7 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
             </div>
             <div>
               <h1 className="text-sm font-bold tracking-tight">AssetTrack Pro</h1>
-              <p className="text-[9px] text-slate-400 uppercase tracking-widest font-mono">End User Support Portal</p>
+              <p className="text-[11px] text-slate-400 font-mono">End User Support Portal</p>
             </div>
           </div>
 
@@ -652,10 +652,10 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
                         transform: 'translate(-50%, -50%)',
                         zIndex: 30
                       }}
-                      className="pointer-events-none flex flex-col items-center gap-1 transition-all duration-100"
+                      className="pointer-events-none flex flex-col items-center gap-1 transition-transform duration-100"
                     >
                       <div className="w-4 h-4 rounded-full bg-red-500 border border-white animate-pulse" />
-                      <span className="bg-red-500 text-[8px] text-white px-1 py-0.5 rounded font-mono font-bold whitespace-nowrap shadow-md">
+                      <span className="bg-red-500 text-[10px] text-white px-1 py-0.5 rounded font-mono font-bold whitespace-nowrap shadow-md">
                         Technician Pointer
                       </span>
                     </div>
@@ -814,7 +814,7 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
                       <span>{fileTransfer.progress}%</span>
                     </div>
                     <div className="w-full h-1 bg-slate-900 rounded-full overflow-hidden">
-                      <div className="h-full bg-sky-500 transition-all duration-100" style={{ width: `${fileTransfer.progress}%` }} />
+                      <div className="h-full bg-sky-500 transition-[width] duration-100" style={{ width: `${fileTransfer.progress}%` }} />
                     </div>
                   </div>
                 )}

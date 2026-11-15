@@ -34,7 +34,7 @@ export default function AnnouncementBanner({
   return (
     <aside 
       aria-label="Server Announcement"
-      className={`w-full relative overflow-hidden transition-all duration-300 ${className}`}
+      className={`w-full relative overflow-hidden transition-colors duration-300 ${className}`}
       style={{
         background: 'linear-gradient(90deg, rgba(14, 165, 233, 0.12) 0%, rgba(99, 102, 241, 0.15) 50%, rgba(14, 165, 233, 0.12) 100%)',
         borderBottom: '1px solid rgba(56, 189, 248, 0.25)',
@@ -43,7 +43,7 @@ export default function AnnouncementBanner({
     >
       <div className="max-w-7xl mx-auto px-4 py-2.5 sm:px-6 flex items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 font-mono font-bold text-[10px] uppercase tracking-wider border border-sky-400/30 shrink-0">
+          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 font-mono font-bold text-[10px]  border border-sky-400/30 shrink-0">
             <Megaphone size={12} className="animate-pulse text-sky-400" />
             <span>Announcement</span>
           </div>

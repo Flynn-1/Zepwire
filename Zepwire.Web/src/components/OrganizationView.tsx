@@ -528,23 +528,23 @@ export default function OrganizationView({
     return (u.userName || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q) || (u.id || '').toLowerCase().includes(q);
   });
 
-  if (loading) return <div className="p-8 text-center font-sans text-[var(--text-muted)]">Loading organization details...</div>;
+ if (loading) return <div className="p-8 text-center font-sans text-[var(--text-muted)]">Loading organization details...</div>;
 
   return (
-    <div className="w-full space-y-6 pb-12 font-sans">
+ <div className="w-full space-y-6 pb-12 font-sans">
       {/* Top Header */}
       <div>
-        <h2 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+ <h2 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
           Manage Organization
         </h2>
-        <p className="text-xs mt-1 text-[var(--text-muted)]">
+ <p className="text-xs mt-1 text-[var(--text-muted)]">
           Manage organization settings, device groups, user invitations, branding, and API keys.
         </p>
       </div>
 
       {/* Organization Sub-Navigation Bar */}
       <div
-        className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3"
+ className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3"
         role="tablist"
         aria-label="Organization sections"
       >
@@ -555,7 +555,7 @@ export default function OrganizationView({
           data-testid="org-subtab-general"
           onClick={() => setActiveSubTab('general')}
           className={cn(
-            'px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer',
+            'px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer',
             activeSubTab === 'general'
               ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
               : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -572,7 +572,7 @@ export default function OrganizationView({
           data-testid="org-subtab-members"
           onClick={() => setActiveSubTab('members')}
           className={cn(
-            'px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer',
+            'px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer',
             activeSubTab === 'members'
               ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
               : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -590,7 +590,7 @@ export default function OrganizationView({
             data-testid="org-subtab-branding"
             onClick={() => setActiveSubTab('branding')}
             className={cn(
-              'px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer',
+              'px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer',
               activeSubTab === 'branding'
                 ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
                 : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -609,7 +609,7 @@ export default function OrganizationView({
             data-testid="org-subtab-api-keys"
             onClick={() => setActiveSubTab('api-keys')}
             className={cn(
-              'px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer',
+              'px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer',
               activeSubTab === 'api-keys'
                 ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
                 : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
@@ -622,7 +622,7 @@ export default function OrganizationView({
       </div>
 
       {message && (
-        <div className={`p-4 rounded-xl text-sm transition-all border ${
+ <div className={`p-4 rounded-xl text-sm transition-colors border ${
           message.type === 'success'
             ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
             : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
@@ -633,19 +633,19 @@ export default function OrganizationView({
 
       {/* Centralized MSP Client Workspaces Command Center */}
       {adminUser.isMspAccount && multiOrgData?.isMultiOrgEnabled && multiOrgData?.organizations && (
-        <Card className="p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+ <Card className="p-6 space-y-4">
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
             <div>
-              <div className="flex items-center gap-2.5">
-                <Building size={20} className="text-[var(--accent)]" />
-                <h3 className="font-bold text-base sm:text-lg tracking-tight text-[var(--text-primary)]">
+ <div className="flex items-center gap-2.5">
+ <Building size={20} className="text-[var(--accent)]" />
+ <h3 className="font-medium text-base sm:text-lg tracking-tight text-[var(--text-primary)]">
                   Client Workspaces Management
                 </h3>
-                <Badge variant="info" className="text-[10px] font-mono font-bold uppercase">
+ <Badge variant="info" className="text-xs font-mono tabular-nums font-medium ">
                   MSP Hub ({multiOrgData.currentOrgCount}/{multiOrgData.maxOrgCount})
                 </Badge>
               </div>
-              <p className="text-xs mt-1 text-[var(--text-muted)]">
+ <p className="text-xs mt-1 text-[var(--text-muted)]">
                 Centralized multi-tenant command center to switch between, manage, and provision client organizations.
               </p>
             </div>
@@ -654,59 +654,59 @@ export default function OrganizationView({
               variant="primary"
               size="sm"
               onClick={() => setShowAddOrgModal(true)}
-              className="shrink-0"
+ className="shrink-0"
             >
-              <Plus size={14} className="mr-1.5" />
+ <Plus size={14} className="mr-1.5" />
               <span>Provision Client Workspace</span>
             </Button>
           </div>
 
           {/* Grid of Client Workspaces */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
+ <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
             {multiOrgData.organizations.map(org => {
               const isCurrent = org.id === activeOrgId || (!activeOrgId && org.isDefault);
               return (
                 <div
                   key={org.id}
                   className={cn(
-                    'p-4 rounded-xl border transition-all flex flex-col justify-between gap-3',
+                    'p-4 rounded-xl border transition-colors flex flex-col justify-between gap-3',
                     isCurrent
                       ? 'bg-[var(--accent)]/5 border-[var(--accent)]/40 shadow-xs'
                       : 'bg-[var(--input-bg)] border-[var(--border)] hover:border-[var(--border)]/80'
                   )}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Building size={15} className={isCurrent ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'} />
-                        <span className="font-bold text-sm truncate text-[var(--text-primary)]">
+ <div className="space-y-1.5">
+ <div className="flex items-start justify-between gap-2">
+ <div className="flex items-center gap-2 min-w-0">
+ <Building size={15} className={isCurrent ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'} />
+ <span className="font-medium text-sm truncate text-[var(--text-primary)]">
                           {org.name}
                         </span>
                       </div>
                       {org.isDefault ? (
-                        <Badge variant="neutral" className="text-[9px] uppercase font-mono font-bold shrink-0">
+ <Badge variant="neutral" className="text-[11px] font-mono tabular-nums font-medium shrink-0">
                           Primary
                         </Badge>
                       ) : (
-                        <Badge variant="info" className="text-[9px] uppercase font-mono font-bold shrink-0">
+ <Badge variant="info" className="text-[11px] font-mono tabular-nums font-medium shrink-0">
                           Client
                         </Badge>
                       )}
                     </div>
-                    <div className="text-xs font-mono text-[var(--text-muted)]">
-                      Managed Devices: <strong className="text-sky-600 dark:text-sky-400 font-semibold">{org.deviceCount} PCs</strong>
+ <div className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+ Managed Devices: <strong className="text-sky-600 dark:text-sky-400 font-semibold">{org.deviceCount} PCs</strong>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+ <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
                     <Button
                       variant={isCurrent ? "secondary" : "outline"}
                       size="sm"
                       disabled={isCurrent}
                       onClick={() => handleSwitchWorkspace(org.id)}
-                      className="text-xs"
+ className="text-xs"
                     >
-                      <ExternalLink size={12} className="mr-1.5" />
+ <ExternalLink size={12} className="mr-1.5" />
                       <span>{isCurrent ? 'Active Context' : 'Switch Context'}</span>
                     </Button>
 
@@ -716,7 +716,7 @@ export default function OrganizationView({
                         size="sm"
                         onClick={() => setOrgToDelete({ id: org.id, name: org.name })}
                         title="Delete Client Workspace"
-                        className="p-1.5 text-rose-400 hover:text-rose-500 hover:bg-rose-500/10"
+ className="p-1.5 text-rose-400 hover:text-rose-500 hover:bg-rose-500/10"
                       >
                         <Trash2 size={14} />
                       </Button>
@@ -735,17 +735,17 @@ export default function OrganizationView({
         onClose={() => setOrgToDelete(null)}
         title="Delete Client Workspace"
       >
-        <div className="space-y-4">
-          <div className="flex items-start gap-4">
-            <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
+ <div className="space-y-4">
+ <div className="flex items-start gap-4">
+ <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
               <AlertTriangle size={22} />
             </div>
-            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              Are you sure you want to permanently delete <strong className="text-rose-400 font-semibold">&quot;{orgToDelete?.name}&quot;</strong> and all associated devices? This action cannot be undone.
+ <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+ Are you sure you want to permanently delete <strong className="text-rose-400 font-semibold">&quot;{orgToDelete?.name}&quot;</strong> and all associated devices? This action cannot be undone.
             </p>
           </div>
 
-          <div className="flex justify-end gap-2.5 pt-3 border-t border-[var(--border)]">
+ <div className="flex justify-end gap-2.5 pt-3 border-t border-[var(--border)]">
             <Button
               variant="outline"
               size="sm"
@@ -760,7 +760,7 @@ export default function OrganizationView({
               disabled={deletingOrg}
               onClick={handleConfirmDeleteOrg}
             >
-              <Trash2 size={13} className="mr-1.5" />
+ <Trash2 size={13} className="mr-1.5" />
               <span>{deletingOrg ? 'Deleting...' : 'Delete Workspace'}</span>
             </Button>
           </div>
@@ -773,9 +773,9 @@ export default function OrganizationView({
         onClose={() => setShowAddOrgModal(false)}
         title="Provision New Client Workspace"
       >
-        <form onSubmit={handleCreateClientOrg} className="space-y-4">
+ <form onSubmit={handleCreateClientOrg} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider mb-1.5 text-[var(--text-muted)]">
+ <label className="block text-xs font-medium mb-1.5 text-[var(--text-muted)]">
               Client Organization Name
             </label>
             <Input
@@ -786,11 +786,11 @@ export default function OrganizationView({
               value={newClientOrgName}
               onChange={e => setNewClientOrgName(e.target.value)}
               placeholder="e.g. Acme Corp / London Branch"
-              className="text-xs"
+ className="text-xs"
             />
           </div>
 
-          <div className="flex justify-end gap-2.5 pt-3 border-t border-[var(--border)]">
+ <div className="flex justify-end gap-2.5 pt-3 border-t border-[var(--border)]">
             <Button
               variant="outline"
               size="sm"
@@ -805,7 +805,7 @@ export default function OrganizationView({
               type="submit"
               disabled={creatingOrg || !newClientOrgName.trim()}
             >
-              <Plus size={13} className="mr-1.5" />
+ <Plus size={13} className="mr-1.5" />
               <span>{creatingOrg ? 'Provisioning...' : 'Provision Workspace'}</span>
             </Button>
           </div>
@@ -815,89 +815,89 @@ export default function OrganizationView({
       {activeSubTab === 'general' && (
         <>
           {/* Row 1: Organization Details & Org Security/Agent Config */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+ <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
             {/* Organization Details Card */}
-            <Card className="p-6 flex flex-col justify-between">
+ <Card className="p-6 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--border)]">
-                  <div className="flex items-center gap-2.5">
-                    <Briefcase size={18} className="text-[var(--accent)]" />
-                    <h3 className="font-bold text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
+ <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--border)]">
+ <div className="flex items-center gap-2.5">
+ <Briefcase size={18} className="text-[var(--accent)]" />
+ <h3 className="font-medium text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
                       Organization Details
                     </h3>
                   </div>
-                  <span className="text-[11px] text-sky-600 dark:text-sky-400 font-sans italic whitespace-nowrap">
+ <span className="text-[11px] text-sky-600 dark:text-sky-400 font-sans italic whitespace-nowrap">
                     * Requires browser refresh.
                   </span>
                 </div>
 
-                <div className="space-y-4">
+ <div className="space-y-4">
                   <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider mb-1.5 text-[var(--text-muted)]">
+ <label className="block text-xs font-medium mb-1.5 text-[var(--text-muted)]">
                       ORGANIZATION ID
                     </label>
                     <Input
                       type="text"
                       readOnly
                       value={activeOrgId}
-                      className="text-xs font-mono select-all"
+ className="text-xs font-mono tabular-nums select-all"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider mb-1.5 text-[var(--text-muted)]">
+ <label className="block text-xs font-medium mb-1.5 text-[var(--text-muted)]">
                       ORGANIZATION NAME
                     </label>
-                    <div className="flex items-center gap-2.5">
+ <div className="flex items-center gap-2.5">
                       <Input
                         type="text"
                         maxLength={25}
                         value={orgName}
                         onChange={e => setOrgName(e.target.value)}
                         placeholder="Enter organization name"
-                        className="flex-1 text-xs sm:text-sm min-w-0"
+ className="flex-1 text-xs sm:text-sm min-w-0"
                       />
                       <Button
                         variant="primary"
                         size="sm"
                         onClick={saveOrgDetails}
                         disabled={saving}
-                        className="shrink-0 whitespace-nowrap"
+ className="shrink-0 whitespace-nowrap"
                       >
-                        <Save size={14} className="mr-1.5" />
+ <Save size={14} className="mr-1.5" />
                         <span>{saving ? 'Saving...' : 'Save Changes'}</span>
                       </Button>
                     </div>
                   </div>
 
                   {/* Agent Fleet Status & Updates */}
-                  <div className="pt-2 border-t border-[var(--border)]">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+ <div className="pt-2 border-t border-[var(--border)]">
+ <div className="flex items-center justify-between mb-2">
+ <span className="text-xs font-medium text-[var(--text-muted)]">
                         AGENT FLEET &amp; UPDATES
                       </span>
                       <button
                         type="button"
                         onClick={loadAgentStats}
                         disabled={agentStatsLoading || updatingAgents}
-                        className="text-[10px] text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+ className="text-xs text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       >
-                        <RefreshCw size={11} className={agentStatsLoading ? 'animate-spin' : ''} />
+ <RefreshCw size={11} className={agentStatsLoading ? 'animate-spin' : ''} />
                         Refresh
                       </button>
                     </div>
-                    <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] flex flex-col gap-2.5">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-4 text-xs">
+ <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] flex flex-col gap-2.5">
+ <div className="flex items-center justify-between gap-3">
+ <div className="flex items-center gap-4 text-xs">
                           <div>
-                            <span className="text-[10px] block font-bold text-[var(--text-muted)]">ONLINE AGENTS</span>
-                            <span className="font-mono font-bold text-emerald-400">
-                              {agentStats?.onlineDevices ?? '—'} <span className="font-normal text-[var(--text-muted)]">/ {agentStats?.totalDevices ?? '—'}</span>
+ <span className="text-xs block font-medium text-[var(--text-muted)]">ONLINE AGENTS</span>
+ <span className="font-mono tabular-nums font-medium text-emerald-400">
+ {agentStats?.onlineDevices ?? '—'} <span className="font-normal text-[var(--text-muted)]">/ {agentStats?.totalDevices ?? '—'}</span>
                             </span>
                           </div>
                           <div>
-                            <span className="text-[10px] block font-bold text-[var(--text-muted)]">SERVER BUILD</span>
-                            <span className="font-mono text-sky-600 dark:text-sky-400 font-medium">v{agentStats?.currentVersion ?? '—'}</span>
+ <span className="text-xs block font-medium text-[var(--text-muted)]">SERVER BUILD</span>
+ <span className="font-mono tabular-nums text-sky-600 dark:text-sky-400 font-medium">v{agentStats?.currentVersion ?? '—'}</span>
                           </div>
                         </div>
 
@@ -907,44 +907,44 @@ export default function OrganizationView({
                             size="sm"
                             onClick={handleUpdateOrgAgents}
                             disabled={updatingAgents}
-                            className="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 shrink-0"
+ className="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 shrink-0"
                           >
-                            {updatingAgents && <Loader2 size={12} className="animate-spin text-amber-300 mr-1.5" />}
+ {updatingAgents && <Loader2 size={12} className="animate-spin text-amber-300 mr-1.5" />}
                             <span>{updatingAgents ? 'Updating Fleet...' : `Update ${agentStats?.outdatedDevices} Agent${(agentStats?.outdatedDevices || 0) > 1 ? 's' : ''}`}</span>
                           </Button>
                         ) : (
-                          <Badge variant="success" className="text-[11px] font-medium">
-                            <Check size={13} className="mr-1" /> Up to date
+ <Badge variant="success" className="text-[11px] font-medium">
+ <Check size={13} className="mr-1" /> Up to date
                           </Badge>
                         )}
                       </div>
 
                       {/* Live Progress Bar & Status */}
                       {updateProgress && (
-                        <div className="pt-2 border-t border-[var(--border)] flex flex-col gap-1.5">
-                          <div className="flex items-center justify-between text-[11px]">
+ <div className="pt-2 border-t border-[var(--border)] flex flex-col gap-1.5">
+ <div className="flex items-center justify-between text-[11px]">
                             <div className={cn(
                               "flex items-center gap-1.5 font-medium",
                               updateProgress.completed ? "text-emerald-600 dark:text-emerald-400" : "text-sky-600 dark:text-sky-400"
                             )}>
                               {updateProgress.completed ? (
-                                <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400" />
+ <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400" />
                               ) : (
-                                <Loader2 size={13} className="animate-spin text-sky-600 dark:text-sky-400" />
+ <Loader2 size={13} className="animate-spin text-sky-600 dark:text-sky-400" />
                               )}
                               <span>{updateProgress.stepText}</span>
                             </div>
                             <span className={cn(
-                              "font-mono font-bold text-xs",
+                              "font-mono tabular-nums font-medium text-xs",
                               updateProgress.completed ? "text-emerald-600 dark:text-emerald-400" : "text-sky-600 dark:text-sky-400"
                             )}>
                               {updateProgress.percent}%
                             </span>
                           </div>
-                          <div className="w-full h-1.5 bg-[var(--border)] dark:bg-black/30 rounded-full overflow-hidden">
+ <div className="w-full h-1.5 bg-[var(--border)] dark:bg-black/30 rounded-full overflow-hidden">
                             <div
                               className={cn(
-                                'h-full rounded-full transition-all duration-500',
+                                'h-full rounded-full transition-colors duration-500',
                                 updateProgress.completed ? 'bg-emerald-500' : 'bg-[var(--accent)]'
                               )}
                               style={{ width: `${updateProgress.percent}%` }}
@@ -959,58 +959,58 @@ export default function OrganizationView({
             </Card>
 
             {/* Org Security & Agent Config Card */}
-            <Card className="p-6 flex flex-col justify-between">
+ <Card className="p-6 flex flex-col justify-between">
               <div>
-                <div className="flex items-center gap-2.5 pb-3 mb-4 border-b border-[var(--border)]">
-                  <Shield size={18} className="text-[var(--accent)]" />
-                  <h3 className="font-bold text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
+ <div className="flex items-center gap-2.5 pb-3 mb-4 border-b border-[var(--border)]">
+ <Shield size={18} className="text-[var(--accent)]" />
+ <h3 className="font-medium text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
                     Org Security &amp; Agent Config
                   </h3>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 pt-1 text-xs">
+ <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 pt-1 text-xs">
                   {/* Column 1 */}
-                  <div className="space-y-4">
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+ <div className="space-y-4">
+ <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={orgConfig.allowApiLogin}
                         onChange={() => handleConfigCheckboxChange('allowApiLogin')}
-                        className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
                       />
                       <div>
-                        <span className="font-medium block leading-tight text-[var(--text-primary)]">Allow API Login</span>
-                        <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+ <span className="font-medium block leading-tight text-[var(--text-primary)]">Allow API Login</span>
+ <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
                           Allow API token authentication and remote session initiation.
                         </span>
                       </div>
                     </label>
 
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+ <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={orgConfig.enforceAttendedAccess}
                         onChange={() => handleConfigCheckboxChange('enforceAttendedAccess')}
-                        className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
                       />
                       <div>
-                        <span className="font-medium block leading-tight text-[var(--text-primary)]">Enforce Attended Access</span>
-                        <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+ <span className="font-medium block leading-tight text-[var(--text-primary)]">Enforce Attended Access</span>
+ <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
                           Prompt endpoint user for consent before remote control begins.
                         </span>
                       </div>
                     </label>
 
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+ <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={orgConfig.remoteControlNotifyUser}
                         onChange={() => handleConfigCheckboxChange('remoteControlNotifyUser')}
-                        className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
                       />
                       <div>
-                        <span className="font-medium block leading-tight text-[var(--text-primary)]">Notify User on RC</span>
-                        <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+ <span className="font-medium block leading-tight text-[var(--text-primary)]">Notify User on RC</span>
+ <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
                           Show &quot;Remote Control Active&quot; popup window on endpoint screen.
                         </span>
                       </div>
@@ -1018,70 +1018,70 @@ export default function OrganizationView({
                   </div>
 
                   {/* Column 2 */}
-                  <div className="space-y-4">
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+ <div className="space-y-4">
+ <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={orgConfig.remoteControlRequiresAuthentication}
                         onChange={() => handleConfigCheckboxChange('remoteControlRequiresAuthentication')}
-                        className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
                       />
                       <div>
-                        <span className="font-medium block leading-tight text-[var(--text-primary)]">Require Auth on RC Page</span>
-                        <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+ <span className="font-medium block leading-tight text-[var(--text-primary)]">Require Auth on RC Page</span>
+ <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
                           Enforce authenticated login to open and view remote sessions.
                         </span>
                       </div>
                     </label>
 
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+ <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={orgConfig.enableRemoteControlRecording}
                         onChange={() => handleConfigCheckboxChange('enableRemoteControlRecording')}
-                        className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
                       />
                       <div>
-                        <span className="font-medium block leading-tight text-[var(--text-primary)]">Enable RC Recording</span>
-                        <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+ <span className="font-medium block leading-tight text-[var(--text-primary)]">Enable RC Recording</span>
+ <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
                           Automatically record all remote control sessions for this org.
                         </span>
                       </div>
                     </label>
 
                     {orgConfig.enableRemoteControlRecording && (
-                      <div className="ml-7 p-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface-2,var(--bg-card))] space-y-1.5 animate-in fade-in duration-150">
-                        <label className="text-xs font-semibold block text-[var(--text-primary)]">
+ <div className="ml-7 p-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface-2,var(--bg-card))] space-y-1.5 animate-in fade-in duration-150">
+ <label className="text-xs font-semibold block text-[var(--text-primary)]">
                           Recording Retention Period
                         </label>
-                        <div className="flex flex-wrap items-center gap-2">
+ <div className="flex flex-wrap items-center gap-2">
                           <select
                             value={orgConfig.recordingRetentionDays || 60}
                             onChange={(e) => handleRetentionDaysChange(parseInt(e.target.value) || 60)}
-                            className="text-xs rounded border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-[var(--ring)] cursor-pointer font-medium"
+ className="text-xs rounded border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-[var(--ring)] cursor-pointer font-medium"
                           >
                             <option value={30}>30 Days</option>
                             <option value={60}>60 Days (Default)</option>
                             <option value={90}>90 Days</option>
                             <option value={180}>180 Days</option>
                           </select>
-                          <span className="text-[11px] text-[var(--text-muted)]">
+ <span className="text-[11px] text-[var(--text-muted)]">
                             Expired encrypted recordings are automatically purged by daily cleanup.
                           </span>
                         </div>
                       </div>
                     )}
 
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+ <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={orgConfig.require2FA}
                         onChange={() => handleConfigCheckboxChange('require2FA')}
-                        className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
                       />
                       <div>
-                        <span className="font-medium block leading-tight text-[var(--text-primary)]">Require 2FA</span>
-                        <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+ <span className="font-medium block leading-tight text-[var(--text-primary)]">Require 2FA</span>
+ <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
                           Require Two-Factor Authentication for all members in this org.
                         </span>
                       </div>
@@ -1093,33 +1093,33 @@ export default function OrganizationView({
           </div>
 
           {/* Org Network & Policy Lists Card */}
-          <Card className="p-6 flex flex-col justify-between">
+ <Card className="p-6 flex flex-col justify-between">
             <div>
-              <div className="flex items-center gap-2.5 pb-3 mb-4 border-b border-[var(--border)]">
-                <Globe size={18} className="text-[var(--accent)]" />
-                <h3 className="font-bold text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
+ <div className="flex items-center gap-2.5 pb-3 mb-4 border-b border-[var(--border)]">
+ <Globe size={18} className="text-[var(--accent)]" />
+ <h3 className="font-medium text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
                   Org Network &amp; Policy Lists
                 </h3>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1.5 text-[var(--text-muted)]">
+ <label className="block text-xs font-medium mb-1.5 text-[var(--text-muted)]">
                   BANNED DEVICES
                 </label>
-                <div className="flex gap-2 mb-3">
+ <div className="flex gap-2 mb-3">
                   <Input
                     type="text"
                     value={newBannedDevice}
                     onChange={e => setNewBannedDevice(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddBannedDevice(); } }}
                     placeholder="Add banned device ID, name, or IP"
-                    className="flex-1 text-xs min-w-0"
+ className="flex-1 text-xs min-w-0"
                   />
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={handleAddBannedDevice}
-                    className="shrink-0 whitespace-nowrap"
+ className="shrink-0 whitespace-nowrap"
                   >
                     Add
                   </Button>
@@ -1127,23 +1127,23 @@ export default function OrganizationView({
 
                 {/* Banned devices listing */}
                 <div
-                  className="border border-[var(--border)] rounded-xl divide-y divide-[var(--border)] min-h-[140px] max-h-52 overflow-y-auto text-xs flex flex-col"
+ className="border border-[var(--border)] rounded-xl divide-y divide-[var(--border)] min-h-[140px] max-h-52 overflow-y-auto text-xs flex flex-col"
                 >
                   {orgConfig.bannedDevices.length === 0 ? (
-                    <div className="my-auto p-4 text-center text-[var(--text-muted)]">
+ <div className="my-auto p-4 text-center text-[var(--text-muted)]">
                       No banned devices or IPs configured.
                     </div>
                   ) : (
                     orgConfig.bannedDevices.map((deviceStr, i) => (
                       <div
                         key={i}
-                        className="flex justify-between items-center px-3.5 py-2.5 font-mono hover:bg-slate-500/5 transition-colors"
+ className="flex justify-between items-center px-3.5 py-2.5 font-mono tabular-nums hover:bg-slate-500/5 transition-colors"
                       >
-                        <span className="text-[var(--text-primary)]">{deviceStr}</span>
+ <span className="text-[var(--text-primary)]">{deviceStr}</span>
                         <button
                           type="button"
                           onClick={() => handleRemoveBannedDevice(i)}
-                          className="text-rose-400 hover:text-rose-300 hover:underline font-semibold text-xs cursor-pointer"
+ className="text-rose-400 hover:text-rose-300 hover:underline font-semibold text-xs cursor-pointer"
                         >
                           Remove
                         </button>
@@ -1160,43 +1160,43 @@ export default function OrganizationView({
       {activeSubTab === 'members' && (
         <>
           {/* Users Card */}
-          <Card className="p-6 flex flex-col justify-between">
+ <Card className="p-6 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--border)]">
-                <div className="flex items-center gap-2.5">
-                  <Users size={18} className="text-[var(--accent)]" />
-                  <h3 className="font-bold text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
+ <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-[var(--border)]">
+ <div className="flex items-center gap-2.5">
+ <Users size={18} className="text-[var(--accent)]" />
+ <h3 className="font-medium text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
                     Users
                   </h3>
                 </div>
-                {usersLoading && <span className="text-xs text-[var(--text-muted)] animate-pulse">(loading...)</span>}
+ {usersLoading && <span className="text-xs text-[var(--text-muted)] ">(loading...)</span>}
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[var(--bg-app)] border-b border-[var(--border)]">
+ <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+ <table className="w-full text-left text-xs">
+ <thead className="bg-[var(--bg-app)] border-b border-[var(--border)]">
                     <tr>
-                      <th className="px-2.5 py-2.5 font-semibold text-[var(--text-primary)]">
-                        <div className="flex items-center gap-1.5">
-                          <span className="whitespace-nowrap">User Name</span>
+ <th className="px-2.5 py-2.5 font-semibold text-[var(--text-primary)]">
+ <div className="flex items-center gap-1.5">
+ <span className="whitespace-nowrap">User Name</span>
                           <Input
                             type="text"
                             placeholder="Search members..."
                             value={userSearchQuery}
                             onChange={e => setUserSearchQuery(e.target.value)}
-                            className="w-20 sm:w-28 text-[10px] h-6 px-1.5"
+ className="w-20 sm:w-28 text-xs h-6 px-1.5"
                           />
                         </div>
                       </th>
-                      <th className="px-1.5 py-2.5 font-semibold text-center whitespace-nowrap text-[11px] text-[var(--text-primary)]">Administrator</th>
-                      <th className="px-1.5 py-2.5 font-semibold text-center whitespace-nowrap text-[11px] text-[var(--text-primary)]">Device Groups</th>
-                      <th className="px-1.5 py-2.5 font-semibold text-center whitespace-nowrap text-[11px] text-[var(--text-primary)]">Actions</th>
+ <th className="px-1.5 py-2.5 font-semibold text-center whitespace-nowrap text-[11px] text-[var(--text-primary)]">Administrator</th>
+ <th className="px-1.5 py-2.5 font-semibold text-center whitespace-nowrap text-[11px] text-[var(--text-primary)]">Device Groups</th>
+ <th className="px-1.5 py-2.5 font-semibold text-center whitespace-nowrap text-[11px] text-[var(--text-primary)]">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
+ <tbody className="divide-y divide-[var(--border)]">
                     {filteredUsers.length === 0 && !usersLoading ? (
                       <tr>
-                        <td colSpan={4} className="px-4 py-8 text-center text-[var(--text-muted)]">
+ <td colSpan={4} className="px-4 py-8 text-center text-[var(--text-muted)]">
                           No members found.
                         </td>
                       </tr>
@@ -1204,39 +1204,39 @@ export default function OrganizationView({
                       filteredUsers.map(user => {
                         const isSelf = user.id === adminUser.email || user.userName === adminUser.email;
                         return (
-                          <tr key={user.id} className="hover:bg-slate-500/5 transition-colors">
-                            <td className="px-2.5 py-2.5 font-medium truncate max-w-[100px] sm:max-w-[130px] text-[var(--text-primary)]" title={user.userName || user.email}>
+ <tr key={user.id} className="hover:bg-slate-500/5 transition-colors">
+ <td className="px-2.5 py-2.5 font-medium truncate max-w-[100px] sm:max-w-[130px] text-[var(--text-primary)]" title={user.userName || user.email}>
                               {user.userName || user.email || user.id}
                             </td>
-                            <td className="px-1.5 py-2.5 text-center">
+ <td className="px-1.5 py-2.5 text-center">
                               <input
                                 type="checkbox"
                                 checked={user.isAdmin}
                                 disabled={isSelf}
                                 onChange={() => handleToggleAdmin(user.id, user.isAdmin, isSelf)}
-                                className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer disabled:opacity-40"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer disabled:opacity-40"
                               />
                             </td>
-                            <td className="px-1.5 py-2.5 text-center">
+ <td className="px-1.5 py-2.5 text-center">
                               <Button
                                 variant="outline"
                                 size="sm"
                                 type="button"
                                 onClick={() => openAssignModal(user)}
-                                className="px-2 py-0.5 text-[10px] h-6 whitespace-nowrap text-sky-600 dark:text-sky-400 border-sky-500/30 hover:bg-sky-500/20"
+ className="px-2 py-0.5 text-xs h-6 whitespace-nowrap text-sky-600 dark:text-sky-400 border-sky-500/30 hover:bg-sky-500/20"
                               >
                                 Edit Groups
                               </Button>
                             </td>
-                            <td className="px-1.5 py-2.5 text-center">
-                              <div className="flex items-center justify-center gap-1 whitespace-nowrap">
+ <td className="px-1.5 py-2.5 text-center">
+ <div className="flex items-center justify-center gap-1 whitespace-nowrap">
                                 <Button
                                   variant="outline"
                                   size="sm"
                                   type="button"
                                   disabled={isSelf}
                                   onClick={() => handleResetPassword(user.id)}
-                                  className="px-1.5 py-0.5 text-[10px] h-6 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20 disabled:opacity-40"
+ className="px-1.5 py-0.5 text-xs h-6 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20 disabled:opacity-40"
                                 >
                                   Reset Pwd
                                 </Button>
@@ -1246,7 +1246,7 @@ export default function OrganizationView({
                                   type="button"
                                   disabled={isSelf}
                                   onClick={() => handleDeleteUser(user.id)}
-                                  className="px-1.5 py-0.5 text-[10px] h-6 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/20 disabled:opacity-40"
+ className="px-1.5 py-0.5 text-xs h-6 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/20 disabled:opacity-40"
                                 >
                                   Delete
                                 </Button>
@@ -1263,59 +1263,59 @@ export default function OrganizationView({
           </Card>
 
           {/* Invitations Card */}
-          <Card className="p-6 space-y-5">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
-              <div className="flex items-center gap-2.5">
-                <LinkIcon size={18} className="text-[var(--accent)]" />
-                <h3 className="font-bold text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
+ <Card className="p-6 space-y-5">
+ <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
+ <div className="flex items-center gap-2.5">
+ <LinkIcon size={18} className="text-[var(--accent)]" />
+ <h3 className="font-medium text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
                   Invitations
                 </h3>
               </div>
-              {invitesLoading && <span className="text-xs text-[var(--text-muted)] animate-pulse">(loading...)</span>}
+ {invitesLoading && <span className="text-xs text-[var(--text-muted)] ">(loading...)</span>}
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--bg-app)] border-b border-[var(--border)]">
+ <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+ <table className="w-full text-left text-xs">
+ <thead className="bg-[var(--bg-app)] border-b border-[var(--border)]">
                   <tr>
-                    <th className="px-4 py-3 font-semibold text-[var(--text-primary)]">Invited User</th>
-                    <th className="px-4 py-3 font-semibold text-center text-[var(--text-primary)]">Admin</th>
-                    <th className="px-4 py-3 font-semibold text-[var(--text-primary)]">Link</th>
-                    <th className="px-4 py-3 font-semibold text-center text-[var(--text-primary)]">Action</th>
+ <th className="px-4 py-3 font-semibold text-[var(--text-primary)]">Invited User</th>
+ <th className="px-4 py-3 font-semibold text-center text-[var(--text-primary)]">Admin</th>
+ <th className="px-4 py-3 font-semibold text-[var(--text-primary)]">Link</th>
+ <th className="px-4 py-3 font-semibold text-center text-[var(--text-primary)]">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border)]">
+ <tbody className="divide-y divide-[var(--border)]">
                   {invites.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-4 py-8 text-center text-[var(--text-muted)]">
+ <td colSpan={4} className="px-4 py-8 text-center text-[var(--text-muted)]">
                         No active invitations
                       </td>
                     </tr>
                   ) : (
                     invites.map(inv => (
-                      <tr key={inv.id} className="hover:bg-slate-500/5 transition-colors">
-                        <td className="px-4 py-3 font-medium text-[var(--text-primary)]">
+ <tr key={inv.id} className="hover:bg-slate-500/5 transition-colors">
+ <td className="px-4 py-3 font-medium text-[var(--text-primary)]">
                           {inv.invitedUser || inv.email}
                         </td>
-                        <td className="px-4 py-3 text-center">
-                          <input type="checkbox" checked={inv.isAdmin} readOnly className="rounded border-[var(--border)] w-4 h-4 opacity-70" />
+ <td className="px-4 py-3 text-center">
+ <input type="checkbox" checked={inv.isAdmin} readOnly className="rounded border-[var(--border)] w-4 h-4 opacity-70" />
                         </td>
-                        <td className="px-4 py-3">
+ <td className="px-4 py-3">
                           {inv.link ? (
-                            <a href={inv.link} className="text-sky-600 dark:text-sky-400 hover:underline font-medium">
+ <a href={inv.link} className="text-sky-600 dark:text-sky-400 hover:underline font-medium">
                               Join Link
                             </a>
                           ) : (
-                            <span className="text-xs text-[var(--text-muted)]">—</span>
+ <span className="text-xs text-[var(--text-muted)]">—</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-center">
+ <td className="px-4 py-3 text-center">
                           <Button
                             variant="outline"
                             size="sm"
                             type="button"
                             onClick={() => handleDeleteInvite(inv.id)}
-                            className="px-2.5 py-1 text-[11px] text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/20"
+ className="px-2.5 py-1 text-[11px] text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/20"
                           >
                             Delete
                           </Button>
@@ -1328,27 +1328,27 @@ export default function OrganizationView({
             </div>
 
             {/* Send New Invite Form */}
-            <div className="pt-2">
-              <label className="block text-[10px] font-bold uppercase tracking-wider mb-2 text-[var(--text-muted)]">
+ <div className="pt-2">
+ <label className="block text-xs font-medium mb-2 text-[var(--text-muted)]">
                 SEND NEW INVITE
               </label>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+ <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                 <Input
                   type="email"
                   value={inviteEmail}
                   onChange={e => setInviteEmail(e.target.value)}
                   placeholder="Email of user to add"
-                  className="flex-1 text-xs min-w-0"
+ className="flex-1 text-xs min-w-0"
                 />
                 <label
-                  className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] cursor-pointer select-none shrink-0"
+ className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] cursor-pointer select-none shrink-0"
                 >
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">Admin?</span>
+ <span className="text-xs font-semibold text-[var(--text-primary)]">Admin?</span>
                   <input
                     type="checkbox"
                     checked={inviteAsAdmin}
                     onChange={e => setInviteAsAdmin(e.target.checked)}
-                    className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer"
                   />
                 </label>
                 <Button
@@ -1356,7 +1356,7 @@ export default function OrganizationView({
                   size="sm"
                   type="button"
                   onClick={handleSendInvite}
-                  className="px-6 shrink-0 whitespace-nowrap"
+ className="px-6 shrink-0 whitespace-nowrap"
                 >
                   Add
                 </Button>
@@ -1380,40 +1380,40 @@ export default function OrganizationView({
         onClose={() => setAssignModalUser(null)}
         title="Assign Device Groups"
       >
-        <div className="space-y-4">
+ <div className="space-y-4">
           {assignModalUser && (
-            <p className="text-xs -mt-2 text-[var(--text-muted)]">
+ <p className="text-xs -mt-2 text-[var(--text-muted)]">
               {assignModalUser.userName || assignModalUser.email}
             </p>
           )}
 
-          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+ <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
             {deviceGroups.length === 0 ? (
-              <p className="text-xs text-center py-6 text-[var(--text-muted)]">
+ <p className="text-xs text-center py-6 text-[var(--text-muted)]">
                 No device groups available. Create some under Device Groups tab first.
               </p>
             ) : (
               deviceGroups.map(group => (
                 <label
                   key={group.id}
-                  className="flex items-center gap-3 p-3 rounded-xl border border-[var(--border)] hover:bg-slate-500/5 cursor-pointer transition-colors"
+ className="flex items-center gap-3 p-3 rounded-xl border border-[var(--border)] hover:bg-slate-500/5 cursor-pointer transition-colors"
                 >
                   <input
                     type="checkbox"
                     checked={assignedGroupIds.includes(group.id)}
                     onChange={() => handleGroupAssignToggle(group.id)}
-                    className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4"
                   />
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+ <span className="text-xs font-semibold text-[var(--text-primary)]">
                     {group.name}
                   </span>
-                  {assignedGroupIds.includes(group.id) && <Check size={14} className="ml-auto text-[var(--accent)] shrink-0" />}
+ {assignedGroupIds.includes(group.id) && <Check size={14} className="ml-auto text-[var(--accent)] shrink-0" />}
                 </label>
               ))
             )}
           </div>
 
-          <div className="flex justify-end gap-2.5 pt-3 border-t border-[var(--border)]">
+ <div className="flex justify-end gap-2.5 pt-3 border-t border-[var(--border)]">
             <Button
               variant="outline"
               size="sm"
@@ -1429,7 +1429,7 @@ export default function OrganizationView({
               disabled={assignSaving}
               onClick={handleSaveGroupAssignment}
             >
-              <Check size={13} className="mr-1.5" />
+ <Check size={13} className="mr-1.5" />
               <span>{assignSaving ? 'Saving...' : 'Save Assignment'}</span>
             </Button>
           </div>

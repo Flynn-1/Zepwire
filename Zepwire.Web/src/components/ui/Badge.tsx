@@ -33,8 +33,8 @@ const dotColors: Record<BadgeVariant, string> = {
 };
 
 const sizeStyles: Record<BadgeSize, string> = {
-  sm: 'text-[9px] px-1.5 py-0.5 gap-1',
-  md: 'text-[10px] px-2 py-0.5 gap-1.5',
+  sm: 'text-[10px] px-1.5 py-0.5 gap-1',
+  md: 'text-[11px] px-2 py-0.5 gap-1.5',
 };
 
 export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
@@ -56,7 +56,7 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
       <span
         ref={ref}
         className={cn(
-          'inline-flex items-center font-mono font-bold uppercase tracking-wider select-none shrink-0 border',
+          'inline-flex items-center font-mono font-medium select-none shrink-0 border',
           pill ? 'rounded-full' : 'rounded-md',
           variantStyles[variant],
           sizeStyles[size],
@@ -66,14 +66,6 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
       >
         {dot && (
           <span className="relative flex h-1.5 w-1.5 shrink-0">
-            {dotPulse && (
-              <span
-                className={cn(
-                  'animate-ping absolute inline-flex h-full w-full rounded-full opacity-75',
-                  dotColors[variant]
-                )}
-              />
-            )}
             <span
               className={cn(
                 'relative inline-flex h-1.5 w-1.5 rounded-full',

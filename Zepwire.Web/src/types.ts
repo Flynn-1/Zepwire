@@ -93,6 +93,9 @@ export interface RecentActivity {
 export interface AdminUser {
   id?: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
+  username?: string;
   email: string;
   avatar: string;
   role: string;

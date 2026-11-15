@@ -120,7 +120,7 @@ export function Drawer({
             <div className="min-w-0">
               <h2
                 id="drawer-title"
-                className="text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider truncate"
+                className="text-sm font-semibold text-[var(--text-primary)] truncate"
               >
                 {title}
               </h2>

@@ -1,3 +1,4 @@
 {
-    "chat.agent.maxRequests": 500
+    "chat.agent.maxRequests": 500,
+    "css.lint.unknownAtRules": "ignore"
 }

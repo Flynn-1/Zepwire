@@ -94,7 +94,7 @@ const TreeNodeRenderer = ({ node, level, onSelect, activeId }: {
   const hasChildren = Object.keys(node.children).length > 0;
 
   return (
-    <div className="select-none" style={{ marginLeft: `${level * 12}px` }}>
+ <div className="select-none" style={{ marginLeft: `${level * 12}px` }}>
       <div 
         onClick={() => {
           if (node.isFolder) {
@@ -103,27 +103,27 @@ const TreeNodeRenderer = ({ node, level, onSelect, activeId }: {
             onSelect(node.script.id);
           }
         }}
-        className={`flex items-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs cursor-pointer transition-all ${
+ className={`flex items-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs cursor-pointer transition-colors ${
           !node.isFolder && node.script?.id === activeId 
-            ? 'bg-slate-900 text-white font-semibold shadow-xs' 
-            : 'hover:bg-slate-100 text-slate-700'
+            ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold shadow-xs' 
+            : 'hover:bg-[var(--input-bg)] text-[var(--text-muted)]'
         }`}
       >
         {node.isFolder ? (
           <>
-            {isOpen ? <ChevronDown size={14} className="text-slate-400" /> : <ChevronRight size={14} className="text-slate-400" />}
-            <Folder size={14} className="text-amber-500 fill-amber-500/20" />
-            <span className="font-semibold text-slate-800 truncate">{node.name}</span>
+ {isOpen ? <ChevronDown size={14} className="text-[var(--text-muted)]" /> : <ChevronRight size={14} className="text-[var(--text-muted)]" />}
+ <Folder size={14} className="text-amber-500 fill-amber-500/20" />
+ <span className="font-semibold text-[var(--text-primary)] truncate">{node.name}</span>
           </>
         ) : (
           <>
-            <FileCode size={14} className="text-indigo-500" />
-            <span className="truncate text-slate-700">{node.name}</span>
+ <FileCode size={14} className="text-indigo-500" />
+ <span className="truncate text-[var(--text-muted)]">{node.name}</span>
           </>
         )}
       </div>
       {node.isFolder && isOpen && hasChildren && (
-        <div className="border-l border-slate-200 ml-2.5 pl-1.5 space-y-0.5">
+ <div className="border-l border-[var(--border)] ml-2.5 pl-1.5 space-y-0.5">
           {Object.values(node.children).map(child => (
             <TreeNodeRenderer 
               key={child.path + '-' + child.name} 
@@ -448,7 +448,7 @@ export default function ScriptsView() {
       setCompletedDeviceRuns([]);
       setFailedDeviceIds([]);
       setLiveOutput([
-        { text: `[${new Date().toLocaleTimeString()}] Initializing script execution...`, cls: 'font-bold' }
+        { text: `[${new Date().toLocaleTimeString()}] Initializing script execution...`, cls: 'font-medium' }
       ]);
 
       let activeConnId = viewerConnectionId;
@@ -467,12 +467,12 @@ export default function ScriptsView() {
       if (online === 0) {
         setLiveOutput(prev => [
           ...prev,
-          { text: `[Notice] No target devices currently online. Script queued to execute automatically when device(s) connect.`, cls: 'text-amber-400 font-bold' }
+          { text: `[Notice] No target devices currently online. Script queued to execute automatically when device(s) connect.`, cls: 'text-amber-400 font-medium' }
         ]);
       } else {
         setLiveOutput(prev => [
           ...prev,
-          { text: `[Status] Dispatched script to ${online} online device(s). Waiting for agent execution output...`, cls: 'text-emerald-400 font-bold' }
+          { text: `[Status] Dispatched script to ${online} online device(s). Waiting for agent execution output...`, cls: 'text-emerald-400 font-medium' }
         ]);
       }
       setSuccessInfo(res.message);
@@ -481,7 +481,7 @@ export default function ScriptsView() {
       setError(err.message || 'Failed to run script');
       setLiveOutput(prev => [
         ...prev,
-        { text: `[Error] ${err.message || 'Failed to trigger script execution.'}`, cls: 'text-rose-400 font-bold' }
+        { text: `[Error] ${err.message || 'Failed to trigger script execution.'}`, cls: 'text-rose-400 font-medium' }
       ]);
     } finally {
       setIsLoading(false);
@@ -635,31 +635,31 @@ export default function ScriptsView() {
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
+ <div className="space-y-6 animate-in fade-in duration-200">
       {/* Header section */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+ <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border)] pb-5">
         <div>
-          <h2 className="font-sans text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-600 border border-indigo-500/20">
+ <h2 className="font-sans text-xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2.5">
+ <div className="p-2 rounded-lg bg-indigo-500/10 text-[var(--accent)] border border-indigo-500/20">
               <Terminal size={22} />
             </div>
             <span>Scripts Engine</span>
-            {isLoading && <span className="text-xs text-slate-400 font-normal ml-2 animate-pulse">(loading...)</span>}
+ {isLoading && <span className="text-xs text-[var(--text-muted)] font-normal ml-2 ">(loading...)</span>}
           </h2>
-          <p className="font-sans text-xs text-slate-500 mt-1">
+ <p className="font-sans text-xs text-[var(--text-muted)] mt-1">
             Build PowerShell, CMD, or Bash scripts and execute them on schedule or on demand.
           </p>
         </div>
       </div>
 
       {/* Tabs headers */}
-      <div className="flex border border-slate-200 gap-1.5 shrink-0 bg-white p-1.5 rounded-xl overflow-x-auto shadow-xs">
+ <div className="flex border border-[var(--border)] gap-1.5 shrink-0 bg-[var(--bg-surface)] p-1.5 rounded-xl overflow-x-auto shadow-xs">
         <button
           onClick={() => setActiveTab('saved-scripts')}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+ className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
             activeTab === 'saved-scripts' 
-              ? 'bg-slate-900 text-white shadow-xs' 
-              : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)]'
           }`}
         >
           <FileCode size={15} />
@@ -667,10 +667,10 @@ export default function ScriptsView() {
         </button>
         <button
           onClick={() => setActiveTab('run-script')}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+ className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
             activeTab === 'run-script' 
-              ? 'bg-slate-900 text-white shadow-xs' 
-              : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)]'
           }`}
         >
           <Play size={15} />
@@ -678,10 +678,10 @@ export default function ScriptsView() {
         </button>
         <button
           onClick={() => setActiveTab('script-schedules')}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+ className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
             activeTab === 'script-schedules' 
-              ? 'bg-slate-900 text-white shadow-xs' 
-              : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)]'
           }`}
         >
           <Calendar size={15} />
@@ -689,10 +689,10 @@ export default function ScriptsView() {
         </button>
         <button
           onClick={() => setActiveTab('script-history')}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+ className={`flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
             activeTab === 'script-history' 
-              ? 'bg-slate-900 text-white shadow-xs' 
-              : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)]'
           }`}
         >
           <Terminal size={15} />
@@ -702,39 +702,39 @@ export default function ScriptsView() {
 
       {/* Success banner alert */}
       {successInfo && (
-        <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 rounded-xl text-xs font-sans flex items-center gap-2">
+ <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 rounded-xl text-xs font-sans flex items-center gap-2">
           <span>{successInfo}</span>
         </div>
       )}
 
       {/* Dynamic Tabs Content */}
-      <div className="min-h-[500px]">
+ <div className="min-h-[500px]">
         {activeTab === 'saved-scripts' && (
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+ <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
             {/* Left tree navigation */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
-              <div className="flex justify-between items-center pb-2.5 border-b border-slate-200">
-                <h4 className="font-sans text-[10px] font-bold text-slate-500 uppercase tracking-wider">Saved scripts</h4>
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-4 shadow-xs space-y-4">
+ <div className="flex justify-between items-center pb-2.5 border-b border-[var(--border)]">
+ <h4 className="font-sans text-xs font-medium text-[var(--text-muted)] ">Saved scripts</h4>
                 <button
                   onClick={handleNewScript}
-                  className="p-1 px-2 hover:bg-slate-100 rounded-md text-slate-700 hover:text-slate-900 inline-flex items-center gap-1 text-[10px] font-bold transition-colors cursor-pointer"
+ className="p-1 px-2 hover:bg-[var(--input-bg)] rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
                 >
                   <Plus size={12} />
                   <span>New</span>
                 </button>
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-slate-500 cursor-pointer hover:text-slate-900">
+ <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
                 <input 
                   type="checkbox"
                   checked={showOnlyMine}
                   onChange={(e) => setShowOnlyMine(e.target.checked)}
-                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                 />
                 <span>Show only mine</span>
               </label>
 
-              <div className="max-h-[350px] overflow-y-auto pr-1">
+ <div className="max-h-[350px] overflow-y-auto pr-1">
                 {Object.values(scriptTree.children).map(node => (
                   <TreeNodeRenderer 
                     key={node.path + '-' + node.name} 
@@ -748,33 +748,33 @@ export default function ScriptsView() {
             </div>
 
             {/* Right script edit area */}
-            <form onSubmit={handleSaveScript} className="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="space-y-1.5">
-                  <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Script Name</label>
+ <form onSubmit={handleSaveScript} className="lg:col-span-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 shadow-xs space-y-4">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Script Name</label>
                   <input
                     type="text"
                     required
                     placeholder="Enter script name"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 outline-none transition-all placeholder:text-slate-400"
+ className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--input-focus-border)] outline-none transition-colors placeholder:text-[var(--text-muted)]"
                     value={selectedScript.name}
                     onChange={(e) => setSelectedScript({...selectedScript, name: e.target.value})}
                   />
                 </div>
                 
-                <div className="space-y-1.5">
-                  <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Folder Path</label>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Folder Path</label>
                   <input
                     type="text"
                     placeholder="e.g. windows/diagnostics"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 outline-none transition-all placeholder:text-slate-400"
+ className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--input-focus-border)] outline-none transition-colors placeholder:text-[var(--text-muted)]"
                     value={selectedScript.folderPath || ''}
                     onChange={(e) => setSelectedScript({...selectedScript, folderPath: e.target.value})}
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Shell</label>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Shell</label>
                   <CustomSelect
                     value={String(selectedScript.shell)}
                     options={SHELLS.map(shell => ({ value: String(shell.value), label: shell.label }))}
@@ -784,35 +784,35 @@ export default function ScriptsView() {
               </div>
 
               {/* Checkboxes & Action Buttons bar */}
-              <div className="flex items-center justify-between gap-4 flex-wrap py-2.5 border-t border-b border-slate-200">
-                <div className="flex items-center gap-6 flex-wrap">
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer hover:text-slate-900">
+ <div className="flex items-center justify-between gap-4 flex-wrap py-2.5 border-t border-b border-[var(--border)]">
+ <div className="flex items-center gap-6 flex-wrap">
+ <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
                     <input 
                       type="checkbox"
                       checked={selectedScript.isPublic}
                       onChange={(e) => setSelectedScript({...selectedScript, isPublic: e.target.checked})}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                     />
                     <span>Public Script?</span>
                   </label>
                   
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer hover:text-slate-900">
+ <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
                     <input 
                       type="checkbox"
                       checked={selectedScript.isQuickScript}
                       onChange={(e) => setSelectedScript({...selectedScript, isQuickScript: e.target.checked})}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                     />
                     <span>Quick Script?</span>
                   </label>
                 </div>
 
-                <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2">
                   {selectedScript.id && (
                     <button
                       type="button"
                       onClick={handleDeleteScript}
-                      className="px-4 h-9 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-sans text-xs font-bold rounded-lg transition-all shadow-xs cursor-pointer active:scale-95"
+ className="px-4 h-9 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-xs cursor-pointer active:scale-95"
                       {...deleteProps}
                     >
                       <Trash2 size={14} />
@@ -821,7 +821,7 @@ export default function ScriptsView() {
                   )}
                   <button
                     type="submit"
-                    className="px-4 h-9 flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-sans text-xs font-bold rounded-lg transition-all shadow-xs cursor-pointer active:scale-95"
+ className="px-4 h-9 flex items-center gap-1.5 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-xs cursor-pointer active:scale-95"
                     {...createProps}
                   >
                     <Save size={14} />
@@ -830,7 +830,7 @@ export default function ScriptsView() {
                   <button
                     type="button"
                     onClick={handleNewScript}
-                    className="px-4 h-9 flex items-center gap-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-sans text-xs font-bold rounded-lg transition-all cursor-pointer active:scale-95"
+ className="px-4 h-9 flex items-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--input-bg)] text-[var(--text-muted)] font-sans text-xs font-medium rounded-lg transition-colors cursor-pointer active:scale-95"
                     {...createProps}
                   >
                     <Plus size={14} />
@@ -840,52 +840,52 @@ export default function ScriptsView() {
               </div>
 
               {/* Collapsibles */}
-              <div className="space-y-2 pt-2">
+ <div className="space-y-2 pt-2">
                 {/* Alert Options */}
-                <div className="border border-[var(--border)] rounded-xl overflow-hidden">
+ <div className="border border-[var(--border)] rounded-xl overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setShowAlertOpts(!showAlertOpts)}
-                    className="w-full px-4 py-2.5 bg-[var(--input-bg)] flex justify-between items-center text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+ className="w-full px-4 py-2.5 bg-[var(--input-bg)] flex justify-between items-center text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
                     <span>Alert Options</span>
-                    <ChevronDown size={14} className={`transform transition-transform ${showAlertOpts ? 'rotate-180' : ''}`} />
+ <ChevronDown size={14} className={`transform transition-transform ${showAlertOpts ? 'rotate-180' : ''}`} />
                   </button>
                   {showAlertOpts && (
-                    <div className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border)] space-y-4 text-xs text-[var(--text-primary)]">
-                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+ <div className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border)] space-y-4 text-xs text-[var(--text-primary)]">
+ <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                         A script triggers alerts if there is anything written to the error output, or if the process exits with a non-zero exit code.
                       </p>
                       
-                      <div className="flex gap-6 flex-wrap">
-                        <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
+ <div className="flex gap-6 flex-wrap">
+ <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
                           <input 
                             type="checkbox"
                             checked={selectedScript.generateAlertOnError}
                             onChange={(e) => setSelectedScript({...selectedScript, generateAlertOnError: e.target.checked})}
-                            className="rounded border-[var(--border)] text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                           />
                           <span>Generate Alert on Error</span>
                         </label>
                         
-                        <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
+ <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
                           <input 
                             type="checkbox"
                             checked={selectedScript.sendEmailOnError}
                             onChange={(e) => setSelectedScript({...selectedScript, sendEmailOnError: e.target.checked})}
-                            className="rounded border-[var(--border)] text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                           />
                           <span>Send Email on Error</span>
                         </label>
                       </div>
 
                       {selectedScript.sendEmailOnError && (
-                        <div className="space-y-1.5 max-w-md">
-                          <label className="block text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase">Send Error Email To</label>
+ <div className="space-y-1.5 max-w-md">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Send Error Email To</label>
                           <input
                             type="email"
                             placeholder="alerts@company.com"
-                            className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-indigo-500 outline-none"
+ className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--input-focus-border)] outline-none"
                             value={selectedScript.sendErrorEmailTo || ''}
                             onChange={(e) => setSelectedScript({...selectedScript, sendErrorEmailTo: e.target.value})}
                           />
@@ -896,24 +896,24 @@ export default function ScriptsView() {
                 </div>
 
                 {/* Env Vars */}
-                <div className="border border-[var(--border)] rounded-xl overflow-hidden">
+ <div className="border border-[var(--border)] rounded-xl overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setShowEnvVars(!showEnvVars)}
-                    className="w-full px-4 py-2.5 bg-[var(--input-bg)] flex justify-between items-center text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+ className="w-full px-4 py-2.5 bg-[var(--input-bg)] flex justify-between items-center text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
                     <span>Environment Variables</span>
-                    <ChevronDown size={14} className={`transform transition-transform ${showEnvVars ? 'rotate-180' : ''}`} />
+ <ChevronDown size={14} className={`transform transition-transform ${showEnvVars ? 'rotate-180' : ''}`} />
                   </button>
                   {showEnvVars && (
-                    <div className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border)] grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+ <div className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border)] grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                       <div>
-                        <div className="font-bold text-[var(--text-primary)]">DeviceId</div>
-                        <div className="text-[var(--text-muted)] mt-0.5">The unique ID (GUID) of the computer executing the script.</div>
+ <div className="font-medium text-[var(--text-primary)]">DeviceId</div>
+ <div className="text-[var(--text-muted)] mt-0.5">The unique ID (GUID) of the computer executing the script.</div>
                       </div>
                       <div>
-                        <div className="font-bold text-[var(--text-primary)]">ServerUrl</div>
-                        <div className="text-[var(--text-muted)] mt-0.5">The primary URL endpoint of the connecting server.</div>
+ <div className="font-medium text-[var(--text-primary)]">ServerUrl</div>
+ <div className="text-[var(--text-muted)] mt-0.5">The primary URL endpoint of the connecting server.</div>
                       </div>
                     </div>
                   )}
@@ -921,15 +921,15 @@ export default function ScriptsView() {
               </div>
 
               {/* Code Editor */}
-              <div className="space-y-1.5 pt-2">
-                <div className="flex justify-between items-center">
-                  <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Script Source Code</label>
-                  <label className="cursor-pointer px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 shadow-xs active:scale-95">
-                    <Folder size={14} className="text-indigo-500" />
+ <div className="space-y-1.5 pt-2">
+ <div className="flex justify-between items-center">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Script Source Code</label>
+ <label className="cursor-pointer px-3 py-1.5 bg-[var(--bg-surface)] hover:bg-[var(--input-bg)] text-[var(--text-muted)] border border-[var(--border)] rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 shadow-xs active:scale-95">
+ <Folder size={14} className="text-indigo-500" />
                     <span>Upload File</span>
                     <input 
                       type="file" 
-                      className="hidden" 
+ className="hidden" 
                       accept=".ps1,.bat,.cmd,.sh,.txt,.py,.js"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
@@ -950,7 +950,7 @@ export default function ScriptsView() {
                   spellCheck={false}
                   autoComplete="off"
                   placeholder="Write script content here..."
-                  className="w-full h-80 font-mono text-xs p-4 rounded-xl border focus:outline-none focus:ring-1 focus:ring-sky-500 leading-relaxed transition-colors shadow-inner select-text"
+ className="w-full h-80 font-mono tabular-nums text-xs p-4 rounded-xl border focus:outline-none focus:ring-1 focus:ring-sky-500 leading-relaxed transition-colors shadow-inner select-text"
                   style={{ 
                     backgroundColor: '#090b10', 
                     color: '#38bdf8', 
@@ -965,22 +965,22 @@ export default function ScriptsView() {
         )}
 
         {activeTab === 'run-script' && (
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
+ <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
             {/* Script selector */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
-              <h4 className="font-sans text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200 pb-2.5">Select Script</h4>
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-4 shadow-xs space-y-4">
+ <h4 className="font-sans text-xs font-medium text-[var(--text-muted)] border-b border-[var(--border)] pb-2.5">Select Script</h4>
               
-              <label className="flex items-center gap-2 text-xs text-slate-500 cursor-pointer hover:text-slate-900">
+ <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
                 <input 
                   type="checkbox"
                   checked={showOnlyMine}
                   onChange={(e) => setShowOnlyMine(e.target.checked)}
-                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                 />
                 <span>Show only mine</span>
               </label>
 
-              <div className="max-h-[350px] overflow-y-auto pr-1">
+ <div className="max-h-[350px] overflow-y-auto pr-1">
                 {Object.values(scriptTree.children).map(node => (
                   <TreeNodeRenderer 
                     key={'run-' + node.path + '-' + node.name} 
@@ -994,26 +994,26 @@ export default function ScriptsView() {
             </div>
 
             {/* Targets selection & Run */}
-            <div className="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6">
-              <div className="flex items-center gap-4 flex-wrap pb-4 border-b border-slate-200">
+ <div className="lg:col-span-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 shadow-xs space-y-6">
+ <div className="flex items-center gap-4 flex-wrap pb-4 border-b border-[var(--border)]">
                 <button
                   type="button"
                   onClick={handleExecuteScript}
-                  className="px-6 h-10 flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-sans text-xs font-bold rounded-lg transition-all shadow-xs cursor-pointer active:scale-95"
+ className="px-6 h-10 flex items-center gap-2 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-xs cursor-pointer active:scale-95"
                 >
                   <Play size={16} />
                   <span>Execute Script</span>
                 </button>
 
-                <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg p-1">
-                  <span className="text-[9px] font-bold font-mono text-slate-500 uppercase px-2">Context:</span>
+ <div className="flex items-center gap-1 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg p-1">
+ <span className="text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)] px-2">Context:</span>
                   <button
                     type="button"
                     onClick={() => setRunAsSystem(true)}
-                    className={`px-3 py-1.5 text-[10px] font-bold rounded transition-all cursor-pointer ${
+ className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
                       runAsSystem 
-                        ? 'bg-slate-900 text-white shadow-xs' 
-                        : 'text-slate-500 hover:text-slate-900'
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     SYSTEM
@@ -1021,33 +1021,33 @@ export default function ScriptsView() {
                   <button
                     type="button"
                     onClick={() => setRunAsSystem(false)}
-                    className={`px-3 py-1.5 text-[10px] font-bold rounded transition-all cursor-pointer ${
+ className={`px-3 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
                       !runAsSystem 
-                        ? 'bg-slate-900 text-white shadow-xs' 
-                        : 'text-slate-500 hover:text-slate-900'
+                        ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs' 
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     Current User
                   </button>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer hover:text-slate-900">
+ <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
                   <input 
                     type="checkbox"
                     checked={runOnNextConnect}
                     onChange={(e) => setRunOnNextConnect(e.target.checked)}
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                   />
                   <span>If offline, run immediately when next connected</span>
                 </label>
               </div>
 
               {/* Group / Device columns */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+ <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Groups */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h5 className="font-sans text-[10px] font-bold text-slate-500 uppercase tracking-wider">Target Device Groups</h5>
+ <div className="space-y-2">
+ <div className="flex items-center justify-between">
+ <h5 className="font-sans text-xs font-medium text-[var(--text-muted)] ">Target Device Groups</h5>
                     {deviceGroups.length > 0 && (
                       <button
                         type="button"
@@ -1056,25 +1056,25 @@ export default function ScriptsView() {
                           const isAllSelected = allGroupIds.every(id => selectedDeviceGroups.includes(id));
                           setSelectedDeviceGroups(isAllSelected ? [] : allGroupIds);
                         }}
-                        className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer transition-colors"
+ className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
                       >
                         {deviceGroups.every(g => selectedDeviceGroups.includes(g.id)) ? 'Deselect All' : 'Select All'}
                       </button>
                     )}
                   </div>
-                  <div className="border border-slate-200 rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-slate-50">
+ <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
                     {deviceGroups.length === 0 ? (
-                      <div className="text-center py-8 text-slate-400 text-xs italic">No groups defined</div>
+ <div className="text-center py-8 text-[var(--text-muted)] text-xs italic">No groups defined</div>
                     ) : (
                       deviceGroups.map(group => {
                         const isChecked = selectedDeviceGroups.includes(group.id);
                         return (
-                          <label key={group.id} className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer hover:text-slate-900">
+ <label key={group.id} className="flex items-center gap-2.5 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
                             <input
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => handleDeviceGroupToggle(group.id, 'run')}
-                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                             />
                             <span>{group.name}</span>
                           </label>
@@ -1085,9 +1085,9 @@ export default function ScriptsView() {
                 </div>
 
                 {/* Devices */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h5 className="font-sans text-[10px] font-bold text-slate-500 uppercase tracking-wider">Target Devices</h5>
+ <div className="space-y-2">
+ <div className="flex items-center justify-between">
+ <h5 className="font-sans text-xs font-medium text-[var(--text-muted)] ">Target Devices</h5>
                     {devices.length > 0 && (
                       <button
                         type="button"
@@ -1096,25 +1096,25 @@ export default function ScriptsView() {
                           const isAllSelected = allDeviceIds.every(id => selectedDevices.includes(id));
                           setSelectedDevices(isAllSelected ? [] : allDeviceIds);
                         }}
-                        className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer transition-colors"
+ className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
                       >
                         {devices.every(d => selectedDevices.includes(d.id)) ? 'Deselect All' : 'Select All'}
                       </button>
                     )}
                   </div>
-                  <div className="border border-slate-200 rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-slate-50">
+ <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
                     {devices.length === 0 ? (
-                      <div className="text-center py-8 text-slate-400 text-xs italic">No devices found</div>
+ <div className="text-center py-8 text-[var(--text-muted)] text-xs italic">No devices found</div>
                     ) : (
                       devices.map(dev => {
                         const isChecked = selectedDevices.includes(dev.id);
                         return (
-                          <label key={dev.id} className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer hover:text-slate-900">
+ <label key={dev.id} className="flex items-center gap-2.5 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
                             <input
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => handleDeviceToggle(dev.id, 'run')}
-                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                             />
                             <span>{dev.deviceName}</span>
                           </label>
@@ -1126,18 +1126,18 @@ export default function ScriptsView() {
               </div>
 
               {/* Live Terminal Output */}
-              <div className="space-y-2 mt-2">
+ <div className="space-y-2 mt-2">
                 {/* Failed Devices Alert Banner */}
                 {failedDeviceIds.length > 0 && (
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs animate-in fade-in duration-200">
-                    <div className="flex items-center gap-2 font-bold">
+ <div className="flex items-center justify-between p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs animate-in fade-in duration-200">
+ <div className="flex items-center gap-2 font-medium">
                       <ShieldAlert size={16} />
                       <span>{failedDeviceIds.length} device(s) failed execution: {failedDeviceIds.map(id => devices.find(d => d.id === id)?.deviceName || id).join(', ')}</span>
                     </div>
                     <button
                       type="button"
                       onClick={handleSelectFailedDevices}
-                      className="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-md text-xs font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer active:scale-95"
+ className="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-md text-xs font-medium transition-colors shadow-xs flex items-center gap-1 cursor-pointer active:scale-95"
                     >
                       <RefreshCw size={12} />
                       Select Failed Devices ({failedDeviceIds.length})
@@ -1145,16 +1145,16 @@ export default function ScriptsView() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between">
-                  <h5 className="font-sans text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+ <div className="flex items-center justify-between">
+ <h5 className="font-sans text-xs font-medium text-[var(--text-muted)] flex items-center gap-1.5">
                     <Terminal size={12} />
                     Live Output
                     {viewerConnectionId
-                      ? <span className="text-emerald-600 font-bold ml-1">• Connected</span>
-                      : <span className="text-slate-400 ml-1">○ Not connected</span>
+ ? <span className="text-emerald-600 font-medium ml-1">• Connected</span>
+ : <span className="text-[var(--text-muted)] ml-1">○ Not connected</span>
                     }
                   </h5>
-                  <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2">
                     {liveOutput.length > 0 && (
                       <button
                         type="button"
@@ -1170,7 +1170,7 @@ export default function ScriptsView() {
                           URL.revokeObjectURL(url);
                           document.body.removeChild(a);
                         }}
-                        className="text-[10px] text-indigo-600 hover:text-indigo-500 font-semibold flex items-center gap-1 cursor-pointer"
+ className="text-xs text-[var(--accent)] hover:text-indigo-500 font-semibold flex items-center gap-1 cursor-pointer"
                       >
                         <Save size={10} /> Export Log File
                       </button>
@@ -1178,14 +1178,14 @@ export default function ScriptsView() {
                     <button
                       type="button"
                       onClick={() => setLiveOutput([])}
-                      className="text-[10px] text-slate-400 hover:text-slate-700 flex items-center gap-1 cursor-pointer"
+ className="text-xs text-[var(--text-muted)] hover:text-[var(--text-muted)] flex items-center gap-1 cursor-pointer"
                     >
                       <RefreshCw size={10} /> Clear
                     </button>
                   </div>
                 </div>
                 <div 
-                  className="rounded-xl border p-4 h-64 overflow-y-auto font-mono text-xs leading-relaxed select-text custom-scrollbar shadow-inner"
+ className="rounded-xl border p-4 h-64 overflow-y-auto font-mono tabular-nums text-xs leading-relaxed select-text custom-scrollbar shadow-inner"
                   style={{
                     backgroundColor: '#090b10',
                     borderColor: '#1e293b',
@@ -1193,7 +1193,7 @@ export default function ScriptsView() {
                   }}
                 >
                   {liveOutput.length === 0 ? (
-                    <div className="text-slate-600 italic">
+ <div className="text-[var(--text-muted)] italic">
                       Run a script above — live output will appear here for each device.
                     </div>
                   ) : (
@@ -1203,9 +1203,9 @@ export default function ScriptsView() {
                       return (
                         <div
                           key={i}
-                          className={`whitespace-pre-wrap ${
+ className={`whitespace-pre-wrap ${
                             isError ? 'text-rose-400' :
-                            isBold  ? 'text-slate-300 font-bold border-b border-slate-800 pb-1 mb-1' :
+                            isBold  ? 'text-slate-300 font-medium border-b border-slate-800 pb-1 mb-1' :
                             'text-cyan-300'
                           }`}
                         >
@@ -1222,38 +1222,38 @@ export default function ScriptsView() {
         )}
 
         {activeTab === 'script-schedules' && (
-          <div className="space-y-6">
+ <div className="space-y-6">
             {/* Add/Edit Schedule */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6">
-              <h4 className="font-sans text-xs font-bold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-3">Add or Edit Schedule</h4>
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 shadow-xs space-y-6">
+ <h4 className="font-sans text-xs font-medium text-[var(--text-primary)] border-b border-[var(--border)] pb-3">Add or Edit Schedule</h4>
               
-              <form onSubmit={handleSaveSchedule} className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Schedule Name</label>
+ <form onSubmit={handleSaveSchedule} className="space-y-6">
+ <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Schedule Name</label>
                     <input
                       type="text"
                       required
                       placeholder="e.g. Daily Health Check"
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 outline-none transition-all placeholder:text-slate-400"
+ className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--input-focus-border)] outline-none transition-colors placeholder:text-[var(--text-muted)]"
                       value={scheduleForm.name}
                       onChange={(e) => setScheduleForm({...scheduleForm, name: e.target.value})}
                     />
                   </div>
                   
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Start At</label>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Start At</label>
                     <input
                       type="datetime-local"
                       required
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 outline-none transition-all"
+ className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--input-focus-border)] outline-none transition-colors"
                       value={scheduleForm.startAt}
                       onChange={(e) => setScheduleForm({...scheduleForm, startAt: e.target.value})}
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Repeat Interval</label>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Repeat Interval</label>
                     <CustomSelect
                       value={String(scheduleForm.interval)}
                       options={INTERVALS.map(int => ({ value: String(int.value), label: int.label }))}
@@ -1262,10 +1262,10 @@ export default function ScriptsView() {
                   </div>
                 </div>
 
-                <div className="flex gap-2 items-center flex-wrap">
+ <div className="flex gap-2 items-center flex-wrap">
                   <button
                     type="submit"
-                    className="px-5 h-9 flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-sans text-xs font-bold rounded-lg transition-all shadow-xs cursor-pointer active:scale-95"
+ className="px-5 h-9 flex items-center gap-1.5 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-xs cursor-pointer active:scale-95"
                   >
                     <Save size={14} />
                     <span>Save Schedule</span>
@@ -1273,7 +1273,7 @@ export default function ScriptsView() {
                   <button
                     type="button"
                     onClick={handleNewSchedule}
-                    className="px-5 h-9 flex items-center gap-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-sans text-xs font-bold rounded-lg transition-all cursor-pointer active:scale-95"
+ className="px-5 h-9 flex items-center gap-1.5 border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--input-bg)] text-[var(--text-muted)] font-sans text-xs font-medium rounded-lg transition-colors cursor-pointer active:scale-95"
                   >
                     <Plus size={14} />
                     <span>New</span>
@@ -1282,7 +1282,7 @@ export default function ScriptsView() {
                     <button
                       type="button"
                       onClick={handleDeleteSchedule}
-                      className="px-5 h-9 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-sans text-xs font-bold rounded-lg transition-all cursor-pointer active:scale-95"
+ className="px-5 h-9 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-500 text-white font-sans text-xs font-medium rounded-lg transition-colors cursor-pointer active:scale-95"
                       {...scheduleProps}
                     >
                       <Trash2 size={14} />
@@ -1290,23 +1290,23 @@ export default function ScriptsView() {
                     </button>
                   )}
                   
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer ml-2 hover:text-slate-900">
+ <label className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer ml-2 hover:text-[var(--text-primary)]">
                     <input 
                       type="checkbox"
                       checked={scheduleForm.runOnNextConnect}
                       onChange={(e) => setScheduleForm({...scheduleForm, runOnNextConnect: e.target.checked})}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                     />
                     <span>If devices are offline, run immediately when next connected</span>
                   </label>
                 </div>
 
                 {/* Script & Device checklist selector split */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-slate-200">
+ <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-[var(--border)]">
                   {/* Tree node scripts */}
-                  <div className="space-y-2">
-                    <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Saved Scripts</label>
-                    <div className="border border-slate-200 rounded-xl p-4 max-h-[300px] overflow-y-auto bg-slate-50">
+ <div className="space-y-2">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Saved Scripts</label>
+ <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto bg-[var(--input-bg)]">
                       {Object.values(scriptTree.children).map(node => (
                         <TreeNodeRenderer 
                           key={'sched-' + node.path + '-' + node.name} 
@@ -1320,9 +1320,9 @@ export default function ScriptsView() {
                   </div>
 
                   {/* Device groups */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Device Groups</label>
+ <div className="space-y-2">
+ <div className="flex items-center justify-between">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Device Groups</label>
                       {deviceGroups.length > 0 && (
                         <button
                           type="button"
@@ -1334,22 +1334,22 @@ export default function ScriptsView() {
                               deviceGroupIds: isAllSelected ? [] : allGroupIds
                             }));
                           }}
-                          className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer transition-colors"
+ className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
                         >
                           {deviceGroups.every(g => scheduleForm.deviceGroupIds.includes(g.id)) ? 'Deselect All' : 'Select All'}
                         </button>
                       )}
                     </div>
-                    <div className="border border-slate-200 rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-slate-50">
+ <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
                       {deviceGroups.map(group => {
                         const isChecked = scheduleForm.deviceGroupIds.includes(group.id);
                         return (
-                          <label key={group.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer hover:text-slate-900">
+ <label key={group.id} className="flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer hover:text-[var(--text-primary)]">
                             <input
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => handleDeviceGroupToggle(group.id, 'schedule')}
-                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                             />
                             <span>{group.name}</span>
                           </label>
@@ -1359,9 +1359,9 @@ export default function ScriptsView() {
                   </div>
 
                   {/* Devices */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">Devices</label>
+ <div className="space-y-2">
+ <div className="flex items-center justify-between">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Devices</label>
                       {devices.length > 0 && (
                         <button
                           type="button"
@@ -1373,22 +1373,22 @@ export default function ScriptsView() {
                               deviceIds: isAllSelected ? [] : allDeviceIds
                             }));
                           }}
-                          className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer transition-colors"
+ className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent)] hover:underline cursor-pointer transition-colors"
                         >
                           {devices.every(d => scheduleForm.deviceIds.includes(d.id)) ? 'Deselect All' : 'Select All'}
                         </button>
                       )}
                     </div>
-                    <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
+ <div className="border border-[var(--border)] rounded-xl p-4 max-h-[300px] overflow-y-auto space-y-2 bg-[var(--input-bg)]">
                       {devices.map(dev => {
                         const isChecked = scheduleForm.deviceIds.includes(dev.id);
                         return (
-                          <label key={dev.id} className="flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer">
+ <label key={dev.id} className="flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer">
                             <input
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => handleDeviceToggle(dev.id, 'schedule')}
-                              className="rounded border-[var(--border)] text-indigo-600 focus:ring-indigo-500"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)]"
                             />
                             <span>{dev.deviceName}</span>
                           </label>
@@ -1401,29 +1401,29 @@ export default function ScriptsView() {
             </div>
 
             {/* List of Schedules */}
-            <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xs overflow-hidden">
-              <div className="p-5 border-b border-[var(--border)]">
-                <h4 className="font-sans text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">Saved Schedules</h4>
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xs overflow-hidden">
+ <div className="p-5 border-b border-[var(--border)]">
+ <h4 className="font-sans text-xs font-medium text-[var(--text-primary)] ">Saved Schedules</h4>
               </div>
 
               {schedules.length === 0 ? (
-                <div className="p-12 text-center text-[var(--text-muted)] text-xs italic">
+ <div className="p-12 text-center text-[var(--text-muted)] text-xs italic">
                   No script schedules created yet.
                 </div>
               ) : (
-                <div className="overflow-x-auto text-xs">
-                  <table className="w-full text-left border-collapse">
+ <div className="overflow-x-auto text-xs">
+ <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono uppercase text-[10px] tracking-wider">
-                        <th className="p-4 font-bold">Script Name</th>
-                        <th className="p-4 font-bold">Repeat Interval</th>
-                        <th className="p-4 font-bold">Next Run</th>
-                        <th className="p-4 font-bold">Last Run</th>
-                        <th className="p-4 font-bold">Created At</th>
-                        <th className="p-4 font-bold">Created By</th>
+ <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono tabular-nums text-xs tracking-wider">
+ <th className="p-4 font-medium">Script Name</th>
+ <th className="p-4 font-medium">Repeat Interval</th>
+ <th className="p-4 font-medium">Next Run</th>
+ <th className="p-4 font-medium">Last Run</th>
+ <th className="p-4 font-medium">Created At</th>
+ <th className="p-4 font-medium">Created By</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
+ <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
                       {schedules.map((sched) => {
                         const scriptObj = scripts.find(s => s.id === sched.savedScriptId);
                         const repeatLabel = INTERVALS.find(i => i.value === sched.interval)?.label || 'Once';
@@ -1433,20 +1433,20 @@ export default function ScriptsView() {
                           <tr 
                             key={sched.id} 
                             onClick={() => handleSelectScheduleRow(sched)}
-                            className={`cursor-pointer transition-colors ${
+ className={`cursor-pointer transition-colors ${
                               isSelected ? 'bg-indigo-500/10 text-indigo-400 font-semibold' : 'hover:bg-[var(--bg-hover)]'
                             }`}
                           >
-                            <td className="p-4 font-bold">
-                              {sched.name} <span className="text-[var(--text-muted)] font-normal">({scriptObj?.name || 'Unknown Script'})</span>
+ <td className="p-4 font-medium">
+ {sched.name} <span className="text-[var(--text-muted)] font-normal">({scriptObj?.name || 'Unknown Script'})</span>
                             </td>
-                            <td className="p-4">{repeatLabel}</td>
-                            <td className="p-4 text-[var(--text-muted)]">{new Date(sched.nextRun).toLocaleString()}</td>
-                            <td className="p-4 text-[var(--text-muted)]">
+ <td className="p-4">{repeatLabel}</td>
+ <td className="p-4 text-[var(--text-muted)]">{new Date(sched.nextRun).toLocaleString()}</td>
+ <td className="p-4 text-[var(--text-muted)]">
                               {sched.lastRun ? new Date(sched.lastRun).toLocaleString() : 'Never'}
                             </td>
-                            <td className="p-4 text-[var(--text-muted)]">{new Date(sched.createdAt).toLocaleString()}</td>
-                            <td className="p-4 text-[var(--text-muted)]">{sched.creatorName || 'Unknown'}</td>
+ <td className="p-4 text-[var(--text-muted)]">{new Date(sched.createdAt).toLocaleString()}</td>
+ <td className="p-4 text-[var(--text-muted)]">{sched.creatorName || 'Unknown'}</td>
                           </tr>
                         );
                       })}
@@ -1459,36 +1459,36 @@ export default function ScriptsView() {
         )}
 
         {activeTab === 'script-history' && (
-          <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xs p-6 space-y-4">
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="font-sans text-base font-bold text-[var(--text-primary)] tracking-tight">Script Execution History</h3>
-                <p className="font-sans text-xs text-[var(--text-muted)] mt-0.5">
+ <h3 className="font-sans text-base font-medium text-[var(--text-primary)] tracking-tight">Script Execution History</h3>
+ <p className="font-sans text-xs text-[var(--text-muted)] mt-0.5">
                   Record of script executions. Click "View Output" to inspect results or "Rerun" on failed devices.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={fetchScriptHistory}
-                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-all flex items-center gap-1.5 self-start cursor-pointer"
+ className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors flex items-center gap-1.5 self-start cursor-pointer"
               >
                 <RefreshCw size={12} /> Refresh History
               </button>
             </div>
 
             {/* History Summary Stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] flex items-center justify-between">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+ <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] flex items-center justify-between">
                 <div>
-                  <div className="text-[11px] font-medium text-[var(--text-muted)]">Total Runs</div>
-                  <div className="text-lg font-bold text-[var(--text-primary)]">{scriptHistory.length}</div>
+ <div className="text-[11px] font-medium text-[var(--text-muted)]">Total Runs</div>
+ <div className="text-lg font-medium text-[var(--text-primary)]">{scriptHistory.length}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setHistoryFilter('all')}
-                  className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border transition-all cursor-pointer ${
+ className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                     historyFilter === 'all'
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                      ? 'bg-[var(--accent)] text-white border-indigo-600 shadow-xs'
                       : 'border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -1496,17 +1496,17 @@ export default function ScriptsView() {
                 </button>
               </div>
 
-              <div className="p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 flex items-center justify-between">
+ <div className="p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 flex items-center justify-between">
                 <div>
-                  <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Successful</div>
-                  <div className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
+ <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Successful</div>
+ <div className="text-lg font-medium text-emerald-700 dark:text-emerald-400">
                     {scriptHistory.filter(r => !r.hadErrors).length}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setHistoryFilter('success')}
-                  className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border transition-all cursor-pointer ${
+ className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                     historyFilter === 'success'
                       ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                       : 'border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10'
@@ -1516,17 +1516,17 @@ export default function ScriptsView() {
                 </button>
               </div>
 
-              <div className="p-3.5 rounded-xl border border-rose-500/20 bg-rose-500/5 flex items-center justify-between">
+ <div className="p-3.5 rounded-xl border border-rose-500/20 bg-rose-500/5 flex items-center justify-between">
                 <div>
-                  <div className="text-[11px] font-medium text-rose-600 dark:text-rose-400">Failed</div>
-                  <div className="text-lg font-bold text-rose-700 dark:text-rose-400">
+ <div className="text-[11px] font-medium text-rose-600 dark:text-rose-400">Failed</div>
+ <div className="text-lg font-medium text-rose-700 dark:text-rose-400">
                     {scriptHistory.filter(r => r.hadErrors).length}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setHistoryFilter('failed')}
-                  className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border transition-all cursor-pointer ${
+ className={`px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                     historyFilter === 'failed'
                       ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
                       : 'border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
@@ -1538,48 +1538,48 @@ export default function ScriptsView() {
             </div>
 
             {filteredScriptHistory.length === 0 ? (
-              <div className="text-center py-12 text-[var(--text-muted)] text-xs italic">
+ <div className="text-center py-12 text-[var(--text-muted)] text-xs italic">
                 {historyFilter === 'all' ? 'No script runs recorded yet.' : `No ${historyFilter} script runs found.`}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
-                <table className="w-full text-left border-collapse text-xs">
+ <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+ <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-bold uppercase tracking-wider">
-                      <th className="p-4">Timestamp</th>
-                      <th className="p-4">Script</th>
-                      <th className="p-4">Device</th>
-                      <th className="p-4">Run By</th>
-                      <th className="p-4">Runtime</th>
-                      <th className="p-4">Status</th>
-                      <th className="p-4 text-right">Actions</th>
+ <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-medium ">
+ <th className="p-4">Timestamp</th>
+ <th className="p-4">Script</th>
+ <th className="p-4">Device</th>
+ <th className="p-4">Run By</th>
+ <th className="p-4">Runtime</th>
+ <th className="p-4">Status</th>
+ <th className="p-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
+ <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
                     {filteredScriptHistory.map((run: any) => {
                       const scriptObj = scripts.find(s => s.id === run.savedScriptId);
                       const deviceObj = devices.find(d => d.id === run.deviceID);
                       const isFailed = run.hadErrors;
                       
                       return (
-                        <tr key={run.id} className="hover:bg-[var(--bg-hover)] transition-colors">
-                          <td className="p-4 font-mono text-[var(--text-muted)]">
+ <tr key={run.id} className="hover:bg-[var(--bg-hover)] transition-colors">
+ <td className="p-4 font-mono tabular-nums text-[var(--text-muted)]">
                             {new Date(run.timeStamp).toLocaleString()}
                           </td>
-                          <td className="p-4 font-bold text-[var(--text-primary)]">
+ <td className="p-4 font-medium text-[var(--text-primary)]">
                             {scriptObj?.name || run.scriptInput || 'Ad-hoc Command'}
                           </td>
-                          <td className="p-4 text-[var(--text-primary)]">
+ <td className="p-4 text-[var(--text-primary)]">
                             {deviceObj?.deviceName || run.deviceID}
                           </td>
-                          <td className="p-4 text-[var(--text-muted)]">
+ <td className="p-4 text-[var(--text-muted)]">
                             {run.senderUserName || 'System'}
                           </td>
-                          <td className="p-4 text-[var(--text-muted)]">
+ <td className="p-4 text-[var(--text-muted)]">
                             {run.runTime || '00:00:00'}
                           </td>
-                          <td className="p-4">
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+ <td className="p-4">
+ <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
                               isFailed 
                                 ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20' 
                                 : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20'
@@ -1587,13 +1587,13 @@ export default function ScriptsView() {
                               {isFailed ? 'Failed' : 'Success'}
                             </span>
                           </td>
-                          <td className="p-4 text-right">
-                            <div className="flex items-center justify-end gap-2">
+ <td className="p-4 text-right">
+ <div className="flex items-center justify-end gap-2">
                               {isFailed && (
                                 <button
                                   type="button"
                                   onClick={() => handleRerunHistoryItem(run)}
-                                  className="px-2.5 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 border border-rose-500/30 rounded-lg text-[10px] font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1 active:scale-95"
+ className="px-2.5 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 border border-rose-500/30 rounded-lg text-xs font-medium transition-colors shadow-xs cursor-pointer flex items-center gap-1 active:scale-95"
                                   title="Select this device and script in Run Script tab to rerun"
                                 >
                                   <RefreshCw size={10} />
@@ -1603,7 +1603,7 @@ export default function ScriptsView() {
                               <button
                                 type="button"
                                 onClick={() => setSelectedHistoryResult(run)}
-                                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[10px] font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+ className="px-3 py-1.5 bg-[var(--accent)] hover:bg-indigo-500 text-white rounded-lg text-xs font-medium transition-colors shadow-xs cursor-pointer active:scale-95"
                               >
                                 View Output
                               </button>
@@ -1622,20 +1622,20 @@ export default function ScriptsView() {
 
       {/* Global Error Modal */}
       {error && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-55 flex items-center justify-center p-4">
-          <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-200 text-[var(--text-primary)]">
-            <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/20 flex items-center justify-center mx-auto">
+ <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-55 flex items-center justify-center p-4">
+ <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-200 text-[var(--text-primary)]">
+ <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-500 border border-rose-500/20 flex items-center justify-center mx-auto">
               <ShieldAlert size={24} />
             </div>
             <div>
-              <h4 className="text-base font-bold text-[var(--text-primary)]">Notice</h4>
-              <p className="text-xs text-[var(--text-muted)] mt-1">{error}</p>
+ <h4 className="text-base font-medium text-[var(--text-primary)]">Notice</h4>
+ <p className="text-xs text-[var(--text-muted)] mt-1">{error}</p>
             </div>
-            <div className="pt-2">
+ <div className="pt-2">
               <button
                 type="button"
                 onClick={() => setError(null)}
-                className="w-full py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-500 transition-colors cursor-pointer"
+ className="w-full py-2 bg-[var(--accent)] text-white rounded-lg text-xs font-medium hover:bg-indigo-500 transition-colors cursor-pointer"
               >
                 Dismiss
               </button>
@@ -1646,22 +1646,22 @@ export default function ScriptsView() {
 
       {/* Script Output Modal */}
       {selectedHistoryResult && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-4xl w-full flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-200">
+ <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+ <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-4xl w-full flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-200">
             {/* Modal Header */}
-            <div className="flex items-center justify-between p-4 border-b border-[var(--border)]">
+ <div className="flex items-center justify-between p-4 border-b border-[var(--border)]">
               <div>
-                <h3 className="font-sans text-sm font-bold text-[var(--text-primary)]">
+ <h3 className="font-sans text-sm font-medium text-[var(--text-primary)]">
                   Execution Output
                 </h3>
-                <p className="font-sans text-[10px] text-[var(--text-muted)] mt-0.5">
+ <p className="font-sans text-xs text-[var(--text-muted)] mt-0.5">
                   Device: {devices.find(d => d.id === selectedHistoryResult.deviceID)?.deviceName || selectedHistoryResult.deviceID} | Executed at: {new Date(selectedHistoryResult.timeStamp).toLocaleString()}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedHistoryResult(null)}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-bold text-xs p-1 cursor-pointer"
+ className="text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium text-xs p-1 cursor-pointer"
               >
                 ✕
               </button>
@@ -1669,14 +1669,14 @@ export default function ScriptsView() {
 
             {/* Modal Content - Terminal theme */}
             <div 
-              className="p-6 flex-1 overflow-y-auto font-mono text-xs space-y-2 select-text leading-relaxed min-h-[300px] custom-scrollbar"
+ className="p-6 flex-1 overflow-y-auto font-mono tabular-nums text-xs space-y-2 select-text leading-relaxed min-h-[300px] custom-scrollbar"
               style={{
                 backgroundColor: '#090b10',
                 color: '#cbd5e1'
               }}
             >
               {/* Header Info */}
-              <div className="text-slate-400 border-b border-slate-800 pb-2 mb-2">
+ <div className="text-[var(--text-muted)] border-b border-slate-800 pb-2 mb-2">
                 $ Run By: {selectedHistoryResult.senderUserName || 'System'} | Shell: {
                   selectedHistoryResult.shell === 0 ? 'PowerShell Core' :
                   selectedHistoryResult.shell === 1 ? 'Windows PowerShell' :
@@ -1687,19 +1687,19 @@ export default function ScriptsView() {
 
               {/* Standard Output */}
               {selectedHistoryResult.standardOutput && selectedHistoryResult.standardOutput.length > 0 && (
-                <div className="space-y-1">
+ <div className="space-y-1">
                   {selectedHistoryResult.standardOutput.map((line: string, i: number) => (
-                    <div key={'stdout-' + i} className="text-cyan-400 font-mono whitespace-pre-wrap">{line}</div>
+ <div key={'stdout-' + i} className="text-cyan-400 font-mono tabular-nums whitespace-pre-wrap">{line}</div>
                   ))}
                 </div>
               )}
 
               {/* Error Output */}
               {selectedHistoryResult.errorOutput && selectedHistoryResult.errorOutput.length > 0 && (
-                <div className="space-y-1 pt-2 border-t border-slate-800">
-                  <div className="text-rose-500 font-bold font-mono">Errors:</div>
+ <div className="space-y-1 pt-2 border-t border-slate-800">
+ <div className="text-rose-500 font-medium font-mono tabular-nums">Errors:</div>
                   {selectedHistoryResult.errorOutput.map((line: string, i: number) => (
-                    <div key={'stderr-' + i} className="text-rose-400 font-mono whitespace-pre-wrap">{line}</div>
+ <div key={'stderr-' + i} className="text-rose-400 font-mono tabular-nums whitespace-pre-wrap">{line}</div>
                   ))}
                 </div>
               )}
@@ -1707,16 +1707,16 @@ export default function ScriptsView() {
               {/* Empty Outputs */}
               {(!selectedHistoryResult.standardOutput || selectedHistoryResult.standardOutput.length === 0) &&
                (!selectedHistoryResult.errorOutput || selectedHistoryResult.errorOutput.length === 0) && (
-                <div className="text-slate-500 italic font-mono">[No output returned by script]</div>
+ <div className="text-[var(--text-muted)] italic font-mono tabular-nums">[No output returned by script]</div>
               )}
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-[var(--border)] flex justify-end">
+ <div className="p-4 border-t border-[var(--border)] flex justify-end">
               <button
                 type="button"
                 onClick={() => setSelectedHistoryResult(null)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer"
+ className="px-4 py-2 bg-[var(--accent)] hover:bg-indigo-500 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
               >
                 Close
               </button>

@@ -22,7 +22,7 @@ export default function ForbiddenView({ onReturnToDashboard }: ForbiddenViewProp
           <ShieldAlert className="w-12 h-12 text-red-500" />
         </div>
 
-        <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl font-mono">
+        <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl font-mono">
           403 Access Forbidden
         </h1>
         
@@ -33,7 +33,7 @@ export default function ForbiddenView({ onReturnToDashboard }: ForbiddenViewProp
         <div className="mt-10">
           <button
             onClick={onReturnToDashboard}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 hover:text-white transition-all text-xs font-bold font-mono tracking-wider uppercase shadow-lg shadow-black/40"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 hover:text-white transition-colors text-xs font-bold font-mono  shadow-lg shadow-black/40"
           >
             <ArrowLeft className="w-4 h-4" />
             Return to Dashboard

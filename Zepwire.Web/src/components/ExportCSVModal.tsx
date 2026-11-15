@@ -94,7 +94,7 @@ export default function ExportCSVModal({ assets, onClose }: ExportCSVModalProps)
             </div>
             <div>
               <h2 className="font-sans text-sm font-bold" style={{ color: 'var(--text-primary)' }}>Export CSV</h2>
-              <p className="font-mono text-[9px] uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>Select fields to export</p>
+              <p className="font-mono text-[11px] " style={{ color: 'var(--text-muted)' }}>Select fields to export</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg transition-colors cursor-pointer" style={{ color: 'var(--text-muted)' }}>
@@ -128,14 +128,14 @@ export default function ExportCSVModal({ assets, onClose }: ExportCSVModalProps)
                   key={field.key}
                   type="button"
                   onClick={() => toggleField(field.key)}
-                  className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer"
+                  className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer"
                   style={{
                     borderColor: isSelected ? 'var(--accent)' : 'var(--border)',
                     backgroundColor: isSelected ? 'color-mix(in srgb, var(--accent) 8%, transparent)' : 'var(--bg-app)',
                   }}
                 >
                   <div
-                    className="w-4 h-4 rounded flex items-center justify-center shrink-0 transition-all"
+                    className="w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors"
                     style={{
                       backgroundColor: isSelected ? 'var(--accent)' : 'transparent',
                       border: `1.5px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`,
@@ -154,7 +154,7 @@ export default function ExportCSVModal({ assets, onClose }: ExportCSVModalProps)
 
         {/* Footer */}
         <div className="flex items-center justify-between px-6 py-4 border-t shrink-0" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
-          <p className="font-mono text-[9px]" style={{ color: 'var(--text-muted)' }}>
+          <p className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
             {assets.length} device{assets.length !== 1 ? 's' : ''} · {selectedCount} field{selectedCount !== 1 ? 's' : ''}
           </p>
           <div className="flex gap-3">

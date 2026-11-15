@@ -239,13 +239,13 @@ export default function TaskManagerPanel({
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Task Manager
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20">
                 {processes.length} Running Processes
               </span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase border bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold  border bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700">
                 {totalMemoryMb > 1024 ? `${(totalMemoryMb / 1024).toFixed(2)} GB` : `${totalMemoryMb.toFixed(0)} MB`} Total RAM
               </span>
             </div>
@@ -366,7 +366,7 @@ export default function TaskManagerPanel({
             ) : (
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono text-[9px] font-black tracking-wider uppercase select-none">
+                  <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono text-[11px] font-semibold  select-none">
                     <th className="px-5 py-2.5">Process Name</th>
                     <th className="px-5 py-2.5">PID</th>
                     <th className="px-5 py-2.5 text-right">Memory (RAM)</th>
@@ -450,7 +450,7 @@ export default function TaskManagerPanel({
                               setTargetProcess(proc);
                               setShowKillModal(true);
                             }}
-                            className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-all cursor-pointer ${
+                            className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
                               isCritical 
                                 ? 'opacity-30 cursor-not-allowed text-[var(--text-muted)] bg-[var(--input-bg)]' 
                                 : 'bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-600 hover:text-white'

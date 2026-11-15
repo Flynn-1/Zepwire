@@ -315,20 +315,20 @@ export default function ScheduledTasksPanel({
     const s = (state || '').toLowerCase();
     if (s === 'running') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-500 border border-sky-500/30 animate-pulse">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold  bg-sky-500/15 text-sky-500 border border-sky-500/30 animate-pulse">
           <RotateCw size={11} className="animate-spin" /> Running
         </span>
       );
     }
     if (s === 'disabled') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-500/15 text-slate-400 border border-slate-500/30">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold  bg-slate-500/15 text-slate-400 border border-slate-500/30">
           <Pause size={11} /> Disabled
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold  bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
         <CheckCircle2 size={11} /> Ready
       </span>
     );
@@ -381,10 +381,10 @@ export default function ScheduledTasksPanel({
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Scheduled Tasks
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-cyan-500/10 text-cyan-500 border-cyan-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-cyan-500/10 text-cyan-500 border-cyan-500/20">
                 Task Automation
               </span>
             </div>
@@ -499,7 +499,7 @@ export default function ScheduledTasksPanel({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[var(--bg-hover)] border-b border-[var(--border)] text-[10px] font-mono text-[var(--text-muted)] uppercase tracking-wider select-none">
+                  <tr className="bg-[var(--bg-hover)] border-b border-[var(--border)] text-[10px] font-mono text-[var(--text-muted)]  select-none">
                     <th className="py-2.5 px-4 font-bold w-28">Status</th>
                     <th className="py-2.5 px-4 font-bold">Task Name &amp; Path</th>
                     <th className="py-2.5 px-4 font-bold w-44">Next Run Time</th>

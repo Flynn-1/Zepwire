@@ -120,9 +120,9 @@ export default function SelfServicePortalView() {
               <table className="w-full text-left border-collapse text-[11px]">
                 <thead className="bg-[var(--bg-app)] border-b border-[var(--border)]">
                   <tr>
-                    <th className="px-3 py-2 font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider">Application</th>
-                    <th className="px-3 py-2 font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider">Status</th>
-                    <th className="px-3 py-2 font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider text-right">Actions</th>
+                    <th className="px-3 py-2 font-mono text-[11px] text-[var(--text-muted)] ">Application</th>
+                    <th className="px-3 py-2 font-mono text-[11px] text-[var(--text-muted)] ">Status</th>
+                    <th className="px-3 py-2 font-mono text-[11px] text-[var(--text-muted)]  text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
@@ -154,14 +154,14 @@ export default function SelfServicePortalView() {
                               </div>
                               <div>
                                 <div className="font-semibold text-[var(--text-primary)] leading-none">{app.name}</div>
-                                <div className="text-[8px] text-[var(--text-muted)] font-mono mt-0.5">{app.category || 'Browser'}</div>
+                                <div className="text-[10px] text-[var(--text-muted)] font-mono mt-0.5">{app.category || 'Browser'}</div>
                               </div>
                             </div>
                           </td>
 
                           {/* Status Cell */}
                           <td className="px-3 py-2.5">
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 text-[9px] font-bold uppercase">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 text-[11px] font-bold uppercase">
                               <span className="w-1 h-1 rounded-full bg-emerald-500 animate-pulse"></span>
                               Active
                             </span>
@@ -213,7 +213,7 @@ export default function SelfServicePortalView() {
             <div className="p-2 bg-[var(--bg-app)] border-t border-[var(--border)] flex justify-center">
               <button 
                 onClick={() => fetchApps(deviceId || undefined, orgId || undefined)}
-                className="text-[var(--accent)] font-mono text-[9px] hover:underline flex items-center gap-1 transition-all uppercase cursor-pointer"
+                className="text-[var(--accent)] font-mono text-[11px] hover:underline flex items-center gap-1 transition-colors uppercase cursor-pointer"
               >
                 Sync Application Catalog <ArrowRight size={10} />
               </button>

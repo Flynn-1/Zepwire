@@ -1,12 +1,12 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 @import "tailwindcss";
 
-html {
+html,
+body,
+#root {
+  min-height: 100%;
   background-color: var(--bg-app);
-}
-
-body {
-  background-color: var(--bg-app);
+  color: var(--text-primary);
 }
 
 .portal-layout-container {
@@ -67,39 +67,40 @@ body {
    applyTheme() in theme.ts overwrites them on :root at runtime.
    ═══════════════════════════════════════════════════════════════════ */
 :root {
-  --bg-app:       #f1f5f9;
+  --bg-app:       #f5f7fa;
   --bg-surface:   #ffffff;
-  --bg-sidebar:   #ffffff;
+  --bg-sidebar:   #eef1f6;
   --bg-card:      #ffffff;
-  --border:       #e2e8f0;
-  --color-zep-border: #e2e8f0;
-  --text-primary: #0f172a;
+  --border:       rgba(17, 24, 39, 0.09);
+  --color-zep-border: rgba(17, 24, 39, 0.09);
+  --text-primary: #111827;
   --text-muted:   #64748b;
-  --text-secondary: #64748b;
-  --text-h:       #0f172a;
-  --accent:       #0f172a;
+  --text-secondary: #475569;
+  --text-h:       #111827;
+  --accent:       #111827;
   --accent-fg:    #ffffff;
-  --accent-bg:    rgba(15,23,42,0.08);
-  --accent-border: rgba(15,23,42,0.20);
-  --accent-transparent: rgba(15,23,42,0.08);
+  --accent-bg:    rgba(17, 24, 39, 0.06);
+  --accent-border: rgba(17, 24, 39, 0.16);
+  --accent-transparent: rgba(17, 24, 39, 0.06);
   --surface-panel: #ffffff;
-  --surface-hover: rgba(0,0,0,0.05);
-  --ring:         #0f172a;
-  --bg-hover:     rgba(0,0,0,0.05);
-  --bg-active:    rgba(0,0,0,0.09);
+  --surface-hover: rgba(0, 0, 0, 0.04);
+  --ring:         #0d9488;
+  --bg-hover:     rgba(0, 0, 0, 0.04);
+  --bg-active:    rgba(0, 0, 0, 0.07);
 
   /* Derived semantic shorthands used in component CSS */
-  --sidebar-brand-from: #1e293b;
-  --sidebar-brand-to:   #0f172a;
-  --sidebar-active-bg:  rgba(59,130,246,0.10);
-  --sidebar-active-txt: #1d4ed8;
-  --sidebar-active-ind: #2563eb;
-  --sidebar-hover-bg:   rgba(0,0,0,0.04);
-  --sidebar-icon:       #94a3b8;
-  --sidebar-text:       #475569;
-  --input-bg:           #f8fafc;
-  --input-focus-border: #3b82f6;
-  --input-focus-ring:   rgba(59,130,246,0.15);
+  --sidebar-brand-from: #171717;
+  --sidebar-brand-to:   #171717;
+  --sidebar-active-bg:  rgba(52, 112, 228, 0.10);
+  --sidebar-active-txt: #3470E4;
+  --sidebar-active-ind: #3470E4;
+  --sidebar-hover-bg:   rgba(0, 0, 0, 0.04);
+  --sidebar-icon:       #737373;
+  --sidebar-text:       #525252;
+  --input-bg:           #f4f4f5;
+  --input-focus-border: #3470E4;
+  --input-focus-ring:   rgba(52, 112, 228, 0.15);
+  --ease-out:           cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Custom styling for select and option elements */
@@ -109,11 +110,9 @@ select option {
   padding: 8px 12px;
 }
 
-/* ── Smooth theme transitions & Default Border Styling ──────────── */
+/* ── Default Border Styling ─────────────────────────────────────── */
 *, *::before, *::after {
   border-color: var(--border);
-  transition: background-color 0.2s ease, border-color 0.2s ease,
-              color 0.2s ease, box-shadow 0.2s ease;
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -133,7 +132,8 @@ select option {
 }
 
 .sidebar-brand {
-  background: linear-gradient(135deg, var(--sidebar-brand-from), var(--sidebar-brand-to));
+  background-color: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
 }
 
 .sidebar-nav-item {

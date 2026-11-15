@@ -194,10 +194,10 @@ export default function SoftwarePanel({ deviceId, deviceOS, deviceName, deviceGr
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Installed Software
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-500/20">
                 {softwareList.length} Installed
               </span>
             </div>
@@ -286,7 +286,7 @@ export default function SoftwarePanel({ deviceId, deviceOS, deviceName, deviceGr
             ) : (
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono text-[9px] font-black tracking-wider uppercase select-none">
+                  <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono text-[11px] font-semibold  select-none">
                     <th className="px-5 py-2.5">Software Name</th>
                     <th className="px-5 py-2.5">Publisher</th>
                     <th className="px-5 py-2.5">Architecture</th>

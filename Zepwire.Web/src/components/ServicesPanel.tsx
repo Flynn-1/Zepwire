@@ -206,10 +206,10 @@ export default function ServicesPanel({ deviceId, deviceOS, deviceName, deviceGr
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Windows Services
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20">
                 Active Manager
               </span>
             </div>
@@ -321,7 +321,7 @@ export default function ServicesPanel({ deviceId, deviceOS, deviceName, deviceGr
               ) : (
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono text-[9px] font-black tracking-wider uppercase select-none">
+                    <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono text-[11px] font-medium select-none">
                       <th className="px-5 py-2.5">Service Name</th>
                       <th className="px-5 py-2.5">Description</th>
                       <th className="px-5 py-2.5">Status</th>
@@ -345,7 +345,7 @@ export default function ServicesPanel({ deviceId, deviceOS, deviceName, deviceGr
                             {service.Description || <span className="text-[var(--text-muted)] opacity-50 italic">No description</span>}
                           </td>
                           <td className="px-5 py-3">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold border uppercase ${
+                            <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
                               isRunning
                                 ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
                                 : 'bg-[var(--input-bg)] text-[var(--text-muted)] border border-[var(--border)]'
@@ -433,7 +433,7 @@ export default function ServicesPanel({ deviceId, deviceOS, deviceName, deviceGr
                 <button
                   disabled={currentPage === 1 || loading}
                   onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  className="p-1 border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-[var(--text-primary)] rounded transition-all cursor-pointer"
+                  className="p-1 border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-[var(--text-primary)] rounded transition-colors cursor-pointer"
                 >
                   <ChevronLeft size={13} />
                 </button>
@@ -444,7 +444,7 @@ export default function ServicesPanel({ deviceId, deviceOS, deviceName, deviceGr
                 <button
                   disabled={currentPage === totalPages || loading}
                   onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  className="p-1 border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-[var(--text-primary)] rounded transition-all cursor-pointer"
+                  className="p-1 border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-[var(--text-primary)] rounded transition-colors cursor-pointer"
                 >
                   <ChevronRight size={13} />
                 </button>

@@ -258,10 +258,10 @@ export default function HardwareHealthPanel({
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Hardware Health
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-emerald-500/10 text-emerald-500 border-emerald-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-emerald-500/10 text-emerald-500 border-emerald-500/20">
                 SMART &amp; Sensors
               </span>
             </div>
@@ -327,7 +327,7 @@ export default function HardwareHealthPanel({
             {/* Battery Health Card */}
             <div className="bg-[var(--bg-surface)] p-5 rounded-xl border border-[var(--border)] shadow-sm flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+                <span className="text-xs font-mono font-bold text-[var(--text-muted)]  flex items-center gap-1.5">
                   <Zap size={14} className="text-amber-500" /> Power &amp; Battery
                 </span>
                 {healthData?.battery?.hasBattery ? (
@@ -345,7 +345,7 @@ export default function HardwareHealthPanel({
                 <div className="mt-4 space-y-3">
                   <div className="flex items-end justify-between">
                     <div>
-                      <div className="text-2xl font-black text-[var(--text-primary)] tracking-tight flex items-center gap-2">
+                      <div className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
                         {healthData.battery.charge || 0}%
                         <BatteryCharging size={20} className="text-emerald-500 animate-pulse" />
                       </div>
@@ -366,7 +366,7 @@ export default function HardwareHealthPanel({
                   {/* Progress bar */}
                   <div className="w-full h-2 bg-[var(--input-bg)] rounded-full overflow-hidden border border-[var(--border)]">
                     <div 
-                      className={`h-full transition-all duration-500 ${
+                      className={`h-full transition-colors duration-500 ${
                         (healthData.battery.charge || 0) > 40 ? 'bg-emerald-500' : (healthData.battery.charge || 0) > 15 ? 'bg-amber-500' : 'bg-rose-500'
                       }`}
                       style={{ width: `${Math.min(100, Math.max(0, healthData.battery.charge || 0))}%` }}
@@ -391,7 +391,7 @@ export default function HardwareHealthPanel({
             {/* Storage S.M.A.R.T. Summary */}
             <div className="bg-[var(--bg-surface)] p-5 rounded-xl border border-[var(--border)] shadow-sm flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+                <span className="text-xs font-mono font-bold text-[var(--text-muted)]  flex items-center gap-1.5">
                   <HardDrive size={14} className="text-indigo-500" /> S.M.A.R.T. Storage
                 </span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
@@ -433,7 +433,7 @@ export default function HardwareHealthPanel({
             {/* Thermal Sensors Card */}
             <div className="bg-[var(--bg-surface)] p-5 rounded-xl border border-[var(--border)] shadow-sm flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+                <span className="text-xs font-mono font-bold text-[var(--text-muted)]  flex items-center gap-1.5">
                   <Thermometer size={14} className="text-rose-500" /> Thermal Zones
                 </span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-rose-500/10 text-rose-500 border border-rose-500/20">
@@ -501,7 +501,7 @@ export default function HardwareHealthPanel({
                           Bus: {disk.busType || 'Direct Interface'} • Type: {disk.mediaType || 'SSD'}
                         </div>
                       </div>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider ${
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold  ${
                         disk.health?.toLowerCase() === 'healthy' ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-500 border border-amber-500/30'
                       }`}>
                         {disk.health || 'Healthy'}

@@ -7,7 +7,7 @@ import {
   Laptop,
   Monitor,
   UserPlus,
-  Sparkles,
+  Pencil,
   Wrench,
   Calendar,
   Layers,
@@ -803,7 +803,7 @@ export default function HardwareDetailsView({
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold text-[var(--text-primary)] tracking-tight m-0 select-all">
+              <h2 className="font-mono text-xl font-semibold text-[var(--text-primary)] tracking-tight m-0 select-all">
                 {asset.hostname || asset.id}
               </h2>
               <Badge variant={isOnline ? 'success' : 'neutral'} dot dotPulse={isOnline}>
@@ -882,7 +882,7 @@ export default function HardwareDetailsView({
             <Button
               variant="primary"
               size="sm"
-              icon={Sparkles}
+              icon={Pencil}
               onClick={enterEditingMode}
             >
               Edit Specs
@@ -936,7 +936,7 @@ export default function HardwareDetailsView({
       <div className="space-y-6">
 
         {/* System Information - full width theme-reactive card */}
-        <section className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 md:p-8 shadow-xs text-[var(--text-primary)] flex flex-col transition-all">
+        <section className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 md:p-8 shadow-xs text-[var(--text-primary)] flex flex-col transition-colors">
           <div className="pb-6 border-b border-[var(--border)] mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h3 className="font-sans text-xl font-bold text-[var(--text-primary)] tracking-tight m-0">System Information</h3>
@@ -955,7 +955,7 @@ export default function HardwareDetailsView({
                   <button
                     onClick={() => setIsGroupSelectOpen(!isGroupSelectOpen)}
                     title="Click to select or change device group"
-                    className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-all shadow-2xs group"
+                    className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shadow-2xs group"
                     type="button">
                     <Layers size={14} className="text-[var(--sidebar-active-ind)] shrink-0" />
                     <span>{asset?.group ? `Group: ${asset.group}` : 'No Group Assigned'}</span>
@@ -965,7 +965,7 @@ export default function HardwareDetailsView({
                   {/* Custom Group Dropdown Popover */}
                   {isGroupSelectOpen && (
                     <div className="absolute left-0 mt-2 w-56 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-xl z-50 py-1.5 text-xs text-[var(--text-primary)] animate-in fade-in duration-100">
-                      <div className="px-3.5 py-1 text-[10px] font-mono text-[var(--text-muted)] uppercase tracking-wider font-bold">
+                      <div className="px-3.5 py-1 text-[10px] font-mono text-[var(--text-muted)]  font-bold">
                         Select Device Group
                       </div>
 
@@ -1039,7 +1039,7 @@ export default function HardwareDetailsView({
                   <button
                     onClick={() => setIsGroupMenuOpen(!isGroupMenuOpen)}
                     title="Group Actions"
-                    className="p-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-all shadow-2xs flex items-center justify-center"
+                    className="p-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shadow-2xs flex items-center justify-center"
                     type="button"
                   >
                     <MoreHorizontal size={14} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]" />
@@ -1100,7 +1100,7 @@ export default function HardwareDetailsView({
 
               <button
                 onClick={() => onTabChange && onTabChange('device-logs')}
-                className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-all shadow-2xs"
+                className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shadow-2xs"
                 type="button"
               >
                 <History size={14} className="text-amber-500" />
@@ -1185,7 +1185,7 @@ export default function HardwareDetailsView({
 
                 {/* SOFTWARE & OS COLUMN */}
                 <div className="flex flex-col">
-                  <h4 className="text-[10px] font-black text-[var(--sidebar-active-ind)] uppercase tracking-widest border-b border-[var(--border)] pb-2 mb-4 font-mono">Software &amp; OS</h4>
+                  <h4 className="text-[10px] font-semibold text-[var(--sidebar-active-ind)]  border-b border-[var(--border)] pb-2 mb-4 font-mono">Software &amp; OS</h4>
 
                   <div className="space-y-3.5">
                     <div className="flex justify-between items-start text-xs border-b border-[var(--border)]/45 pb-2">
@@ -1267,7 +1267,7 @@ export default function HardwareDetailsView({
 
                 {/* HARDWARE & SYSTEM COLUMN */}
                 <div className="flex flex-col">
-                  <h4 className="text-[10px] font-black text-[var(--sidebar-active-ind)] uppercase tracking-widest border-b border-[var(--border)] pb-2 mb-4 font-mono">Hardware &amp; System</h4>
+                  <h4 className="text-[10px] font-semibold text-[var(--sidebar-active-ind)]  border-b border-[var(--border)] pb-2 mb-4 font-mono">Hardware &amp; System</h4>
 
                   <div className="space-y-3.5">
                     <div className="flex justify-between items-center text-xs border-b border-[var(--border)]/45 pb-2">
@@ -1344,7 +1344,7 @@ export default function HardwareDetailsView({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <Activity size={15} className="text-[var(--sidebar-active-ind)]" />
-                    <span className="text-xs font-bold font-sans text-[var(--text-primary)] uppercase tracking-wider">
+                    <span className="text-xs font-bold font-sans text-[var(--text-primary)] ">
                       Endpoint Diagnostics &amp; Tools
                     </span>
                   </div>
@@ -1486,7 +1486,7 @@ export default function HardwareDetailsView({
             <div className="flex items-center justify-between bg-[#1e1e1e] text-slate-300 px-3.5 py-2.5 border-b border-[#3e3e42] text-xs">
               <div className="flex items-center gap-2.5 font-semibold">
                 <Terminal size={14} className="text-slate-400" />
-                <span className="font-mono text-xs tracking-wider uppercase font-bold text-slate-200">Terminal</span>
+                <span className="font-mono text-xs  font-bold text-slate-200">Terminal</span>
 
                 {/* Explicit ON / OFF Switch */}
                 <div className="flex items-center ml-2 bg-[#121212] p-0.5 rounded-md border border-[#3e3e42] shadow-inner" role="group" aria-label="Terminal Power Switch">
@@ -1496,7 +1496,7 @@ export default function HardwareDetailsView({
                       if (isTerminalActive) deactivateTerminal();
                     }}
                     disabled={!isTerminalActive || isTerminalConnecting}
-                    className={`px-2.5 py-1 rounded text-[11px] font-bold font-mono transition-all flex items-center gap-1 ${
+                    className={`px-2.5 py-1 rounded text-[11px] font-bold font-mono transition-colors flex items-center gap-1 ${
                       !isTerminalActive
                         ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30 shadow-xs'
                         : 'text-slate-400 hover:text-slate-200 cursor-pointer'
@@ -1513,7 +1513,7 @@ export default function HardwareDetailsView({
                       if (!isTerminalActive && isOnline) activateTerminal();
                     }}
                     disabled={isTerminalActive || isTerminalConnecting || !isOnline}
-                    className={`px-2.5 py-1 rounded text-[11px] font-bold font-mono transition-all flex items-center gap-1 ${
+                    className={`px-2.5 py-1 rounded text-[11px] font-bold font-mono transition-colors flex items-center gap-1 ${
                       isTerminalActive
                         ? 'bg-emerald-600 text-white font-bold'
                         : !isOnline
@@ -1737,7 +1737,7 @@ export default function HardwareDetailsView({
           <div className="px-6 py-4 flex justify-between items-center border-b border-[var(--border)] bg-[var(--bg-surface)]">
             <div className="flex items-center gap-2">
               <Calendar size={16} className="text-[var(--text-muted)]" />
-              <h3 className="font-sans text-xs font-bold text-[var(--text-primary)] uppercase tracking-wide">Patch Management History (30-Day Audit)</h3>
+              <h3 className="font-sans text-xs font-bold text-[var(--text-primary)] ">Patch Management History (30-Day Audit)</h3>
             </div>
             {devicePatches.some(p => !p.isInstalled) && (
               <Button
@@ -1757,12 +1757,12 @@ export default function HardwareDetailsView({
             <table className="w-full text-left border-collapse min-w-[750px] text-xs">
               <thead>
                 <tr className="bg-[var(--input-bg)] border-b border-[var(--border)]">
-                  <th className="px-5 py-2.5 font-mono text-[9px] font-black text-[var(--text-muted)] tracking-wider uppercase">Patch Name / ID</th>
-                  <th className="px-5 py-2.5 font-mono text-[9px] font-black text-[var(--text-muted)] tracking-wider uppercase">Type</th>
-                  <th className="px-5 py-2.5 font-mono text-[9px] font-black text-[var(--text-muted)] tracking-wider uppercase">Version (Current → New)</th>
-                  <th className="px-5 py-2.5 font-mono text-[9px] font-black text-[var(--text-muted)] tracking-wider uppercase">Severity</th>
-                  <th className="px-5 py-2.5 font-mono text-[9px] font-black text-[var(--text-muted)] tracking-wider uppercase">Status</th>
-                  <th className="px-5 py-2.5 font-mono text-[9px] font-black text-[var(--text-muted)] tracking-wider uppercase text-right pr-6">Action</th>
+                  <th className="px-5 py-2.5 font-mono text-[11px] font-semibold text-[var(--text-muted)] ">Patch Name / ID</th>
+                  <th className="px-5 py-2.5 font-mono text-[11px] font-semibold text-[var(--text-muted)] ">Type</th>
+                  <th className="px-5 py-2.5 font-mono text-[11px] font-semibold text-[var(--text-muted)] ">Version (Current → New)</th>
+                  <th className="px-5 py-2.5 font-mono text-[11px] font-semibold text-[var(--text-muted)] ">Severity</th>
+                  <th className="px-5 py-2.5 font-mono text-[11px] font-semibold text-[var(--text-muted)] ">Status</th>
+                  <th className="px-5 py-2.5 font-mono text-[11px] font-semibold text-[var(--text-muted)]  text-right pr-6">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
@@ -1856,14 +1856,14 @@ export default function HardwareDetailsView({
                               <div className="space-y-1 max-w-[180px]">
                                 <div className="flex justify-between items-center gap-2 text-[10px] text-sky-500 font-bold">
                                   <span className="flex items-center gap-1 truncate max-w-[130px]" title={upgradeProgress?.status}>
-                                    <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-ping mr-1"></span>
+                                    <span className="w-1.5 h-1.5 rounded-full bg-sky-500  mr-1"></span>
                                     {upgradeProgress?.status || 'Upgrading...'}
                                   </span>
                                   <span>{upgradeProgress?.percent || 0}%</span>
                                 </div>
                                 <div className="w-full bg-[var(--input-bg)] rounded-full h-1 overflow-hidden border border-[var(--border)]">
                                   <div
-                                    className="bg-sky-500 h-1 rounded-full transition-all duration-300"
+                                    className="bg-sky-500 h-1 rounded-full transition-colors duration-300"
                                     style={{ width: `${upgradeProgress?.percent || 0}%` }}
                                   ></div>
                                 </div>

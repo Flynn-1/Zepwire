@@ -260,10 +260,10 @@ export default function SecurityPosturePanel({
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Security Posture
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-purple-500/10 text-purple-500 border-purple-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-purple-500/10 text-purple-500 border-purple-500/20">
                 BitLocker &amp; EDR
               </span>
             </div>
@@ -318,9 +318,9 @@ export default function SecurityPosturePanel({
           <div className="bg-[var(--bg-surface)] p-5 rounded-xl border border-[var(--border)] shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="flex items-center gap-5">
               {/* Score Badge */}
-              <div className={`flex flex-col items-center justify-center w-20 h-20 rounded-2xl border-2 font-black tracking-tight ${getScoreColor(posture?.score || 0)}`}>
+              <div className={`flex flex-col items-center justify-center w-20 h-20 rounded-2xl border-2 font-semibold tracking-tight ${getScoreColor(posture?.score || 0)}`}>
                 <span className="text-2xl">{posture?.score || 0}</span>
-                <span className="text-[9px] font-mono uppercase font-bold tracking-widest">Score</span>
+                <span className="text-[11px] font-mono uppercase font-bold ">Score</span>
               </div>
 
               <div>
@@ -387,7 +387,7 @@ export default function SecurityPosturePanel({
                           </div>
                         </div>
 
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider ${
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold  ${
                           isProtected ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-500 border border-rose-500/30'
                         }`}>
                           Protection {vol.protectionStatus || 'OFF'}
@@ -435,7 +435,7 @@ export default function SecurityPosturePanel({
             {/* Antivirus & EDR Card */}
             <div className="bg-[var(--bg-surface)] p-5 rounded-xl border border-[var(--border)] shadow-sm space-y-3">
               <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-                <span className="text-xs font-mono font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+                <span className="text-xs font-mono font-bold text-[var(--text-muted)]  flex items-center gap-1.5">
                   <ShieldCheck size={15} className="text-emerald-500" /> Antivirus &amp; Threat Defense
                 </span>
                 <span className="text-[10px] font-mono text-[var(--text-muted)]">Real-Time Protection</span>
@@ -465,7 +465,7 @@ export default function SecurityPosturePanel({
             {/* Hardware Isolation & TPM Card */}
             <div className="bg-[var(--bg-surface)] p-5 rounded-xl border border-[var(--border)] shadow-sm space-y-3">
               <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-                <span className="text-xs font-mono font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-1.5">
+                <span className="text-xs font-mono font-bold text-[var(--text-muted)]  flex items-center gap-1.5">
                   <Cpu size={15} className="text-cyan-500" /> Hardware Security &amp; TPM
                 </span>
                 <span className="text-[10px] font-mono text-[var(--text-muted)]">Silicon Isolation</span>

@@ -13,6 +13,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { Building2, Globe, Terminal } from 'lucide-react';
 import { AdminUser } from '../types';
 import { api } from '../lib/api';
 import AnnouncementBanner from './AnnouncementBanner';
@@ -418,8 +419,8 @@ export default function LoginView({
               <image href="/ZepwireIcon.png" width="32" height="32" />
             </svg>
             <div>
-              <h1 className="text-xl font-bold tracking-wide text-white">Zepwire</h1>
-              <p className="text-[10px] text-sky-400 uppercase font-bold tracking-widest leading-none mt-1">RMM Portal</p>
+              <h1 className="text-xl font-semibold tracking-wide text-white">Zepwire</h1>
+              <p className="text-xs text-sky-400 font-medium leading-none mt-1">RMM Portal</p>
             </div>
           </div>
 
@@ -487,12 +488,13 @@ export default function LoginView({
                   window.location.hash = '#/login';
                   onTogglePortalType?.(false);
                 }}
-                className={`flex-1 py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${!mspMode
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold border border-slate-200/60 dark:border-transparent'
+                className={`flex-1 py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${!mspMode
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold border border-slate-200/60 dark:border-transparent'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
               >
-                <span>🏢 Standard Workspace</span>
+                <Building2 size={15} strokeWidth={1.5} className="shrink-0" />
+                <span>Standard Workspace</span>
               </button>
               <button
                 type="button"
@@ -501,20 +503,21 @@ export default function LoginView({
                   window.location.hash = '#/msp';
                   onTogglePortalType?.(true);
                 }}
-                className={`flex-1 py-2 px-3 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${mspMode
-                  ? 'bg-sky-600 text-white shadow-xs font-bold'
+                className={`flex-1 py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${mspMode
+                  ? 'bg-sky-600 text-white shadow-xs font-semibold'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
               >
-                <span>🌟 MSP Partner Portal</span>
+                <Globe size={15} strokeWidth={1.5} className="shrink-0" />
+                <span>MSP Partner Portal</span>
               </button>
             </div>
           )}
 
           <div className="mb-6">
             <div className="flex items-center gap-2 mb-1.5">
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-                {mode === 'login' && (mspMode ? 'MSP Partner Sign In' : 'Welcome back')}
+              <h2 className="text-2xl font-semibold text-slate-900 dark:text-white">
+                {mode === 'login' && (mspMode ? 'MSP Partner Sign In' : 'Sign in')}
                 {mode === 'register' && (isInitialSetup ? 'Initial Server Setup' : (mspMode ? 'Provision MSP Partner Workspace' : 'Create operator profile'))}
                 {mode === 'forgot' && 'Reset request'}
                 {mode === 'otp' && 'Verify & Reset'}
@@ -533,9 +536,9 @@ export default function LoginView({
           {/* Initial Setup Info Banner */}
           {isInitialSetup && mode === 'register' && (
             <div className="mb-5 p-3.5 bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/40 text-sky-800 dark:text-sky-200 rounded-xl flex items-start gap-2.5 text-xs">
-              <span className="text-base leading-none">🚀</span>
+              <Terminal size={16} strokeWidth={1.5} className="shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
               <div>
-                <strong className="font-semibold block mb-0.5">Welcome to Zepwire</strong>
+                <strong className="font-semibold block mb-0.5">Initialize Zepwire</strong>
                 <span>Create your primary Root Server Administrator account below to initialize and unlock the system.</span>
               </div>
             </div>
@@ -676,7 +679,7 @@ export default function LoginView({
               </div>
 
               {/* Submit Button */}
-              <button type="submit" id="submit-btn" disabled={loading} className="w-full mt-4 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 px-4 rounded-lg shadow-sm transition-all duration-200 flex justify-center items-center gap-2 cursor-pointer disabled:opacity-50">
+              <button type="submit" id="submit-btn" disabled={loading} className="w-full mt-4 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 px-4 rounded-lg shadow-sm transition-colors duration-200 flex justify-center items-center gap-2 cursor-pointer disabled:opacity-50">
                 <span>{loading ? 'Authenticating...' : 'Authorize Access'}</span>
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
@@ -854,7 +857,7 @@ export default function LoginView({
                 <button type="button" onClick={() => { setMode('forgot'); clearMessages(); setEnteredOtp(''); setNewPassword(''); setConfirmPassword(''); }} className="w-1/3 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg py-2.5 text-xs font-bold uppercase transition-colors">
                   Back
                 </button>
-                <button type="submit" disabled={loading} className="w-2/3 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 px-4 rounded-lg uppercase tracking-wider text-xs transition-all shadow-sm">
+                <button type="submit" disabled={loading} className="w-2/3 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 px-4 rounded-lg  text-xs transition-colors shadow-sm">
                   {loading ? 'Verifying...' : 'Reset Password'}
                 </button>
               </div>

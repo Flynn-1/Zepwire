@@ -293,7 +293,7 @@ export default function SystemChangeLogsModal({
           <div className="flex items-center gap-1.5 bg-[var(--input-bg)] p-1 rounded-lg border border-[var(--border)] text-xs">
             <button
               onClick={() => setFilterType('all')}
-              className={`px-3 py-1 rounded-md font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                 filterType === 'all'
                   ? 'bg-sky-600 text-white shadow-2xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -303,7 +303,7 @@ export default function SystemChangeLogsModal({
             </button>
             <button
               onClick={() => setFilterType('software')}
-              className={`px-3 py-1 rounded-md font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                 filterType === 'software'
                   ? 'bg-sky-600 text-white shadow-2xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -313,7 +313,7 @@ export default function SystemChangeLogsModal({
             </button>
             <button
               onClick={() => setFilterType('maintenance')}
-              className={`px-3 py-1 rounded-md font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                 filterType === 'maintenance'
                   ? 'bg-sky-600 text-white shadow-2xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -338,7 +338,7 @@ export default function SystemChangeLogsModal({
 
             <button
               onClick={() => setIsAddFormOpen(!isAddFormOpen)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer transition-all shadow-2xs shrink-0"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer transition-colors shadow-2xs shrink-0"
             >
               <Plus size={14} />
               <span>Record Change</span>
@@ -350,7 +350,7 @@ export default function SystemChangeLogsModal({
         {isAddFormOpen && (
           <form onSubmit={handleAddSubmit} className="p-4 bg-[var(--bg-card)] border-b border-[var(--border)] space-y-3 animate-in slide-in-from-top-2 duration-200">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--sidebar-active-ind)] m-0">Record Manual System Change</h4>
+              <h4 className="text-xs font-bold  text-[var(--sidebar-active-ind)] m-0">Record Manual System Change</h4>
               <button
                 type="button"
                 onClick={() => setIsAddFormOpen(false)}
@@ -424,7 +424,7 @@ export default function SystemChangeLogsModal({
             filteredEvents.map(event => (
               <div
                 key={event.id}
-                className="p-3.5 bg-[var(--bg-card)] border border-[var(--border)] rounded-xl hover:border-sky-500/40 transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
+                className="p-3.5 bg-[var(--bg-card)] border border-[var(--border)] rounded-xl hover:border-sky-500/40 transition-colors flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2.5 flex-wrap">

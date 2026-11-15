@@ -363,10 +363,16 @@ export const api = {
             role = 'System Administrator';
           }
         }
+        const firstName = u.userOptions?.firstName ?? undefined;
+        const lastName = u.userOptions?.lastName ?? undefined;
+        const combinedName = [firstName, lastName].filter(Boolean).join(' ');
         return {
           id: u.id,
           email: u.email,
-          name: u.userName || u.email,
+          name: u.userOptions?.displayName || combinedName || u.userName || u.email,
+          firstName,
+          lastName,
+          username: u.userName ?? undefined,
           role: role,
           isServerAdmin: !!u.isServerAdmin,
           isRootServerAdmin: !!u.isRootServerAdmin,
@@ -398,6 +404,29 @@ export const api = {
     if (!res.ok) {
       const errText = await res.text();
       throw new Error(errText || "Failed to register user");
+    }
+    return await res.json();
+  },
+
+  async updateUserProfile(payload: {
+    userId?: string;
+    currentEmail?: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    username: string;
+  }) {
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/UpdateUserProfile`, getFetchOptions('PUT', {
+      UserId: payload.userId || '',
+      CurrentEmail: payload.currentEmail || '',
+      FirstName: payload.firstName,
+      LastName: payload.lastName,
+      Email: payload.email,
+      Username: payload.username,
+    }));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to update user profile");
     }
     return await res.json();
   },

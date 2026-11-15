@@ -330,11 +330,10 @@ export default function Topbar({
 
   return (
     <header
-      className="hidden md:flex items-center justify-between h-[64px] px-6 sticky top-0 z-40 w-full shrink-0"
+      className="hidden md:flex items-center justify-between h-14 px-6 sticky top-0 z-40 w-full shrink-0"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderBottom: '1px solid var(--border)',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
       }}
     >
 
@@ -343,7 +342,7 @@ export default function Topbar({
 
         {/* ── The bar itself (field pill + input) ── */}
         <div
-          className="flex items-center h-9 rounded-lg overflow-visible transition-all"
+          className="flex items-center h-9 rounded-lg overflow-visible transition-colors"
           style={{
             border: `1.5px solid ${isFocused ? 'var(--input-focus-border)' : 'var(--border)'}`,
             boxShadow: isFocused ? '0 0 0 3px var(--input-focus-ring)' : 'none',
@@ -644,7 +643,7 @@ export default function Topbar({
             <button
               type="button"
               onClick={() => setShowOrgPicker(p => !p)}
-              className="flex items-center gap-2 h-9 px-3 rounded-lg border text-xs font-semibold transition-all cursor-pointer shadow-xs"
+              className="flex items-center gap-2 h-9 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer shadow-xs"
               style={{
                 backgroundColor: 'var(--input-bg, rgba(0,0,0,0.03))',
                 borderColor: 'var(--border)',
@@ -675,7 +674,7 @@ export default function Topbar({
                 }}
               >
                 <div className="px-2.5 py-1.5 mb-1 flex items-center justify-between border-b" style={{ borderColor: 'var(--border)' }}>
-                  <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                     Client Workspaces ({multiOrgData.currentOrgCount}/{multiOrgData.maxOrgCount})
                   </span>
                 </div>
@@ -697,7 +696,7 @@ export default function Topbar({
                           <Building size={13} style={{ color: isActive ? 'var(--sidebar-active-txt)' : 'var(--text-muted)' }} />
                           <span className="truncate">{org.name}</span>
                           {org.isDefault && (
-                            <Badge variant="neutral" className="text-[9px] px-1 py-0">Primary</Badge>
+                            <Badge variant="neutral" className="text-[11px] px-1 py-0">Primary</Badge>
                           )}
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 ml-2">
@@ -708,7 +707,7 @@ export default function Topbar({
                               type="button"
                               onClick={(e) => handleDeleteOrg(org.id, org.name, e)}
                               title={`Delete ${org.name}`}
-                              className="opacity-0 group-hover:opacity-100 hover:text-rose-500 hover:bg-rose-500/10 p-1 rounded transition-all cursor-pointer"
+                              className="opacity-0 group-hover:opacity-100 hover:text-rose-500 hover:bg-rose-500/10 p-1 rounded transition-[opacity,color,background-color] cursor-pointer"
                             >
                               <Trash2 size={12} />
                             </button>
@@ -784,7 +783,7 @@ export default function Topbar({
                   <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{loggedInUser.name}</p>
                   <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>{loggedInUser.email}</p>
                   {loggedInUser.role && (
-                    <Badge variant="accent" className="mt-1 text-[9px] px-1.5 py-0">{loggedInUser.role}</Badge>
+                    <Badge variant="accent" className="mt-1 text-[11px] px-1.5 py-0">{loggedInUser.role}</Badge>
                   )}
                 </div>
                 <div className="py-1 space-y-0.5">

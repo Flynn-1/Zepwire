@@ -78,7 +78,7 @@ export default function RemoteControlView() {
               onClick={() => {
                 window.location.hash = '#/';
               }}
-              className="flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm hover:opacity-90"
+              className="flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm hover:opacity-90"
               style={{
                 backgroundColor: '#6366f1',
                 color: '#ffffff',

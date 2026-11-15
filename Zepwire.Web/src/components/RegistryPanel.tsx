@@ -343,16 +343,16 @@ export default function RegistryPanel({
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Registry Editor
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20">
                 Windows Registry
               </span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase border bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold  border bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]">
                 {subKeys.length} Subkeys
               </span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase border bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold  border bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]">
                 {values.length} Values
               </span>
             </div>
@@ -365,7 +365,7 @@ export default function RegistryPanel({
 
       {/* Quick Hive Jump Bar */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-        <span className="text-[11px] font-bold uppercase tracking-wider font-mono text-[var(--text-muted)] mr-1 shrink-0">Hives:</span>
+        <span className="text-[11px] font-bold  font-mono text-[var(--text-muted)] mr-1 shrink-0">Hives:</span>
         {ROOT_HIVES.map(hive => {
           const isSelected = currentPath.startsWith(hive);
           const shortName = hive.replace('HKEY_', '');
@@ -399,7 +399,7 @@ export default function RegistryPanel({
         <div className="relative flex-1">
           <input
             type="text"
-            className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg py-1.5 px-3 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-indigo-500 transition-all"
+            className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg py-1.5 px-3 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-indigo-500 transition-colors"
             value={pathInput}
             onChange={(e) => setPathInput(e.target.value)}
             onKeyDown={(e) => {
@@ -566,7 +566,7 @@ export default function RegistryPanel({
             ) : (
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono text-[9px] font-black tracking-wider uppercase select-none">
+                  <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono text-[11px] font-semibold  select-none">
                     <th className="px-5 py-2.5">Name</th>
                     <th className="px-5 py-2.5">Type</th>
                     <th className="px-5 py-2.5">Data</th>
@@ -586,7 +586,7 @@ export default function RegistryPanel({
 
                       {/* Type Badge */}
                       <td className="px-5 py-3">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase border ${getTypeBadgeStyle(val.type)}`}>
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold  border ${getTypeBadgeStyle(val.type)}`}>
                           {val.type}
                         </span>
                       </td>
@@ -657,14 +657,14 @@ export default function RegistryPanel({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider mb-1">Parent Path</label>
+                <label className="block text-[11px] font-bold text-[var(--text-muted)]  mb-1">Parent Path</label>
                 <div className="p-2 bg-[var(--input-bg)] border border-[var(--border)] rounded font-mono text-[var(--text-primary)] truncate text-[11px]">
                   {currentPath}
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-[var(--text-primary)] uppercase tracking-wider mb-1">Key Name</label>
+                <label className="block text-[11px] font-bold text-[var(--text-primary)]  mb-1">Key Name</label>
                 <input
                   type="text"
                   placeholder="e.g. MyConfig"
@@ -722,7 +722,7 @@ export default function RegistryPanel({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-[11px] font-bold text-[var(--text-primary)] uppercase tracking-wider mb-1">Value Name (Leave blank for Default)</label>
+                <label className="block text-[11px] font-bold text-[var(--text-primary)]  mb-1">Value Name (Leave blank for Default)</label>
                 <input
                   type="text"
                   placeholder="(Default)"
@@ -733,7 +733,7 @@ export default function RegistryPanel({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-[var(--text-primary)] uppercase tracking-wider mb-1">Value Type</label>
+                <label className="block text-[11px] font-bold text-[var(--text-primary)]  mb-1">Value Type</label>
                 <CustomSelect
                   value={valType}
                   options={VALUE_TYPES}
@@ -742,7 +742,7 @@ export default function RegistryPanel({
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-[var(--text-primary)] uppercase tracking-wider mb-1">Value Data</label>
+                <label className="block text-[11px] font-bold text-[var(--text-primary)]  mb-1">Value Data</label>
                 <textarea
                   rows={3}
                   placeholder={valType === 'REG_DWORD' ? 'e.g. 1 or 0x00000001' : valType === 'REG_BINARY' ? 'e.g. 48 65 6c 6c 6f' : 'Enter value data...'}

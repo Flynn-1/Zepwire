@@ -225,27 +225,27 @@ export default function EventViewerPanel({
     const lvl = (level || '').toLowerCase();
     if (lvl.includes('crit')) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-500 border border-rose-500/30">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold  bg-rose-500/15 text-rose-500 border border-rose-500/30">
           <AlertOctagon size={11} /> Critical
         </span>
       );
     }
     if (lvl.includes('err')) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-red-500/15 text-red-500 border border-red-500/30">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold  bg-red-500/15 text-red-500 border border-red-500/30">
           <AlertCircle size={11} /> Error
         </span>
       );
     }
     if (lvl.includes('warn')) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-500 border border-amber-500/30">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold  bg-amber-500/15 text-amber-500 border border-amber-500/30">
           <AlertTriangle size={11} /> Warning
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-500 border border-sky-500/30">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold  bg-sky-500/15 text-sky-500 border border-sky-500/30">
         <Info size={11} /> Information
       </span>
     );
@@ -298,10 +298,10 @@ export default function EventViewerPanel({
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
-              <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="font-mono text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                 Event Viewer
               </h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-rose-500/10 text-rose-500 border-rose-500/20">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold  border bg-rose-500/10 text-rose-500 border-rose-500/20">
                 System Telemetry
               </span>
             </div>
@@ -448,7 +448,7 @@ export default function EventViewerPanel({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[var(--bg-hover)] border-b border-[var(--border)] text-[10px] font-mono text-[var(--text-muted)] uppercase tracking-wider select-none">
+                  <tr className="bg-[var(--bg-hover)] border-b border-[var(--border)] text-[10px] font-mono text-[var(--text-muted)]  select-none">
                     <th className="py-2.5 px-4 font-bold w-28">Severity</th>
                     <th className="py-2.5 px-4 font-bold w-40">Date &amp; Time</th>
                     <th className="py-2.5 px-4 font-bold w-24">Event ID</th>

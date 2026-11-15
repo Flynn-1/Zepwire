@@ -12,44 +12,44 @@ export default function AboutView() {
   }, []);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-8">
+ <div className="max-w-3xl mx-auto space-y-8">
       <div>
-        <h2 className="font-sans text-2xl font-bold tracking-tight text-[var(--text-primary)]">About Zepwire</h2>
-        <p className="font-sans text-xs mt-1 text-[var(--text-muted)]">Information about this open-source remote control software.</p>
+ <h2 className="font-sans text-2xl font-semibold tracking-tight text-[var(--text-primary)]">About Zepwire</h2>
+ <p className="font-sans text-xs mt-1 text-[var(--text-muted)]">Information about this open-source remote control software.</p>
       </div>
 
-      <div className="bg-[var(--bg-surface)] p-8 rounded-xl border border-[var(--border)] shadow-sm space-y-6">
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-[var(--input-bg)] text-[var(--text-muted)] rounded-lg border border-[var(--border)]">
+ <div className="bg-[var(--bg-surface)] p-8 rounded-xl border border-[var(--border)] shadow-sm space-y-6">
+ <div className="flex items-start gap-4">
+ <div className="p-3 bg-[var(--input-bg)] text-[var(--text-muted)] rounded-lg border border-[var(--border)]">
             <Code size={24} />
           </div>
           <div>
-            <h3 className="font-bold text-sm text-[var(--text-primary)]">Project Repo</h3>
-            <a href="https://github.com/flynn-1" target="_blank" rel="noreferrer" className="text-sky-500 hover:underline text-sm">
+ <h3 className="font-medium text-sm text-[var(--text-primary)]">Project Repo</h3>
+ <a href="https://github.com/flynn-1" target="_blank" rel="noreferrer" className="text-sky-500 hover:underline text-sm">
               https://github.com/flynn-1
             </a>
           </div>
         </div>
 
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-[var(--input-bg)] text-[var(--text-muted)] rounded-lg border border-[var(--border)]">
+ <div className="flex items-start gap-4">
+ <div className="p-3 bg-[var(--input-bg)] text-[var(--text-muted)] rounded-lg border border-[var(--border)]">
             <FileText size={24} />
           </div>
           <div>
-            <h3 className="font-bold text-sm text-[var(--text-primary)]">Open-Source Licenses</h3>
-            <a href="/credits.html" target="_blank" rel="noreferrer" className="text-sky-500 hover:underline text-sm">
+ <h3 className="font-medium text-sm text-[var(--text-primary)]">Open-Source Licenses</h3>
+ <a href="/credits.html" target="_blank" rel="noreferrer" className="text-sky-500 hover:underline text-sm">
               Credits
             </a>
           </div>
         </div>
 
-        <div className="flex items-start gap-4">
-          <div className="p-3 bg-[var(--input-bg)] text-[var(--text-muted)] rounded-lg border border-[var(--border)]">
+ <div className="flex items-start gap-4">
+ <div className="p-3 bg-[var(--input-bg)] text-[var(--text-muted)] rounded-lg border border-[var(--border)]">
             <Info size={24} />
           </div>
           <div>
-            <h3 className="font-bold text-sm text-[var(--text-primary)]">Version</h3>
-            <p className="text-sm text-[var(--text-muted)] font-mono">
+ <h3 className="font-medium text-sm text-[var(--text-primary)]">Version</h3>
+ <p className="text-sm text-[var(--text-muted)] font-mono tabular-nums">
               {version}
             </p>
           </div>

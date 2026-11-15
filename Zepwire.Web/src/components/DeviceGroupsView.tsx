@@ -379,41 +379,41 @@ export default function DeviceGroupsView({
   }, [currentGroupDevices, poolPage, poolPageSize, isSelectedUnassignedPool]);
 
   return (
-    <div className="w-full space-y-6" style={{ color: 'var(--text-primary)' }}>
+ <div className="w-full space-y-6" style={{ color: 'var(--text-primary)' }}>
 
       {/* ========================================================================= */}
       {/* LEVEL 2: INSIDE THE GROUP OR UNASSIGNED POOL (DRILL-DOWN DETAIL VIEW) */}
       {/* ========================================================================= */}
       {selectedGroup ? (
-        <div className="space-y-6 animate-in fade-in duration-150">
+ <div className="space-y-6 animate-in fade-in duration-150">
           {/* Interactive Breadcrumb Trail Navigation */}
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 pb-1 select-none">
-            <button onClick={() => setSelectedGroup(null)} className="hover:underline transition-colors cursor-pointer text-sky-600 font-bold">
+ <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
+ <button onClick={() => setSelectedGroup(null)} className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium">
               Groups
             </button>
-            <span className="text-slate-400 font-mono text-[11px]">\</span>
-            <span className="text-slate-700 font-bold">{selectedGroup.name}</span>
+ <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
+ <span className="text-[var(--text-muted)] font-medium">{selectedGroup.name}</span>
           </div>
 
           {/* Header Bar */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
-            <div className="flex items-center gap-4">
+ <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
+ <div className="flex items-center gap-4">
               <div
-                className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
+ className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
                 style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
               >
                 {isSelectedUnassignedPool ? (
-                  <FolderInput size={24} className="text-amber-500" />
+ <FolderInput size={24} className="text-amber-500" />
                 ) : (
-                  <Layers size={24} className="text-indigo-500" />
+ <Layers size={24} className="text-indigo-500" />
                 )}
               </div>
               <div>
-                <div className="flex items-center gap-3 mb-1 flex-wrap">
-                  <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+ <div className="flex items-center gap-3 mb-1 flex-wrap">
+ <h2 className="font-mono tabular-nums text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                     {selectedGroup.name}
                   </h2>
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border ${
+ <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium  border ${
                     isSelectedUnassignedPool
                       ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
                       : 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20'
@@ -421,21 +421,21 @@ export default function DeviceGroupsView({
                     {currentGroupDevices.length} {currentGroupDevices.length === 1 ? 'Device' : 'Devices'}
                   </span>
                 </div>
-                <p className="font-sans text-xs m-0" style={{ color: 'var(--text-muted)' }}>
+ <p className="font-sans text-xs m-0" style={{ color: 'var(--text-muted)' }}>
                   {currentGroupDevices.filter(d => getOnlineStatus(d.lastSeen) === 'Online').length} Online • {currentGroupDevices.filter(d => getOnlineStatus(d.lastSeen) !== 'Online').length} Offline
                 </p>
               </div>
             </div>
 
             {!isSelectedUnassignedPool && (
-              <div className="flex items-center gap-3 shrink-0 flex-wrap">
+ <div className="flex items-center gap-3 shrink-0 flex-wrap">
                 <button
                   type="button"
                   onClick={() => {
                     setAssignModalTargetGroup(selectedGroup);
                     setSelectedAssetIdToAssign('');
                   }}
-                  className="h-9 px-4 flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-sans text-xs font-bold rounded-lg transition-all shadow-2xs cursor-pointer active:scale-95"
+ className="h-9 px-4 flex items-center gap-2 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-2xs cursor-pointer active:scale-95"
                 >
                   <Plus size={15} />
                   <span>Add Device to Group</span>
@@ -444,7 +444,7 @@ export default function DeviceGroupsView({
                 <button
                   type="button"
                   onClick={() => setDeleteTarget(selectedGroup)}
-                  className="h-9 px-3.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-rose-500/20 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+ className="h-9 px-3.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-rose-500/20 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
                   title="Delete Group"
                   {...deleteGroupProps}
                 >
@@ -457,25 +457,25 @@ export default function DeviceGroupsView({
 
           {/* Group / Pool Devices Main Content Card Container */}
           <div
-            className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-all"
+ className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-colors"
             style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
           >
             {/* Filter / Search Bar */}
             <div
-              className="p-4 flex flex-wrap items-center justify-between gap-3 shrink-0"
+ className="p-4 flex flex-wrap items-center justify-between gap-3 shrink-0"
               style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)' }}
             >
-              <h3 className="font-sans text-xs font-bold m-0" style={{ color: 'var(--text-primary)' }}>
+ <h3 className="font-sans text-xs font-medium m-0" style={{ color: 'var(--text-primary)' }}>
                 Devices inside "{selectedGroup.name}"
               </h3>
 
               {/* Bulk assign bar */}
               {isSelectedUnassignedPool && selectedDeviceIds.size > 0 ? (
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-[11px] font-bold" style={{ color: 'var(--accent)' }}>
+ <div className="flex items-center gap-3">
+ <span className="font-mono tabular-nums text-[11px] font-medium" style={{ color: 'var(--accent)' }}>
                     {selectedDeviceIds.size} selected
                   </span>
-                  <div className="w-44">
+ <div className="w-44">
                     <CustomSelect
                       value={bulkGroupTarget}
                       options={[
@@ -483,40 +483,40 @@ export default function DeviceGroupsView({
                         ...groups.map(g => ({ value: g.name, label: g.name }))
                       ]}
                       onChange={val => setBulkGroupTarget(val)}
-                      buttonClassName="h-7 text-[10px] px-2"
+                      buttonClassName="h-7 text-xs px-2"
                     />
                   </div>
                   <button
                     type="button"
                     disabled={!bulkGroupTarget || bulkAssignLoading || !!bulkAssignProps.disabled}
                     onClick={() => handleBulkAssignGroup(bulkGroupTarget)}
-                    className="h-7 px-3 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+ className="h-7 px-3 rounded-lg text-[11px] font-medium bg-[var(--accent)] hover:bg-indigo-500 text-white transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
                     {...bulkAssignProps}
                   >
-                    {bulkAssignLoading ? <RefreshCw size={11} className="animate-spin" /> : <Check size={11} />}
+ {bulkAssignLoading ? <RefreshCw size={11} className="animate-spin" /> : <Check size={11} />}
                     {bulkAssignLoading ? 'Assigning…' : 'Assign'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedDeviceIds(new Set())}
-                    className="h-7 px-2 rounded-lg text-[11px] font-semibold cursor-pointer hover:opacity-80"
+ className="h-7 px-2 rounded-lg text-[11px] font-semibold cursor-pointer hover:opacity-80"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Clear
                   </button>
                 </div>
               ) : (
-                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+ <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                   Showing {currentGroupDevices.length} workstations
                 </span>
               )}
             </div>
 
             {currentGroupDevices.length === 0 ? (
-              <div className="p-12 text-center text-xs space-y-3" style={{ color: 'var(--text-muted)' }}>
-                <Monitor size={36} className="mx-auto opacity-40 text-indigo-500" />
-                <p className="font-semibold text-sm" style={{ color: 'var(--text-primary)' }}>No Devices in this {isSelectedUnassignedPool ? 'Pool' : 'Group'}</p>
-                <p className="max-w-md mx-auto">
+ <div className="p-12 text-center text-xs space-y-3" style={{ color: 'var(--text-muted)' }}>
+ <Monitor size={36} className="mx-auto opacity-40 text-indigo-500" />
+ <p className="font-semibold text-sm" style={{ color: 'var(--text-primary)' }}>No Devices in this {isSelectedUnassignedPool ? 'Pool' : 'Group'}</p>
+ <p className="max-w-md mx-auto">
                   {isSelectedUnassignedPool 
                     ? 'All workstations in your organization are assigned to device groups.'
                     : `Add workstations or servers to "${selectedGroup.name}" to manage them together.`}
@@ -528,7 +528,7 @@ export default function DeviceGroupsView({
                       setAssignModalTargetGroup(selectedGroup);
                       setSelectedAssetIdToAssign('');
                     }}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold hover:bg-indigo-500 transition-colors inline-flex items-center gap-2 cursor-pointer shadow-2xs"
+ className="px-4 py-2 bg-[var(--accent)] text-white rounded-lg text-xs font-medium hover:bg-indigo-500 transition-colors inline-flex items-center gap-2 cursor-pointer shadow-2xs"
                   >
                     <Plus size={14} />
                     <span>Add First Device</span>
@@ -536,18 +536,18 @@ export default function DeviceGroupsView({
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+ <div className="overflow-x-auto">
+ <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr
-                      className="font-mono text-[10px] font-bold uppercase select-none"
+ className="font-mono tabular-nums text-xs font-medium select-none"
                       style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}
                     >
                       {isSelectedUnassignedPool && (
-                        <th className="px-4 py-3 w-10">
+ <th className="px-4 py-3 w-10">
                           <input
                             type="checkbox"
-                            className="rounded border-slate-300 w-3.5 h-3.5 cursor-pointer"
+ className="rounded border-[var(--border)] w-3.5 h-3.5 cursor-pointer"
                             checked={currentGroupDevices.length > 0 && currentGroupDevices.every(a => selectedDeviceIds.has(a.id))}
                             onChange={e => {
                               if (e.target.checked) {
@@ -559,28 +559,28 @@ export default function DeviceGroupsView({
                           />
                         </th>
                       )}
-                      <th className="px-4 py-3">Device / Hostname</th>
-                      <th className="px-4 py-3">OS Type</th>
-                      <th className="px-4 py-3">Serial Number</th>
-                      <th className="px-4 py-3">Assigned User</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">
+ <th className="px-4 py-3">Device / Hostname</th>
+ <th className="px-4 py-3">OS Type</th>
+ <th className="px-4 py-3">Serial Number</th>
+ <th className="px-4 py-3">Assigned User</th>
+ <th className="px-4 py-3">Status</th>
+ <th className="px-4 py-3 text-right">
                         {isSelectedUnassignedPool ? 'Assign to Group' : 'Actions'}
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
+ <tbody className="divide-y divide-[var(--border)]">
                     {(isSelectedUnassignedPool ? paginatedPoolDevices : currentGroupDevices).map(asset => {
                       const isOnline = getOnlineStatus(asset.lastSeen) === 'Online';
                       return (
-                        <tr key={asset.id} className="hover:bg-[var(--bg-hover)] transition-colors">
+ <tr key={asset.id} className="hover:bg-[var(--bg-hover)] transition-colors">
                           {isSelectedUnassignedPool && (
-                            <td className="px-4 py-3 w-10"
+ <td className="px-4 py-3 w-10"
                               onClick={e => e.stopPropagation()}
                             >
                               <input
                                 type="checkbox"
-                                className="rounded border-slate-300 w-3.5 h-3.5 cursor-pointer"
+ className="rounded border-[var(--border)] w-3.5 h-3.5 cursor-pointer"
                                 checked={selectedDeviceIds.has(asset.id)}
                                 onChange={e => {
                                   const next = new Set(selectedDeviceIds);
@@ -591,37 +591,37 @@ export default function DeviceGroupsView({
                               />
                             </td>
                           )}
-                          <td className="px-4 py-3">
+ <td className="px-4 py-3">
                             <button
                               type="button"
                               onClick={() => onSelectAssetAndTab(asset.id, 'hardware-details')}
-                              className="font-bold text-xs text-[var(--text-primary)] hover:text-indigo-400 transition-colors text-left font-sans cursor-pointer"
+ className="font-medium text-xs text-[var(--text-primary)] hover:text-indigo-400 transition-colors text-left font-sans cursor-pointer"
                             >
                               {asset.hostname || asset.brandModel}
                             </button>
                           </td>
-                          <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
+ <td className="px-4 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
                             {getOsDisplay(asset).osType}
                           </td>
-                          <td className="px-4 py-3 font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+ <td className="px-4 py-3 font-mono tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
                             {asset.serial}
                           </td>
-                          <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>
+ <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>
                             {asset.assignedTo || 'Unassigned'}
                           </td>
-                          <td className="px-4 py-3">
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
+ <td className="px-4 py-3">
+ <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
                               isOnline 
                                 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
-                                : 'bg-slate-500/10 text-slate-400 border border-slate-500/20'
+                                : 'bg-slate-500/10 text-[var(--text-muted)] border border-slate-500/20'
                             }`}>
                               {isOnline ? 'Online' : 'Offline'}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-right">
+ <td className="px-4 py-3 text-right">
                             {isSelectedUnassignedPool ? (
                               groups.length > 0 ? (
-                                <div className="w-36 ml-auto">
+ <div className="w-36 ml-auto">
                                   <CustomSelect
                                     value=""
                                     options={[
@@ -638,17 +638,17 @@ export default function DeviceGroupsView({
                                         addToast({ message: err.message || 'Failed to assign device', type: 'error' });
                                       }
                                     }}
-                                    buttonClassName="h-7 text-[10px] px-2"
+                                    buttonClassName="h-7 text-xs px-2"
                                   />
                                 </div>
                               ) : (
-                                <span className="text-[11px] italic" style={{ color: 'var(--text-muted)' }}>No groups defined</span>
+ <span className="text-[11px] italic" style={{ color: 'var(--text-muted)' }}>No groups defined</span>
                               )
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => handleRemoveDeviceFromGroup(asset.id)}
-                                className="px-2.5 py-1 rounded text-[11px] font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors cursor-pointer"
+ className="px-2.5 py-1 rounded text-[11px] font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors cursor-pointer"
                               >
                                 Remove from Group
                               </button>
@@ -665,12 +665,12 @@ export default function DeviceGroupsView({
             {/* Pagination Footer (Pool only) */}
             {isSelectedUnassignedPool && currentGroupDevices.length > 0 && (
               <div
-                className="flex flex-col sm:flex-row items-center justify-between px-6 py-3.5 gap-4"
+ className="flex flex-col sm:flex-row items-center justify-between px-6 py-3.5 gap-4"
                 style={{ backgroundColor: 'var(--bg-surface)', borderTop: '1px solid var(--border)' }}
               >
-                <div className="flex items-center gap-2">
-                  <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>Showing</span>
-                  <div className="w-24">
+ <div className="flex items-center gap-2">
+ <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>Showing</span>
+ <div className="w-24">
                     <CustomSelect
                       value={String(poolPageSize)}
                       options={[
@@ -685,26 +685,26 @@ export default function DeviceGroupsView({
                       }}
                     />
                   </div>
-                  <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>of {currentGroupDevices.length} devices</span>
+ <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>of {currentGroupDevices.length} devices</span>
                 </div>
 
-                <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2">
                   <button
                     type="button"
                     disabled={poolPage === 1}
                     onClick={() => setPoolPage(prev => Math.max(1, prev - 1))}
-                    className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
+ className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
                   >
                     <ChevronLeft size={16} />
                   </button>
-                  <span className="font-sans text-xs font-bold px-2" style={{ color: 'var(--text-primary)' }}>
+ <span className="font-sans text-xs font-medium px-2" style={{ color: 'var(--text-primary)' }}>
                     Page {poolPage} of {totalPoolPages}
                   </span>
                   <button
                     type="button"
                     disabled={poolPage >= totalPoolPages}
                     onClick={() => setPoolPage(prev => Math.min(totalPoolPages, prev + 1))}
-                    className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
+ className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
                   >
                     <ChevronRight size={16} />
                   </button>
@@ -717,56 +717,56 @@ export default function DeviceGroupsView({
         /* ========================================================================= */
         /* LEVEL 1: ALL GROUPS OVERVIEW (INCLUDES UNASSIGNED DEVICES POOL ENTRY) */
         /* ========================================================================= */
-        <div className="space-y-6">
+ <div className="space-y-6">
           {/* Interactive Breadcrumb Trail Navigation matching Reference Screenshot */}
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 pb-1 select-none">
-            <button onClick={() => setSelectedGroup(null)} className="hover:underline transition-colors cursor-pointer text-sky-600 font-bold">
+ <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)] pb-1 select-none">
+ <button onClick={() => setSelectedGroup(null)} className="hover:underline transition-colors cursor-pointer text-sky-600 font-medium">
               Groups
             </button>
-            <span className="text-slate-400 font-mono text-[11px]">\</span>
-            <span className="text-slate-700 font-bold">All</span>
+ <span className="text-[var(--text-muted)] font-mono tabular-nums text-[11px]">\</span>
+ <span className="text-[var(--text-muted)] font-medium">All</span>
           </div>
 
           {/* Page Header Bar */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
-            <div className="flex items-center gap-4">
+ <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
+ <div className="flex items-center gap-4">
               <div
-                className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
+ className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
                 style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
               >
-                <Layers size={24} className="text-indigo-500" />
+ <Layers size={24} className="text-indigo-500" />
               </div>
               <div>
-                <div className="flex items-center gap-3 mb-1 flex-wrap">
-                  <h2 className="font-mono text-xl font-extrabold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
+ <div className="flex items-center gap-3 mb-1 flex-wrap">
+ <h2 className="font-mono tabular-nums text-xl font-semibold tracking-tight m-0 select-all" style={{ color: 'var(--text-primary)' }}>
                     Device Groups
                   </h2>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border bg-indigo-500/10 text-indigo-400 border-indigo-500/20">
+ <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border bg-indigo-500/10 text-indigo-400 border-indigo-500/20">
                     Organization Groups
                   </span>
                 </div>
-                <p className="font-sans text-xs m-0" style={{ color: 'var(--text-muted)' }}>
+ <p className="font-sans text-xs m-0" style={{ color: 'var(--text-muted)' }}>
                   Organize workstations and servers into logical administrative groups across your organization.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0 flex-wrap">
+ <div className="flex items-center gap-3 shrink-0 flex-wrap">
               <button
                 type="button"
                 onClick={loadGroups}
                 disabled={loading}
-                className="h-9 px-3.5 flex items-center gap-2 border rounded-lg text-xs font-semibold transition-colors cursor-pointer active:scale-95 disabled:opacity-50"
+ className="h-9 px-3.5 flex items-center gap-2 border rounded-lg text-xs font-semibold transition-colors cursor-pointer active:scale-95 disabled:opacity-50"
                 style={{ backgroundColor: 'var(--input-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               >
-                <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+ <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
                 <span>Refresh</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(true)}
-                className="h-9 px-4 flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-sans text-xs font-bold rounded-lg transition-all shadow-2xs cursor-pointer active:scale-95"
+ className="h-9 px-4 flex items-center gap-2 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded-lg transition-colors shadow-2xs cursor-pointer active:scale-95"
                 {...createGroupProps}
               >
                 <Plus size={15} />
@@ -778,7 +778,7 @@ export default function DeviceGroupsView({
           {/* UNASSIGNED DEVICES POOL CARD (OUTSIDE ABOVE MAIN GROUPS TABLE) */}
           {unassignedAssets.length > 0 && (
             <div
-              className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-all cursor-pointer hover:border-amber-500/50"
+ className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-colors cursor-pointer hover:border-amber-500/50"
               style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
               onClick={() => {
                 setSelectedGroup({
@@ -791,30 +791,30 @@ export default function DeviceGroupsView({
               }}
             >
               <div
-                className="p-4 flex items-center justify-between gap-4"
+ className="p-4 flex items-center justify-between gap-4"
                 style={{ backgroundColor: 'var(--input-bg)' }}
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-amber-500/10 border border-amber-500/20 shrink-0">
-                    <FolderInput size={20} className="text-amber-500" />
+ <div className="flex items-center gap-3.5">
+ <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-amber-500/10 border border-amber-500/20 shrink-0">
+ <FolderInput size={20} className="text-amber-500" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2.5">
-                      <h3 className="font-sans text-sm font-bold m-0 text-amber-500 hover:underline">
+ <div className="flex items-center gap-2.5">
+ <h3 className="font-sans text-sm font-medium m-0 text-amber-500 hover:underline">
                         Unassigned Devices Pool
                       </h3>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-500 border border-amber-500/20">
+ <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-500 border border-amber-500/20">
                         {unassignedAssets.length} {unassignedAssets.length === 1 ? 'Device' : 'Devices'}
                       </span>
                     </div>
-                    <p className="font-sans text-xs m-0 mt-0.5" style={{ color: 'var(--text-muted)' }}>
+ <p className="font-sans text-xs m-0 mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       Workstations not currently assigned to any device group. Click to view and manage unassigned devices.
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs font-semibold text-amber-400 hover:text-amber-300">View Devices &rarr;</span>
+ <div className="flex items-center gap-2 shrink-0">
+ <span className="text-xs font-semibold text-amber-400 hover:text-amber-300">View Devices &rarr;</span>
                 </div>
               </div>
             </div>
@@ -822,16 +822,16 @@ export default function DeviceGroupsView({
 
           {/* GROUPS MAIN CONTENT CARD CONTAINER */}
           <div
-            className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-all"
+ className="rounded-xl shadow-3xs overflow-hidden flex flex-col transition-colors"
             style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
           >
             {/* Filter / Search Bar */}
             <div
-              className="p-4 flex flex-wrap items-center justify-between gap-3 shrink-0"
+ className="p-4 flex flex-wrap items-center justify-between gap-3 shrink-0"
               style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)' }}
             >
-              <div className="relative flex-1 max-w-md">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+ <div className="relative flex-1 max-w-md">
+ <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
                 <input
                   type="text"
                   placeholder="Search by group name or description..."
@@ -840,11 +840,11 @@ export default function DeviceGroupsView({
                     setSearchQuery(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg py-1.5 pl-9 pr-3 text-xs outline-none focus:border-indigo-500 text-[var(--text-primary)]"
+ className="w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg py-1.5 pl-9 pr-3 text-xs outline-none focus:border-[var(--input-focus-border)] text-[var(--text-primary)]"
                 />
               </div>
 
-              <div className="flex items-center gap-4 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+ <div className="flex items-center gap-4 text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
                 <span>Total Groups: <strong style={{ color: 'var(--text-primary)' }}>{groups.length}</strong></span>
                 <span>Grouped: <strong style={{ color: 'var(--text-primary)' }}>{totalGroupedCount}</strong></span>
                 <span>Unassigned: <strong style={{ color: 'var(--text-primary)' }}>{unassignedAssets.length}</strong></span>
@@ -852,80 +852,80 @@ export default function DeviceGroupsView({
             </div>
 
             {/* Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+ <div className="overflow-x-auto">
+ <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr
-                    className="font-mono text-[10px] font-bold uppercase select-none"
+ className="font-mono tabular-nums text-xs font-medium select-none"
                     style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}
                   >
-                    <th className="px-4 py-3 w-10">
+ <th className="px-4 py-3 w-10">
                       <input
                         type="checkbox"
                         checked={isAllSelected}
                         onChange={e => handleSelectAll(e.target.checked)}
-                        className="rounded border-[var(--border)] text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)] cursor-pointer"
                       />
                     </th>
 
                     {/* Name Header */}
                     <th
                       onClick={() => handleSort('name')}
-                      className="px-4 py-3 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
+ className="px-4 py-3 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
                     >
-                      <div className="flex items-center gap-1.5">
+ <div className="flex items-center gap-1.5">
                         <span>Name</span>
-                        <span className="opacity-70">↕</span>
+ <span className="opacity-70">↕</span>
                       </div>
                     </th>
 
                     {/* Description Header */}
                     <th
                       onClick={() => handleSort('description')}
-                      className="px-4 py-3 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
+ className="px-4 py-3 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
                     >
-                      <div className="flex items-center gap-1.5">
-                        <Filter size={12} className="opacity-70 shrink-0" />
+ <div className="flex items-center gap-1.5">
+ <Filter size={12} className="opacity-70 shrink-0" />
                         <span>Description</span>
-                        <span className="opacity-70">↕</span>
+ <span className="opacity-70">↕</span>
                       </div>
                     </th>
 
                     {/* Devices Count Header */}
                     <th
                       onClick={() => handleSort('deviceCount')}
-                      className="px-4 py-3 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
+ className="px-4 py-3 cursor-pointer hover:bg-[var(--bg-hover)] transition-colors"
                     >
-                      <div className="flex items-center gap-1.5">
-                        <Filter size={12} className="opacity-70 shrink-0" />
+ <div className="flex items-center gap-1.5">
+ <Filter size={12} className="opacity-70 shrink-0" />
                         <span>Devices</span>
-                        <span className="opacity-70">↕</span>
+ <span className="opacity-70">↕</span>
                       </div>
                     </th>
 
                     {/* Type Header */}
-                    <th className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
-                        <Filter size={12} className="opacity-70 shrink-0" />
+ <th className="px-4 py-3">
+ <div className="flex items-center gap-1.5">
+ <Filter size={12} className="opacity-70 shrink-0" />
                         <span>Type</span>
                       </div>
                     </th>
 
-                    <th className="px-4 py-3 text-right w-24">Actions</th>
+ <th className="px-4 py-3 text-right w-24">Actions</th>
                   </tr>
                 </thead>
 
-                <tbody className="divide-y divide-[var(--border)]">
+ <tbody className="divide-y divide-[var(--border)]">
                   {loading ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center" style={{ color: 'var(--text-muted)' }}>
-                        <RefreshCw size={24} className="animate-spin mx-auto mb-2 text-indigo-500" />
+ <td colSpan={6} className="px-6 py-12 text-center" style={{ color: 'var(--text-muted)' }}>
+ <RefreshCw size={24} className="animate-spin mx-auto mb-2 text-indigo-500" />
                         Loading device groups...
                       </td>
                     </tr>
                   ) : paginatedGroups.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center" style={{ color: 'var(--text-muted)' }}>
+ <td colSpan={6} className="px-6 py-12 text-center" style={{ color: 'var(--text-muted)' }}>
                         No device groups found. Try adjusting your search query or create a new group.
                       </td>
                     </tr>
@@ -938,54 +938,54 @@ export default function DeviceGroupsView({
                       return (
                         <tr
                           key={group.id}
-                          className={`hover:bg-[var(--bg-hover)] transition-colors ${
+ className={`hover:bg-[var(--bg-hover)] transition-colors ${
                             isRowSelected ? 'bg-[var(--sidebar-active-bg)]/40' : ''
                           }`}
                         >
-                          <td className="px-4 py-3 w-10">
+ <td className="px-4 py-3 w-10">
                             <input
                               type="checkbox"
                               checked={isRowSelected}
                               onChange={e => handleSelectRow(group.id, e.target.checked)}
-                              className="rounded border-[var(--border)] text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)] cursor-pointer"
                             />
                           </td>
 
                           {/* Group Name Link */}
-                          <td className="px-4 py-3 font-semibold">
+ <td className="px-4 py-3 font-semibold">
                             <button
                               type="button"
                               onClick={() => setSelectedGroup(group)}
-                              className={`font-sans text-xs font-bold flex items-center gap-2 hover:underline cursor-pointer text-left ${
+ className={`font-sans text-xs font-medium flex items-center gap-2 hover:underline cursor-pointer text-left ${
                                 isUnassignedPool ? 'text-amber-500 hover:text-amber-400' : 'text-indigo-400 hover:text-indigo-300'
                               }`}
                             >
                               {isUnassignedPool ? (
-                                <FolderInput size={14} className="text-amber-500 shrink-0" />
+ <FolderInput size={14} className="text-amber-500 shrink-0" />
                               ) : (
-                                <Layers size={14} className="text-indigo-400 shrink-0" />
+ <Layers size={14} className="text-indigo-400 shrink-0" />
                               )}
                               <span>{group.name}</span>
                             </button>
                           </td>
 
                           {/* Description */}
-                          <td className="px-4 py-3 font-sans text-xs max-w-md truncate" style={{ color: 'var(--text-muted)' }}>
+ <td className="px-4 py-3 font-sans text-xs max-w-md truncate" style={{ color: 'var(--text-muted)' }}>
                             {group.description || (
-                              <span className="italic opacity-60">
+ <span className="italic opacity-60">
                                 {group.name === 'Unassigned' ? 'This is the default site for your Managed devices.' : 'Standard Organization Device Group'}
                               </span>
                             )}
                           </td>
 
                           {/* Devices Count */}
-                          <td className="px-4 py-3 font-mono text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+ <td className="px-4 py-3 font-mono tabular-nums text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                             {memberDevices.length}
                           </td>
 
                           {/* Type */}
-                          <td className="px-4 py-3">
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border ${
+ <td className="px-4 py-3">
+ <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold border ${
                               isUnassignedPool 
                                 ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' 
                                 : 'bg-slate-500/10 text-[var(--text-muted)] border-[var(--border)]'
@@ -995,16 +995,16 @@ export default function DeviceGroupsView({
                           </td>
 
                           {/* Actions */}
-                          <td className="px-4 py-3 text-right">
+ <td className="px-4 py-3 text-right">
                             {!isUnassignedPool && (
-                              <div className="flex items-center justify-end gap-1.5">
+ <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setAssignModalTargetGroup(group);
                                     setSelectedAssetIdToAssign('');
                                   }}
-                                  className="p-1 rounded hover:bg-indigo-500/10 text-indigo-400 transition-colors cursor-pointer"
+ className="p-1 rounded hover:bg-indigo-500/10 text-indigo-400 transition-colors cursor-pointer"
                                   title="Add Device"
                                 >
                                   <Plus size={14} />
@@ -1013,7 +1013,7 @@ export default function DeviceGroupsView({
                                 <button
                                   type="button"
                                   onClick={() => setDeleteTarget(group)}
-                                  className="p-1 rounded hover:bg-rose-500/10 text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
+ className="p-1 rounded hover:bg-rose-500/10 text-[var(--text-muted)] hover:text-rose-500 transition-colors cursor-pointer"
                                   title="Delete Group"
                                 >
                                   <Trash2 size={14} />
@@ -1031,12 +1031,12 @@ export default function DeviceGroupsView({
 
             {/* Pagination Controls Footer */}
             <div
-              className="flex flex-col sm:flex-row items-center justify-between px-6 py-3.5 gap-4"
+ className="flex flex-col sm:flex-row items-center justify-between px-6 py-3.5 gap-4"
               style={{ backgroundColor: 'var(--bg-surface)', borderTop: '1px solid var(--border)' }}
             >
-              <div className="flex items-center gap-2">
-                <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>Showing</span>
-                <div className="w-24">
+ <div className="flex items-center gap-2">
+ <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>Showing</span>
+ <div className="w-24">
                   <CustomSelect
                     value={String(pageSize)}
                     options={[
@@ -1051,26 +1051,26 @@ export default function DeviceGroupsView({
                     }}
                   />
                 </div>
-                <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>of {filteredAndSortedGroups.length} groups</span>
+ <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>of {filteredAndSortedGroups.length} groups</span>
               </div>
 
-              <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={currentPage === 1}
                   onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
+ className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
                 >
                   <ChevronLeft size={16} />
                 </button>
-                <span className="font-sans text-xs font-bold px-2" style={{ color: 'var(--text-primary)' }}>
+ <span className="font-sans text-xs font-medium px-2" style={{ color: 'var(--text-primary)' }}>
                   Page {currentPage} of {totalPages}
                 </span>
                 <button
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
+ className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
                 >
                   <ChevronRight size={16} />
                 </button>
@@ -1082,54 +1082,54 @@ export default function DeviceGroupsView({
 
       {/* CREATE GROUP MODAL */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-              <div className="flex items-center gap-2">
-                <Layers size={18} className="text-indigo-500" />
-                <h3 className="font-sans text-base font-bold text-[var(--text-primary)] m-0">Create Device Group</h3>
+ <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 w-full max-w-md shadow-2xl space-y-4">
+ <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+ <div className="flex items-center gap-2">
+ <Layers size={18} className="text-indigo-500" />
+ <h3 className="font-sans text-base font-medium text-[var(--text-primary)] m-0">Create Device Group</h3>
               </div>
-              <button onClick={() => setIsCreateModalOpen(false)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+ <button onClick={() => setIsCreateModalOpen(false)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateGroup} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-[var(--text-muted)]">Group Name</label>
+ <form onSubmit={handleCreateGroup} className="space-y-4">
+ <div className="space-y-1.5">
+ <label className="block text-xs font-semibold text-[var(--text-muted)]">Group Name</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. HQ Workstations, Servers, Sales"
                   value={newGroupName}
                   onChange={e => setNewGroupName(e.target.value)}
-                  className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--input-focus-border)] transition-colors"
+ className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--input-focus-border)] transition-colors"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-[var(--text-muted)]">Description (Optional)</label>
+ <div className="space-y-1.5">
+ <label className="block text-xs font-semibold text-[var(--text-muted)]">Description (Optional)</label>
                 <input
                   type="text"
                   placeholder="e.g. Primary site for managed workstations"
                   value={newGroupDesc}
                   onChange={e => setNewGroupDesc(e.target.value)}
-                  className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--input-focus-border)] transition-colors"
+ className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--input-focus-border)] transition-colors"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+ <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+ className="px-4 py-2 rounded-xl text-xs font-semibold border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isCreating}
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 transition-colors disabled:opacity-50"
+ className="px-5 py-2 rounded-xl text-xs font-medium bg-[var(--accent)] text-white hover:bg-indigo-500 transition-colors disabled:opacity-50"
                 >
                   {isCreating ? 'Creating...' : 'Create Group'}
                 </button>
@@ -1141,22 +1141,22 @@ export default function DeviceGroupsView({
 
       {/* ASSIGN DEVICE MODAL */}
       {assignModalTargetGroup && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-              <div className="flex items-center gap-2">
-                <Plus size={18} className="text-indigo-500" />
-                <h3 className="font-sans text-base font-bold text-[var(--text-primary)] m-0">
+ <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 w-full max-w-md shadow-2xl space-y-4">
+ <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+ <div className="flex items-center gap-2">
+ <Plus size={18} className="text-indigo-500" />
+ <h3 className="font-sans text-base font-medium text-[var(--text-primary)] m-0">
                   Add Device to "{assignModalTargetGroup.name}"
                 </h3>
               </div>
-              <button onClick={() => setAssignModalTargetGroup(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+ <button onClick={() => setAssignModalTargetGroup(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                 <X size={18} />
               </button>
             </div>
 
-            <div className="space-y-3">
-              <label className="block text-xs font-semibold text-[var(--text-muted)]">Select Device to Assign</label>
+ <div className="space-y-3">
+ <label className="block text-xs font-semibold text-[var(--text-muted)]">Select Device to Assign</label>
               <CustomSelect
                 value={selectedAssetIdToAssign}
                 options={[
@@ -1170,11 +1170,11 @@ export default function DeviceGroupsView({
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border)]">
+ <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border)]">
               <button
                 type="button"
                 onClick={() => setAssignModalTargetGroup(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+ className="px-4 py-2 rounded-xl text-xs font-semibold border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
               >
                 Cancel
               </button>
@@ -1182,7 +1182,7 @@ export default function DeviceGroupsView({
                 type="button"
                 onClick={handleAssignDeviceToGroup}
                 disabled={!selectedAssetIdToAssign}
-                className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 transition-colors disabled:opacity-50"
+ className="px-5 py-2 rounded-xl text-xs font-medium bg-[var(--accent)] text-white hover:bg-indigo-500 transition-colors disabled:opacity-50"
               >
                 Assign Device
               </button>
@@ -1193,22 +1193,22 @@ export default function DeviceGroupsView({
 
       {/* DELETE CONFIRM MODAL */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-6 w-full max-w-sm shadow-2xl space-y-4">
-            <div className="flex items-center gap-3 text-rose-500">
+ <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+ <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-6 w-full max-w-sm shadow-2xl space-y-4">
+ <div className="flex items-center gap-3 text-rose-500">
               <ShieldAlert size={24} />
-              <h3 className="font-sans text-base font-bold text-[var(--text-primary)] m-0">Delete Device Group</h3>
+ <h3 className="font-sans text-base font-medium text-[var(--text-primary)] m-0">Delete Device Group</h3>
             </div>
 
-            <p className="text-xs text-[var(--text-muted)] leading-relaxed m-0">
-              Are you sure you want to delete <strong className="text-[var(--text-primary)]">"{deleteTarget.name}"</strong>? Devices in this group will become unassigned.
+ <p className="text-xs text-[var(--text-muted)] leading-relaxed m-0">
+ Are you sure you want to delete <strong className="text-[var(--text-primary)]">"{deleteTarget.name}"</strong>? Devices in this group will become unassigned.
             </p>
 
-            <div className="flex justify-end gap-2 pt-2">
+ <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+ className="px-4 py-2 rounded-xl text-xs font-semibold border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
               >
                 Cancel
               </button>
@@ -1216,7 +1216,7 @@ export default function DeviceGroupsView({
                 type="button"
                 onClick={handleDeleteGroup}
                 disabled={isDeleting}
-                className="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-500 transition-colors disabled:opacity-50"
+ className="px-5 py-2 rounded-xl text-xs font-medium bg-rose-600 text-white hover:bg-rose-500 transition-colors disabled:opacity-50"
               >
                 {isDeleting ? 'Deleting...' : 'Delete Group'}
               </button>

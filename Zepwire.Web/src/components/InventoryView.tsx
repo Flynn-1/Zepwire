@@ -41,6 +41,7 @@ import InteractiveTerminal from './InteractiveTerminal';
 import { getOnlineStatus } from '../lib/telemetry';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 import { usePermissionProps } from '../hooks/usePermission';
 import { PERMISSIONS } from '../lib/permissions';
 // ME-10: Virtual scrolling hook for large device lists
@@ -1445,118 +1446,16 @@ export default function InventoryView({
         </div>
 
         {/* Dynamic Pagination Footer */}
-        <div className="flex flex-col sm:flex-row items-center justify-between px-5 py-3 border-t border-[var(--border)] bg-[var(--bg-surface)] gap-3 text-xs text-[var(--text-muted)]">
-
-          {/* Left: Range summary + rows per page */}
-          <div className="flex items-center gap-3 flex-wrap">
-            <span className="tabular-nums">
-              {filteredAssets.length === 0 ? (
-                <>0 devices</>
-              ) : (
-                <>
-                  Showing{' '}
-                  <span className="font-medium text-[var(--text-primary)]">
-                    {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredAssets.length)}
-                  </span>{' '}
-                  of{' '}
-                  <span className="font-medium text-[var(--text-primary)]">
-                    {filteredAssets.length}
-                  </span>{' '}
-                  {filteredAssets.length === 1 ? 'device' : 'devices'}
-                </>
-              )}
-            </span>
-
-            <span className="text-[var(--border-hover)] select-none">·</span>
-
-            <div className="flex items-center gap-1.5">
-              <span>Rows</span>
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border)]">
-                {[10, 25, 50].map(size => {
-                  const isActive = pageSize === size;
-                  return (
-                    <button
-                      key={size}
-                      type="button"
-                      onClick={() => {
-                        setPageSize(size);
-                        setCurrentPage(1);
-                      }}
-                      className={`h-6 px-2 rounded-md text-[11px] font-medium tabular-nums transition-colors cursor-pointer ${
-                        isActive
-                          ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs border border-[var(--border)]'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {size}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Right: Page indicator + Navigation controls */}
-          <div className="flex items-center gap-1.5 select-none">
-            <span className="tabular-nums mr-1.5 hidden sm:inline">
-              Page <span className="font-medium text-[var(--text-primary)]">{currentPage}</span> of{' '}
-              <span className="font-medium text-[var(--text-primary)]">{totalPages}</span>
-            </span>
-
-            {/* Prev button */}
-            <button
-              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-              disabled={currentPage === 1}
-              className="h-7 w-7 flex items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-colors disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
-              type="button"
-              title="Previous page"
-            >
-              <ChevronLeft size={14} strokeWidth={1.5} />
-            </button>
-
-            {/* Page number buttons */}
-            {Array.from({ length: totalPages }).map((_, i) => {
-              const pageIdx = i + 1;
-              const isFirstOrLast = pageIdx === 1 || pageIdx === totalPages;
-              const isNearSelected = Math.abs(pageIdx - currentPage) <= 1;
-
-              if (!isFirstOrLast && !isNearSelected) {
-                if (pageIdx === 2 || pageIdx === totalPages - 1) {
-                  return <span key={pageIdx} className="text-[var(--text-muted)] px-1 text-xs">…</span>;
-                }
-                return null;
-              }
-
-              const isCurrent = currentPage === pageIdx;
-              return (
-                <button
-                  key={pageIdx}
-                  onClick={() => setCurrentPage(pageIdx)}
-                  className={`h-7 min-w-[28px] px-2 flex items-center justify-center text-xs font-medium tabular-nums rounded-md transition-colors cursor-pointer ${
-                    isCurrent
-                      ? 'bg-[var(--text-primary)] text-[var(--bg-base)] font-semibold'
-                      : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                  }`}
-                  type="button"
-                >
-                  {pageIdx}
-                </button>
-              );
-            })}
-
-            {/* Next button */}
-            <button
-              onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-              disabled={currentPage === totalPages}
-              className="h-7 w-7 flex items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-colors disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
-              type="button"
-              title="Next page"
-            >
-              <ChevronRight size={14} strokeWidth={1.5} />
-            </button>
-          </div>
-
-        </div>
+        <TablePagination
+          currentPage={currentPage}
+          totalItems={filteredAssets.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[10, 25, 50]}
+          itemLabel="devices"
+          singularLabel="device"
+        />
       </div>
 
       {/* Remote Diagnostic Terminal - Matches Old UI Dashboard Terminal */}

@@ -27,6 +27,7 @@ import {
 import { Asset, AdminUser } from '../types';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 import { getOnlineStatus } from '../lib/telemetry';
 import { getOsDisplay, OsPlatformIcon } from './InventoryView';
 import { useToast } from './Toast';
@@ -370,13 +371,11 @@ export default function DeviceGroupsView({
 
   const isSelectedUnassignedPool = selectedGroup?.isUnassignedPool ?? false;
 
-  // Pool pagination derived values
-  const totalPoolPages = Math.max(1, Math.ceil(currentGroupDevices.length / poolPageSize));
+  // Group devices pagination derived values
   const paginatedPoolDevices = useMemo(() => {
-    if (!isSelectedUnassignedPool) return currentGroupDevices;
     const start = (poolPage - 1) * poolPageSize;
     return currentGroupDevices.slice(start, start + poolPageSize);
-  }, [currentGroupDevices, poolPage, poolPageSize, isSelectedUnassignedPool]);
+  }, [currentGroupDevices, poolPage, poolPageSize]);
 
   return (
  <div className="w-full space-y-6" style={{ color: 'var(--text-primary)' }}>
@@ -667,54 +666,18 @@ export default function DeviceGroupsView({
               </div>
             )}
 
-            {/* Pagination Footer (Pool only) */}
-            {isSelectedUnassignedPool && currentGroupDevices.length > 0 && (
-              <div
- className="flex flex-col sm:flex-row items-center justify-between px-6 py-3.5 gap-4"
-                style={{ backgroundColor: 'var(--bg-surface)', borderTop: '1px solid var(--border)' }}
-              >
- <div className="flex items-center gap-2">
- <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>Showing</span>
- <div className="w-24">
-                    <CustomSelect
-                      value={String(poolPageSize)}
-                      options={[
-                        { value: '10', label: '10 / page' },
-                        { value: '25', label: '25 / page' },
-                        { value: '50', label: '50 / page' },
-                        { value: '100', label: '100 / page' }
-                      ]}
-                      onChange={val => {
-                        setPoolPageSize(Number(val));
-                        setPoolPage(1);
-                      }}
-                    />
-                  </div>
- <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>of {currentGroupDevices.length} devices</span>
-                </div>
-
- <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={poolPage === 1}
-                    onClick={() => setPoolPage(prev => Math.max(1, prev - 1))}
- className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
- <span className="font-sans text-xs font-medium px-2" style={{ color: 'var(--text-primary)' }}>
-                    Page {poolPage} of {totalPoolPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={poolPage >= totalPoolPages}
-                    onClick={() => setPoolPage(prev => Math.min(totalPoolPages, prev + 1))}
- className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              </div>
+            {/* Pagination Footer */}
+            {currentGroupDevices.length > 0 && (
+              <TablePagination
+                currentPage={poolPage}
+                totalItems={currentGroupDevices.length}
+                pageSize={poolPageSize}
+                onPageChange={setPoolPage}
+                onPageSizeChange={setPoolPageSize}
+                pageSizeOptions={[10, 25, 50, 100]}
+                itemLabel="devices"
+                singularLabel="device"
+              />
             )}
           </div>
         </div>
@@ -1035,52 +998,16 @@ export default function DeviceGroupsView({
             </div>
 
             {/* Pagination Controls Footer */}
-            <div
- className="flex flex-col sm:flex-row items-center justify-between px-6 py-3.5 gap-4"
-              style={{ backgroundColor: 'var(--bg-surface)', borderTop: '1px solid var(--border)' }}
-            >
- <div className="flex items-center gap-2">
- <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>Showing</span>
- <div className="w-24">
-                  <CustomSelect
-                    value={String(pageSize)}
-                    options={[
-                      { value: '10', label: '10 / page' },
-                      { value: '25', label: '25 / page' },
-                      { value: '50', label: '50 / page' },
-                      { value: '100', label: '100 / page' }
-                    ]}
-                    onChange={val => {
-                      setPageSize(Number(val));
-                      setCurrentPage(1);
-                    }}
-                  />
-                </div>
- <span className="font-sans text-xs" style={{ color: 'var(--text-muted)' }}>of {filteredAndSortedGroups.length} groups</span>
-              </div>
-
- <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
- className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
-                >
-                  <ChevronLeft size={16} />
-                </button>
- <span className="font-sans text-xs font-medium px-2" style={{ color: 'var(--text-primary)' }}>
-                  Page {currentPage} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
- className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-30 cursor-pointer transition-colors"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
+            <TablePagination
+              currentPage={currentPage}
+              totalItems={filteredAndSortedGroups.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[10, 25, 50, 100]}
+              itemLabel="groups"
+              singularLabel="group"
+            />
           </div>
         </div>
       )}

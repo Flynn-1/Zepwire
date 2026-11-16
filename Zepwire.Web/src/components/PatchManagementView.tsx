@@ -13,6 +13,7 @@ import { DevicePatch, Asset, comparePatchesLatestFirst } from '../types';
 import { getOnlineStatus } from '../lib/telemetry';
 import { useToast } from '../components/Toast';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 
 interface PatchManagementViewProps {
   assets: Asset[];
@@ -33,6 +34,8 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
   const [osFilter, setOsFilter] = useState('OS: All');
   const [statusFilter, setStatusFilter] = useState('Status: All');
   const [activeCategoryTab, setActiveCategoryTab] = useState<'ALL' | 'OS' | 'APP'>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
   const { addToast } = useToast();
 
@@ -625,7 +628,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
                   </td>
                 </tr>
               ) : (
-                filteredDevices.map(dev => {
+                filteredDevices.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(dev => {
                   const asset = dev.asset;
                   const displayName = asset?.hostname || asset?.serial || dev.serialNumber || dev.deviceId;
                   const serialNum = asset?.serial || dev.serialNumber || dev.deviceId;
@@ -725,19 +728,16 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
         </div>
 
         {/* Pagination footer */}
- <div className="p-2 flex justify-between items-center" style={{ background: 'var(--bg-app)', borderTop: '1px solid var(--border)' }}>
- <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-            Viewing 1-{filteredDevices.length} of {filteredDevices.length} nodes
-          </span>
- <div className="flex gap-1">
- <button disabled className="p-1 rounded transition-colors opacity-50 cursor-not-allowed">
-              <ChevronLeft size={16} style={{ color: 'var(--text-muted)' }} />
-            </button>
- <button disabled className="p-1 rounded transition-colors opacity-50 cursor-not-allowed">
-              <ChevronRight size={16} style={{ color: 'var(--text-muted)' }} />
-            </button>
-          </div>
-        </div>
+        <TablePagination
+          currentPage={currentPage}
+          totalItems={filteredDevices.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[10, 25, 50]}
+          itemLabel="devices"
+          singularLabel="device"
+        />
       </div>
 
     </div>

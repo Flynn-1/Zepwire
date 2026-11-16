@@ -15,6 +15,7 @@ import {
 import { api } from '../lib/api';
 import { useToast } from './Toast';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 
 interface SoftwareItem {
   Name: string;
@@ -353,48 +354,16 @@ export default function SoftwarePanel({ deviceId, deviceOS, deviceName, deviceGr
 
           {/* Pagination Footer */}
           {!loading && !error && filteredSoftware.length > 0 && (
-            <div className="p-3.5 bg-[var(--bg-surface)] border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
-              <div>
-                Showing <span className="font-semibold text-[var(--text-primary)]">{startIndex + 1}</span> to <span className="font-semibold text-[var(--text-primary)]">{endIndex}</span> of <span className="font-semibold text-[var(--text-primary)]">{totalItems}</span> entries
-              </div>
-
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                    disabled={validCurrentPage === 1}
-                    className="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] disabled:opacity-40 font-semibold text-[var(--text-primary)] text-xs transition-colors cursor-pointer"
-                  >
-                    Previous
-                  </button>
-                  <span className="px-3 py-1 font-mono text-xs font-bold text-[var(--text-primary)]">
-                    {validCurrentPage} / {totalPages}
-                  </span>
-                  <button
-                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                    disabled={validCurrentPage === totalPages}
-                    className="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] disabled:opacity-40 font-semibold text-[var(--text-primary)] text-xs transition-colors cursor-pointer"
-                  >
-                    Next
-                  </button>
-                </div>
-
-                <div className="w-28">
-                  <CustomSelect
-                    value={itemsPerPage.toString()}
-                    options={[
-                      { value: '25', label: '25 / page' },
-                      { value: '50', label: '50 / page' },
-                      { value: '100', label: '100 / page' }
-                    ]}
-                    onChange={val => {
-                      setItemsPerPage(Number(val));
-                      setCurrentPage(1);
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
+            <TablePagination
+              currentPage={validCurrentPage}
+              totalItems={totalItems}
+              pageSize={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setItemsPerPage}
+              pageSizeOptions={[25, 50, 100]}
+              itemLabel="applications"
+              singularLabel="application"
+            />
           )}
         </div>
       </div>

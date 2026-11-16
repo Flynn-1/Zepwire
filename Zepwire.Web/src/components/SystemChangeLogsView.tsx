@@ -31,6 +31,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 import { Asset, MaintenanceLog } from '../types';
 import { api } from '../lib/api';
 
@@ -84,7 +85,7 @@ export default function SystemChangeLogsView({
 
   // Pagination
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const itemsPerPage = 25;
+  const [itemsPerPage, setItemsPerPage] = useState<number>(25);
 
   // Form State
   const [isAddFormOpen, setIsAddFormOpen] = useState<boolean>(false);
@@ -509,38 +510,18 @@ export default function SystemChangeLogsView({
         </div>
 
         {/* Card Footer with Item Count & Pagination */}
-        <div
- className="p-4 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs font-mono tabular-nums"
-          style={{
-            backgroundColor: 'var(--input-bg)',
-            borderTop: '1px solid var(--border)',
-            color: 'var(--text-muted)'
-          }}
-        >
-          <div>
- Showing <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{totalItems > 0 ? startIndex + 1 : 0}</span> to <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{endIndex}</span> of <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{totalItems}</span> logs (90-day retention policy)
-          </div>
-
- <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-              disabled={currentPage === 1 || loading}
- className="p-1 rounded disabled:opacity-40 transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
-            >
-              <ChevronLeft size={15} />
-            </button>
-            <span>
-              Page <strong style={{ color: 'var(--text-primary)' }}>{currentPage}</strong> of {totalPages}
-            </span>
-            <button
-              onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-              disabled={currentPage === totalPages || loading}
- className="p-1 rounded disabled:opacity-40 transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
-            >
-              <ChevronRight size={15} />
-            </button>
-          </div>
-        </div>
+        <TablePagination
+          currentPage={currentPage}
+          totalItems={totalItems}
+          pageSize={itemsPerPage}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setItemsPerPage}
+          pageSizeOptions={[10, 25, 50]}
+          itemLabel="logs"
+          singularLabel="log"
+          note="90-day retention"
+          disabled={loading}
+        />
 
       </div>
     </div>

@@ -67,37 +67,6 @@ function useCountUp(target: number, duration = 800) {
   return value;
 }
 
-// ── Live UTC / Local Clock Widget ────────────────────────────────────
-function LiveMissionClock() {
-  const [now, setNow] = useState(new Date());
-
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const date = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-
-  return (
-    <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] shadow-xs select-none">
-      <div className="flex flex-col text-right leading-tight">
-        <span className="font-mono tabular-nums text-xs font-medium text-[var(--text-primary)]">
-          {time}
-        </span>
-        <span className="text-[10px] font-medium text-[var(--text-muted)]">
-          {date}
-        </span>
-      </div>
-      <div className="flex items-center gap-1 pl-1 border-l border-[var(--border)]">
-        <Badge variant="success" size="sm" dot dotPulse>
-          LIVE
-        </Badge>
-      </div>
-    </div>
-  );
-}
-
 // ── SVG Precision Donut Gauge ────────────────────────────────────────
 interface GaugeSegment {
   label: string;
@@ -357,48 +326,26 @@ export default function DashboardView({
   return (
     <div className="w-full space-y-6 pb-12">
       {/* ── Top Executive Action Bar ─────────────────────────────── */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[var(--border)] pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] font-medium text-[var(--text-muted)]">
-              Operations Center
-            </span>
-            <span className="text-[var(--text-muted)]">/</span>
-            <span className="font-mono text-[11px] font-medium text-[var(--text-primary)]">
-              Real-Time Fleet Telemetry
-            </span>
-          </div>
-          <h1 className="mt-1 text-2xl leading-tight font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
-            Command Dashboard
-          </h1>
-          <p className="mt-1 text-[13px] text-[var(--text-muted)]">
-            Fleet health, hardware allocation, and platform distribution.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
+        <Button
+          id="dashboard-btn-report"
+          variant="secondary"
+          size="md"
+          icon={Download}
+          onClick={handleGenerateReport}
+        >
+          Export Report
+        </Button>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <LiveMissionClock />
-
-          <Button
-            id="dashboard-btn-report"
-            variant="secondary"
-            size="md"
-            icon={Download}
-            onClick={handleGenerateReport}
-          >
-            Export Report
-          </Button>
-
-          <Button
-            id="dashboard-btn-add-asset"
-            variant="primary"
-            size="md"
-            icon={Plus}
-            onClick={() => onTabChange('deploy')}
-          >
-            Enroll Endpoint
-          </Button>
-        </div>
+        <Button
+          id="dashboard-btn-add-asset"
+          variant="primary"
+          size="md"
+          icon={Plus}
+          onClick={() => onTabChange('deploy')}
+        >
+          Enroll Endpoint
+        </Button>
       </div>
 
       {/* ── 4 Hero Metric Tiles ──────────────────────────────────── */}

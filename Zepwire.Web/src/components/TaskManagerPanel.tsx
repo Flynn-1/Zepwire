@@ -16,6 +16,7 @@ import {
 import { api } from '../lib/api';
 import { useToast } from './Toast';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 
 interface ProcessItem {
   ProcessId: number;
@@ -477,33 +478,16 @@ export default function TaskManagerPanel({
 
           {/* Footer with Pagination */}
           {!loading && !error && filteredProcesses.length > 0 && (
-            <div className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
-              <div className="flex items-center gap-2">
-                <span>Showing <span className="font-semibold text-[var(--text-primary)]">{startIndex + 1}</span> to <span className="font-semibold text-[var(--text-primary)]">{Math.min(startIndex + itemsPerPage, filteredProcesses.length)}</span> of <span className="font-semibold text-[var(--text-primary)]">{filteredProcesses.length}</span> processes</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  className="px-2.5 py-1 border border-[var(--border)] bg-[var(--input-bg)] text-[var(--text-primary)] rounded hover:bg-[var(--bg-hover)] disabled:opacity-40 transition-colors cursor-pointer"
-                >
-                  Previous
-                </button>
-                <span className="font-mono text-[var(--text-primary)] font-semibold px-1">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  className="px-2.5 py-1 border border-[var(--border)] bg-[var(--input-bg)] text-[var(--text-primary)] rounded hover:bg-[var(--bg-hover)] disabled:opacity-40 transition-colors cursor-pointer"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            <TablePagination
+              currentPage={currentPage}
+              totalItems={filteredProcesses.length}
+              pageSize={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setItemsPerPage}
+              pageSizeOptions={[25, 50, 100]}
+              itemLabel="processes"
+              singularLabel="process"
+            />
           )}
 
         </div>

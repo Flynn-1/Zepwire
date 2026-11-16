@@ -28,6 +28,7 @@ import {
 import { api } from '../lib/api';
 import { useToast } from './Toast';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 
 interface ScheduledTaskItem {
   name: string;
@@ -586,28 +587,16 @@ export default function ScheduledTasksPanel({
             </div>
 
             {/* Pagination footer */}
-            <div className="flex items-center justify-between px-4 py-3 border-t border-[var(--border)] text-xs text-[var(--text-muted)] font-mono">
-              <div className="flex items-center gap-2">
-                <span>Showing {Math.min((currentPage - 1) * itemsPerPage + 1, filteredTasks.length)} to {Math.min(currentPage * itemsPerPage, filteredTasks.length)} of {filteredTasks.length} tasks</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  disabled={currentPage <= 1}
-                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  className="px-2.5 py-1 bg-[var(--input-bg)] border border-[var(--border)] rounded text-xs disabled:opacity-40 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                >
-                  Previous
-                </button>
-                <span>Page {currentPage} of {totalPages}</span>
-                <button
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                  className="px-2.5 py-1 bg-[var(--input-bg)] border border-[var(--border)] rounded text-xs disabled:opacity-40 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+            <TablePagination
+              currentPage={currentPage}
+              totalItems={filteredTasks.length}
+              pageSize={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setItemsPerPage}
+              pageSizeOptions={[25, 50, 100]}
+              itemLabel="tasks"
+              singularLabel="task"
+            />
           </>
         )}
       </div>

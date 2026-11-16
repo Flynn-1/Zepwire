@@ -20,6 +20,7 @@ import {
 import { api } from '../lib/api';
 import { useToast } from './Toast';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 
 interface WindowsService {
   Name: string;
@@ -51,7 +52,7 @@ export default function ServicesPanel({ deviceId, deviceOS, deviceName, deviceGr
   
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 25;
+  const [itemsPerPage, setItemsPerPage] = useState(25);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const { addToast } = useToast();
@@ -422,34 +423,17 @@ export default function ServicesPanel({ deviceId, deviceOS, deviceName, deviceGr
             </div>
 
             {/* Pagination Footer */}
-            <div className="px-6 py-3 border-t border-[var(--border)] bg-[var(--bg-surface)] flex items-center justify-between shrink-0 text-xs text-[var(--text-muted)]">
-              <span className="text-[11px]">
-                Showing <span className="font-semibold text-[var(--text-primary)] font-mono">{startIndex + 1}</span> to{' '}
-                <span className="font-semibold text-[var(--text-primary)] font-mono">{endIndex}</span> of{' '}
-                <span className="font-semibold text-[var(--text-primary)] font-mono">{totalItems}</span> services
-              </span>
-              
-              <div className="flex items-center gap-1">
-                <button
-                  disabled={currentPage === 1 || loading}
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  className="p-1 border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-[var(--text-primary)] rounded transition-colors cursor-pointer"
-                >
-                  <ChevronLeft size={13} />
-                </button>
-                <span className="text-[11px] px-2 text-[var(--text-muted)]">
-                  Page <span className="font-semibold text-[var(--text-primary)]">{currentPage}</span> of{' '}
-                  <span className="font-semibold text-[var(--text-primary)]">{totalPages}</span>
-                </span>
-                <button
-                  disabled={currentPage === totalPages || loading}
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  className="p-1 border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-[var(--text-primary)] rounded transition-colors cursor-pointer"
-                >
-                  <ChevronRight size={13} />
-                </button>
-              </div>
-            </div>
+            <TablePagination
+              currentPage={currentPage}
+              totalItems={totalItems}
+              pageSize={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setItemsPerPage}
+              pageSizeOptions={[25, 50, 100]}
+              itemLabel="services"
+              singularLabel="service"
+              disabled={loading}
+            />
 
           </div>
         )}

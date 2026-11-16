@@ -44,6 +44,7 @@ import { Asset, MaintenanceLog, DevicePatch, comparePatchesLatestFirst } from '.
 import { api } from '../lib/api';
 import { Button, Badge, Modal, Input, Card } from './ui';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 import InteractiveTerminal from './InteractiveTerminal';
 import FileManagerView from './FileManagerView';
 import SystemChangeLogsModal from './SystemChangeLogsModal';
@@ -1963,57 +1964,16 @@ export default function HardwareDetailsView({
 
           {/* Footer with Pagination */}
           {!loadingPatches && devicePatches.length > 0 && (
-            <div className="px-6 py-3.5 bg-[var(--bg-surface)] border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
-              <div className="flex items-center gap-2">
-                <span>
-                  Showing <strong className="text-[var(--text-primary)] font-semibold">{patchStartIndex + 1}</strong> to <strong className="text-[var(--text-primary)] font-semibold">{Math.min(patchStartIndex + patchesPerPage, devicePatches.length)}</strong> of <strong className="text-[var(--text-primary)] font-semibold">{devicePatches.length}</strong> patches
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5 mr-2">
-                  <span className="text-[11px]">Show:</span>
-                  <select
-                    value={patchesPerPage}
-                    onChange={(e) => {
-                      setPatchesPerPage(Number(e.target.value));
-                      setPatchPage(1);
-                    }}
-                    className="bg-[var(--input-bg)] text-[var(--text-primary)] border border-[var(--border)] rounded px-2 py-0.5 text-xs outline-none cursor-pointer"
-                  >
-                    <option value={5}>5 / page</option>
-                    <option value={10}>10 / page</option>
-                    <option value={25}>25 / page</option>
-                    <option value={50}>50 / page</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon={ChevronLeft}
-                    disabled={validPatchPage <= 1}
-                    onClick={() => setPatchPage(p => Math.max(1, p - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <span className="font-mono text-[var(--text-primary)] font-semibold px-2">
-                    Page {validPatchPage} of {totalPatchPages}
-                  </span>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon={ChevronRight}
-                    iconPosition="right"
-                    disabled={validPatchPage >= totalPatchPages}
-                    onClick={() => setPatchPage(p => Math.min(totalPatchPages, p + 1))}
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            </div>
+            <TablePagination
+              currentPage={validPatchPage}
+              totalItems={devicePatches.length}
+              pageSize={patchesPerPage}
+              onPageChange={setPatchPage}
+              onPageSizeChange={setPatchesPerPage}
+              pageSizeOptions={[5, 10, 25, 50]}
+              itemLabel="patches"
+              singularLabel="patch"
+            />
           )}
         </section>
       </div>

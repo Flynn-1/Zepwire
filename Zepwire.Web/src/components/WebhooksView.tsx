@@ -106,7 +106,7 @@ export default function WebhooksView() {
               placeholder="Used for X-Zepwire-Signature header" 
             />
           </div>
- <button type="submit" className="bg-[var(--accent)] hover:opacity-90 text-white px-4 py-2 rounded text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer shrink-0">
+          <button type="submit" className="bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 px-4 py-2 rounded text-sm font-medium flex items-center gap-2 transition-opacity cursor-pointer shrink-0">
             <Plus size={16} />
             Add
           </button>

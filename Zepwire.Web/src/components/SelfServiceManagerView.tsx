@@ -431,7 +431,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
             <button
               type="submit"
               disabled={isSaving}
- className="w-full h-9 flex items-center justify-center gap-2 bg-[var(--accent)] hover:bg-indigo-500 text-white font-sans text-xs font-medium rounded transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+              className="w-full h-9 flex items-center justify-center gap-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 font-sans text-xs font-medium rounded transition-opacity shadow-sm cursor-pointer disabled:opacity-50"
             >
  {isSaving ? <RefreshCw size={14} className="animate-spin" /> : <Plus size={14} />}
               <span>{isSaving ? 'Uploading & Registering...' : 'Register App'}</span>

@@ -48,6 +48,7 @@ const ScriptsView            = lazy(() => import('./components/ScriptsView'));
 const ServerConfigView       = lazy(() => import('./components/ServerConfigView'));
 const OrganizationView       = lazy(() => import('./components/OrganizationView'));
 const DeviceGroupsView       = lazy(() => import('./components/DeviceGroupsView'));
+const SoftwareManagementView = lazy(() => import('./components/SoftwareManagementView'));
 const UserManagementView     = lazy(() => import('./components/UserManagementView'));
 const SettingsView           = lazy(() => import('./components/SettingsView'));
 const ServerTenantsView      = lazy(() => import('./components/ServerTenantsView'));
@@ -612,6 +613,14 @@ export default function App() {
             onSelectAssetAndTab={handleSelectAssetAndTab}
             onRefreshData={refreshData}
             adminUser={loggedInUser}
+          />
+        );
+      case 'software-management':
+        return (
+          <SoftwareManagementView
+            assets={assets}
+            onTabChange={setCurrentTab}
+            onSelectAssetAndTab={handleSelectAssetAndTab}
           />
         );
       case 'hardware-details':

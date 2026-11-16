@@ -1,1 +1,0 @@
-import{r as e}from"./main-9c0_fPGX.js";function t(t){let{hasPermission:n}=e();return n(t)}function n(e){let n=t(e);return{allowed:n,disabledProps:n?{}:{disabled:!0,title:`Your role doesn't have permission for this action`,"aria-disabled":!0,style:{opacity:.4,cursor:`not-allowed`}}}}export{n,t};

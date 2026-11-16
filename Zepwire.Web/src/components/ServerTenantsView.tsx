@@ -264,7 +264,7 @@ export default function ServerTenantsView({ adminUser }: { adminUser: AdminUser 
             onClick={() => setFilterType('msp')}
  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
               filterType === 'msp'
-                ? 'bg-[var(--accent)] text-white'
+                ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                 : 'hover:bg-slate-500/10 text-[var(--text-muted)]'
             }`}
           >

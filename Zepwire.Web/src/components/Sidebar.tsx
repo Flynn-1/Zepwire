@@ -118,6 +118,7 @@ export default function Sidebar({
         { id: 'dashboard', label: 'Home', icon: Home },
         { id: 'inventory', label: 'Devices', icon: Monitor },
         { id: 'groups', label: 'Groups', icon: Layers },
+        { id: 'software-management', label: 'Software', icon: Package },
         { id: 'deploy', label: 'Deploy', icon: UploadCloud },
         { id: 'downloads', label: 'Downloads', icon: CloudDownload },
       ].filter(filterItem),
@@ -201,7 +202,7 @@ export default function Sidebar({
         </div>
 
         {/* Nav items */}
-        <nav className="flex-1 px-2 py-2.5 space-y-1 overflow-y-auto" aria-label="Primary navigation" style={{ overflowX: 'hidden' }}>
+        <nav className="flex-1 px-2 py-2.5 space-y-1 overflow-y-auto no-scrollbar" aria-label="Primary navigation" style={{ overflowX: 'hidden' }}>
           {navSections.map((section, sectionIdx) => (
             <div key={section.title} className={sectionIdx > 0 ? 'pt-2.5' : ''}>
               <div className="px-2.5 pb-1 text-[11px] font-medium text-[var(--text-muted)]">

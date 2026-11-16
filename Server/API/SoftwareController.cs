@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Zepwire.Server.Auth;
 using Zepwire.Server.Data;
+using Zepwire.Server.Extensions;
 using Zepwire.Server.Hubs;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
@@ -18,29 +19,177 @@ using System.Threading.Tasks;
 namespace Zepwire.Server.API;
 
 [ServiceFilter(typeof(ApiAuthorizationFilter))]
-[ValidateDeviceAccess("deviceId")]
 [ApiController]
 [Route("api/[controller]")]
 public class SoftwareController : ControllerBase
 {
     private readonly AppDb _dbContext;
+    private readonly IDataService _dataService;
     private readonly IHubContext<AgentHub, IAgentHubClient> _agentHubContext;
     private readonly IAgentHubSessionCache _sessionCache;
     private readonly IDistributedCache _distributedCache;
 
     public SoftwareController(
         AppDb dbContext,
+        IDataService dataService,
         IHubContext<AgentHub, IAgentHubClient> agentHubContext,
         IAgentHubSessionCache sessionCache,
         IDistributedCache distributedCache)
     {
         _dbContext = dbContext;
+        _dataService = dataService;
         _agentHubContext = agentHubContext;
         _sessionCache = sessionCache;
         _distributedCache = distributedCache;
     }
 
+    [HttpGet("fleet")]
+    [RequiresPermission("inventory:view")]
+    public async Task<IActionResult> GetFleetSoftware([FromQuery] bool refresh = false)
+    {
+        IEnumerable<Device> accessibleDevices = Array.Empty<Device>();
+
+        if (Request.Headers.TryGetOrganizationId(out var orgId) && !string.IsNullOrWhiteSpace(orgId))
+        {
+            accessibleDevices = _dataService.GetAllDevices(orgId);
+        }
+        else if (User.Identity?.IsAuthenticated == true)
+        {
+            accessibleDevices = _dataService.GetDevicesForUser($"{User.Identity.Name}");
+        }
+        else if (HttpContext.Items.TryGetValue("ValidatedApiToken", out var tokenObj) && tokenObj is ApiToken apiToken)
+        {
+            accessibleDevices = _dataService.GetAllDevices(apiToken.OrganizationID);
+        }
+
+        var deviceList = accessibleDevices.ToList();
+        var deviceIds = deviceList.Select(d => d.ID).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();
+        if (deviceIds.Count == 0)
+        {
+            return Ok(Array.Empty<object>());
+        }
+
+        var syncedDeviceIds = await _dbContext.DeviceSoftware
+            .AsNoTracking()
+            .Where(x => deviceIds.Contains(x.DeviceID))
+            .Select(x => x.DeviceID)
+            .Distinct()
+            .ToListAsync();
+        var syncedSet = new HashSet<string>(syncedDeviceIds, StringComparer.OrdinalIgnoreCase);
+
+        var devicesToQuery = new List<(string DeviceId, string ConnectionId)>();
+        foreach (var devId in deviceIds)
+        {
+            if ((refresh || !syncedSet.Contains(devId)) &&
+                _sessionCache.TryGetConnectionId(devId, out var connId) &&
+                !string.IsNullOrWhiteSpace(connId))
+            {
+                devicesToQuery.Add((devId, connId));
+            }
+        }
+
+        if (devicesToQuery.Count > 0)
+        {
+            var tasks = devicesToQuery.Select(async target =>
+            {
+                var reqId = Guid.NewGuid().ToString();
+                AgentHub.ServiceRequestCompletions.TryAdd(
+                    reqId,
+                    new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
+                try
+                {
+                    await _agentHubContext.Clients.Client(target.ConnectionId).GetSoftwareList(reqId);
+                    var json = await AgentHub.WaitForServiceRequestCompletion(_distributedCache, reqId, TimeSpan.FromSeconds(10));
+                    return (target.DeviceId, Json: json);
+                }
+                catch
+                {
+                    return (target.DeviceId, Json: (string?)null);
+                }
+                finally
+                {
+                    AgentHub.ServiceRequestCompletions.TryRemove(reqId, out _);
+                }
+            }).ToList();
+
+            var responses = await Task.WhenAll(tasks);
+            var now = DateTimeOffset.Now;
+            var anyUpdated = false;
+
+            foreach (var (devId, json) in responses)
+            {
+                if (string.IsNullOrWhiteSpace(json)) continue;
+                try
+                {
+                    var liveList = JsonSerializer.Deserialize<List<SoftwareItem>>(
+                        json,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (liveList == null) continue;
+
+                    var existing = await _dbContext.DeviceSoftware.Where(x => x.DeviceID == devId).ToListAsync();
+                    if (existing.Count > 0)
+                    {
+                        _dbContext.DeviceSoftware.RemoveRange(existing);
+                    }
+
+                    foreach (var item in liveList)
+                    {
+                        if (string.IsNullOrWhiteSpace(item.Name)) continue;
+                        _dbContext.DeviceSoftware.Add(new DeviceSoftware
+                        {
+                            DeviceID = devId,
+                            Name = item.Name.Trim(),
+                            Version = item.Version?.Trim() ?? "",
+                            Publisher = item.Publisher?.Trim() ?? "",
+                            InstallDate = item.InstallDate?.Trim() ?? "",
+                            UninstallString = item.UninstallString?.Trim() ?? "",
+                            Architecture = item.Architecture?.Trim() ?? "",
+                            LastSynced = now
+                        });
+                    }
+                    anyUpdated = true;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.WriteLine($"Error updating fleet software snapshot for {devId}: {ex.Message}");
+                }
+            }
+
+            if (anyUpdated)
+            {
+                try
+                {
+                    await _dbContext.SaveChangesAsync();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.WriteLine($"Error saving fleet software snapshot: {ex.Message}");
+                }
+            }
+        }
+
+        var fleetSoftware = await _dbContext.DeviceSoftware
+            .AsNoTracking()
+            .Where(x => deviceIds.Contains(x.DeviceID))
+            .OrderBy(x => x.Name)
+            .Select(x => new
+            {
+                DeviceId = x.DeviceID,
+                x.Name,
+                x.Version,
+                x.Publisher,
+                x.InstallDate,
+                x.UninstallString,
+                x.Architecture,
+                x.LastSynced
+            })
+            .ToListAsync();
+
+        return Ok(fleetSoftware);
+    }
+
     [HttpGet("{deviceId}")]
+    [ValidateDeviceAccess("deviceId")]
     [RequiresPermission("inventory:view")]
     public async Task<IActionResult> GetSoftware(string deviceId, [FromQuery] bool refresh = false)
     {
@@ -232,6 +381,7 @@ public class SoftwareController : ControllerBase
     }
 
     [HttpPost("{deviceId}/uninstall")]
+    [ValidateDeviceAccess("deviceId")]
     [RequiresPermission("inventory:edit")]
     public async Task<IActionResult> UninstallSoftware(string deviceId, [FromBody] SoftwareUninstallRequest request)
     {

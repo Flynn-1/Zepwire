@@ -342,6 +342,7 @@ export function deriveAllowedTabs(permissionSet: Set<string>): string[] {
   // 1. Inventory & Device Detail tabs (requires inventory:view or legacy inventory)
   if (permissionSet.has(PERMISSIONS.INVENTORY_VIEW) || permissionSet.has('inventory')) {
     tabs.add('inventory');
+    tabs.add('software-management');
     tabs.add('hardware-details');
     tabs.add('device-services');
     tabs.add('device-files');

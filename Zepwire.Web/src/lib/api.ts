@@ -1783,6 +1783,22 @@ export const api = {
     return await res.json();
   },
 
+  async getFleetSoftware(forceRefresh: boolean = false, signal?: AbortSignal): Promise<any[]> {
+    const options = { ...getFetchOptions('GET'), ...(signal ? { signal } : {}) };
+    const url = `${API_URL}/api/Software/fleet${forceRefresh ? '?refresh=true' : ''}`;
+    const res = await fetch(url, options);
+    if (!res.ok) {
+      if (res.status === 401) {
+        throw new Error('Unauthorized: Your session may have expired. Please refresh and log in again.');
+      }
+      if (res.status === 403) {
+        throw new Error('Forbidden: You do not have permissions to access installed software.');
+      }
+      return await parseErrorResponse(res, 'Failed to retrieve fleet software inventory');
+    }
+    return await res.json();
+  },
+
   async getSoftware(deviceId: string, forceRefresh: boolean = false, signal?: AbortSignal): Promise<any[]> {
     const options = { ...getFetchOptions('GET'), ...(signal ? { signal } : {}) };
     const url = `${API_URL}/api/Software/${deviceId}${forceRefresh ? '?refresh=true' : ''}`;

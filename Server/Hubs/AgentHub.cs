@@ -979,6 +979,15 @@ public class AgentHub : Hub<IAgentHubClient>
                 .Where(x => x.DeviceID == Device.ID)
                 .ToListAsync();
 
+            var hasBaseline = existing.Count > 0;
+            var deviceLabel = !string.IsNullOrWhiteSpace(Device.DeviceName) ? Device.DeviceName : Device.ID;
+            var orgId = Device.OrganizationID;
+            if (string.IsNullOrWhiteSpace(orgId))
+            {
+                var dbDevice = await db.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.ID == Device.ID);
+                orgId = dbDevice?.OrganizationID ?? string.Empty;
+            }
+
             var now = DateTimeOffset.UtcNow;
             var incomingMap = softwareList
                 .Where(s => !string.IsNullOrWhiteSpace(s.Name))
@@ -992,16 +1001,59 @@ public class AgentHub : Hub<IAgentHubClient>
             if (toDelete.Count > 0)
             {
                 db.DeviceSoftware.RemoveRange(toDelete);
+
+                if (hasBaseline && !string.IsNullOrWhiteSpace(orgId))
+                {
+                    foreach (var removed in toDelete.Take(25))
+                    {
+                        var verSuffix = string.IsNullOrWhiteSpace(removed.Version) ? "" : $" (v{removed.Version})";
+                        db.Activities.Add(new Activity
+                        {
+                            OrganizationID = orgId,
+                            EntityName = deviceLabel,
+                            Type = "software",
+                            Text = $"Uninstalled application '{removed.Name}'{verSuffix} on {deviceLabel}",
+                            StatusLabel = "Removed",
+                            ActorName = "Zepwire Agent",
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+                }
             }
 
             // Update existing or add new
-            var existingMap = existing.ToDictionary(e => e.Name.Trim().ToLowerInvariant());
+            var existingMap = existing
+                .GroupBy(e => e.Name.Trim().ToLowerInvariant())
+                .ToDictionary(g => g.Key, g => g.First());
+            var addedLogs = 0;
             foreach (var kvp in incomingMap)
             {
                 var item = kvp.Value;
+                var newVersion = item.Version?.Trim() ?? "";
                 if (existingMap.TryGetValue(kvp.Key, out var existingItem))
                 {
-                    existingItem.Version = item.Version?.Trim() ?? "";
+                    var oldVersion = existingItem.Version?.Trim() ?? "";
+                    if (hasBaseline &&
+                        !string.IsNullOrWhiteSpace(orgId) &&
+                        !string.IsNullOrWhiteSpace(newVersion) &&
+                        !string.Equals(oldVersion, newVersion, StringComparison.OrdinalIgnoreCase) &&
+                        addedLogs < 25)
+                    {
+                        addedLogs++;
+                        var fromVer = string.IsNullOrWhiteSpace(oldVersion) ? "unknown" : oldVersion;
+                        db.Activities.Add(new Activity
+                        {
+                            OrganizationID = orgId,
+                            EntityName = deviceLabel,
+                            Type = "software",
+                            Text = $"Upgraded application '{item.Name.Trim()}' from v{fromVer} to v{newVersion} on {deviceLabel}",
+                            StatusLabel = "Upgraded",
+                            ActorName = "Zepwire Agent",
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+
+                    existingItem.Version = newVersion;
                     existingItem.Publisher = item.Publisher?.Trim() ?? "";
                     existingItem.InstallDate = item.InstallDate?.Trim() ?? "";
                     existingItem.UninstallString = item.UninstallString?.Trim() ?? "";
@@ -1014,13 +1066,29 @@ public class AgentHub : Hub<IAgentHubClient>
                     {
                         DeviceID = Device.ID,
                         Name = item.Name.Trim(),
-                        Version = item.Version?.Trim() ?? "",
+                        Version = newVersion,
                         Publisher = item.Publisher?.Trim() ?? "",
                         InstallDate = item.InstallDate?.Trim() ?? "",
                         UninstallString = item.UninstallString?.Trim() ?? "",
                         Architecture = item.Architecture?.Trim() ?? "",
                         LastSynced = now
                     });
+
+                    if (hasBaseline && !string.IsNullOrWhiteSpace(orgId) && addedLogs < 25)
+                    {
+                        addedLogs++;
+                        var verSuffix = string.IsNullOrWhiteSpace(newVersion) ? "" : $" (v{newVersion})";
+                        db.Activities.Add(new Activity
+                        {
+                            OrganizationID = orgId,
+                            EntityName = deviceLabel,
+                            Type = "software",
+                            Text = $"Installed application '{item.Name.Trim()}'{verSuffix} on {deviceLabel}",
+                            StatusLabel = "Installed",
+                            ActorName = "Zepwire Agent",
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
                 }
             }
 

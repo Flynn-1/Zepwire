@@ -1597,8 +1597,13 @@ export const api = {
     try {
       const activeOrgId = localStorage.getItem('activeOrgId');
       const enrichedData = {
+        type: activityData?.type || 'maintenance',
+        text: activityData?.text || 'System Activity',
+        entityName: activityData?.entityName || 'System',
+        statusLabel: activityData?.statusLabel || 'Logged',
+        timeAgo: activityData?.timeAgo || 'Just now',
         ...activityData,
-        organizationID: activityData.organizationID || activeOrgId
+        organizationID: activityData?.organizationID || activeOrgId || 'auto'
       };
       const res = await fetch(`${API_URL}/api/Activities`, {
         ...getFetchOptions('POST'),

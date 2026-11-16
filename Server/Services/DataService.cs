@@ -170,6 +170,8 @@ public class DataService : IDataService
 
         var device = await dbContext.Devices.FindAsync(deviceDto.ID);
 
+        var isNewDevice = false;
+
         if (device is null)
         {
             // Re-enrollment check: deduplicate by SerialNumber or DeviceName+Manufacturer.
@@ -218,12 +220,63 @@ public class DataService : IDataService
             }
             else
             {
+                isNewDevice = true;
                 device = new Device
                 {
                     OrganizationID = deviceDto.OrganizationID,
                     ID = deviceDto.ID,
                 };
                 await dbContext.Devices.AddAsync(device);
+            }
+        }
+
+        var pendingSpecChanges = new List<(string Type, string Text, string Status)>();
+        var deviceLabel = !string.IsNullOrWhiteSpace(deviceDto.DeviceName)
+            ? deviceDto.DeviceName
+            : (!string.IsNullOrWhiteSpace(device.DeviceName) ? device.DeviceName : device.ID);
+
+        if (!isNewDevice)
+        {
+            if (!string.IsNullOrWhiteSpace(device.OSDescription) &&
+                !string.IsNullOrWhiteSpace(deviceDto.OSDescription) &&
+                !string.Equals(device.OSDescription.Trim(), deviceDto.OSDescription.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                pendingSpecChanges.Add(("hardware", $"OS version changed from '{device.OSDescription}' to '{deviceDto.OSDescription}' on {deviceLabel}", "Upgraded"));
+            }
+            if (!string.IsNullOrWhiteSpace(device.ProcessorName) &&
+                !string.IsNullOrWhiteSpace(deviceDto.ProcessorName) &&
+                !string.Equals(device.ProcessorName.Trim(), deviceDto.ProcessorName.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                pendingSpecChanges.Add(("hardware", $"Processor updated from '{device.ProcessorName}' to '{deviceDto.ProcessorName}' on {deviceLabel}", "Changed"));
+            }
+            if (device.TotalMemory > 0 && deviceDto.TotalMemory > 0 &&
+                Math.Abs(device.TotalMemory - deviceDto.TotalMemory) >= 0.5)
+            {
+                pendingSpecChanges.Add(("hardware", $"System memory changed from {device.TotalMemory:0.#} GB to {deviceDto.TotalMemory:0.#} GB on {deviceLabel}", "Changed"));
+            }
+            if (!string.IsNullOrWhiteSpace(device.BiosVersion) &&
+                !string.IsNullOrWhiteSpace(deviceDto.BiosVersion) &&
+                !string.Equals(device.BiosVersion.Trim(), deviceDto.BiosVersion.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                pendingSpecChanges.Add(("hardware", $"BIOS firmware updated from '{device.BiosVersion}' to '{deviceDto.BiosVersion}' on {deviceLabel}", "Upgraded"));
+            }
+            if (!string.IsNullOrWhiteSpace(device.FirewallStatus) &&
+                !string.IsNullOrWhiteSpace(deviceDto.FirewallStatus) &&
+                !string.Equals(device.FirewallStatus.Trim(), deviceDto.FirewallStatus.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                pendingSpecChanges.Add(("maintenance", $"Firewall status changed from '{device.FirewallStatus}' to '{deviceDto.FirewallStatus}' on {deviceLabel}", "Changed"));
+            }
+            if (!string.IsNullOrWhiteSpace(device.AntivirusProduct) &&
+                !string.IsNullOrWhiteSpace(deviceDto.AntivirusProduct) &&
+                !string.Equals(device.AntivirusProduct.Trim(), deviceDto.AntivirusProduct.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                pendingSpecChanges.Add(("maintenance", $"Endpoint protection changed from '{device.AntivirusProduct}' to '{deviceDto.AntivirusProduct}' on {deviceLabel}", "Changed"));
+            }
+            if (!string.IsNullOrWhiteSpace(device.AgentVersion) &&
+                !string.IsNullOrWhiteSpace(deviceDto.AgentVersion) &&
+                !string.Equals(device.AgentVersion.Trim(), deviceDto.AgentVersion.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                pendingSpecChanges.Add(("software", $"Zepwire Agent upgraded from v{device.AgentVersion} to v{deviceDto.AgentVersion} on {deviceLabel}", "Upgraded"));
             }
         }
 
@@ -320,6 +373,39 @@ public class DataService : IDataService
                 await dbContext.SaveChangesAsync();
                 device.Organization = defaultOrg;
                 device.OrganizationID = defaultOrg.ID;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(device.OrganizationID))
+        {
+            if (isNewDevice)
+            {
+                dbContext.Activities.Add(new Activity
+                {
+                    OrganizationID = device.OrganizationID,
+                    EntityName = deviceLabel,
+                    Type = "addition",
+                    Text = $"Device enrolled in inventory: {deviceLabel} ({device.OSDescription ?? device.Platform ?? "Workstation"})",
+                    StatusLabel = "Provisioned",
+                    ActorName = "Zepwire Agent",
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                foreach (var change in pendingSpecChanges)
+                {
+                    dbContext.Activities.Add(new Activity
+                    {
+                        OrganizationID = device.OrganizationID,
+                        EntityName = deviceLabel,
+                        Type = change.Type,
+                        Text = change.Text,
+                        StatusLabel = change.Status,
+                        ActorName = "Zepwire Agent",
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
             }
         }
 
@@ -487,6 +573,44 @@ public class DataService : IDataService
         };
 
         await dbContext.ScriptResults.AddAsync(scriptResult);
+
+        if (!string.IsNullOrWhiteSpace(device.OrganizationID) &&
+            !string.Equals(dto.SenderUserName, "internal", StringComparison.OrdinalIgnoreCase))
+        {
+            var deviceLabel = !string.IsNullOrWhiteSpace(device.DeviceName) ? device.DeviceName : device.ID;
+            var cmdPreview = (dto.ScriptInput ?? string.Empty).Trim();
+            if (cmdPreview.Length > 80)
+            {
+                cmdPreview = cmdPreview.Substring(0, 77) + "...";
+            }
+            var cutoff = DateTime.UtcNow.AddSeconds(-15);
+            var alreadyLogged = !string.IsNullOrWhiteSpace(cmdPreview) &&
+                await dbContext.Activities.AnyAsync(a =>
+                    a.OrganizationID == device.OrganizationID &&
+                    a.CreatedAt >= cutoff &&
+                    a.Text != null &&
+                    a.Text.Contains(cmdPreview));
+
+            if (!alreadyLogged)
+            {
+                var activityText = !string.IsNullOrWhiteSpace(cmdPreview)
+                    ? $"Executed command '{cmdPreview}' ({dto.Shell}) on {deviceLabel}"
+                    : $"Terminal execution completed ({dto.Shell}) on {deviceLabel}";
+                dbContext.Activities.Add(new Activity
+                {
+                    OrganizationID = device.OrganizationID,
+                    EntityName = deviceLabel,
+                    Type = "maintenance",
+                    Text = activityText,
+                    StatusLabel = dto.HadErrors ? "Error" : "Completed",
+                    ActorEmail = dto.SenderUserName,
+                    ActorName = !string.IsNullOrWhiteSpace(dto.SenderUserName) ? dto.SenderUserName : "IT Admin",
+                    TimeAgo = "Just now",
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+        }
+
         await dbContext.SaveChangesAsync();
         return Result.Ok(scriptResult);
     }
@@ -2377,18 +2501,64 @@ public class DataService : IDataService
     {
         using var dbContext = _appDbFactory.GetContext();
 
-        var device = await dbContext.Devices.FindAsync(deviceOptions.DeviceID);
+        var device = await dbContext.Devices
+            .Include(x => x.DeviceGroup)
+            .FirstOrDefaultAsync(x => x.ID == deviceOptions.DeviceID);
         if (device == null || device.OrganizationID != organizationId)
         {
             return Result.Fail<Device>("Device not found.");
         }
 
-        var group = await dbContext.DeviceGroups.FirstOrDefaultAsync(x =>
-          x.Name.ToLower() == $"{deviceOptions.DeviceGroupName}".ToLower() &&
-          x.OrganizationID == device.OrganizationID);
-        device.DeviceGroup = group;
+        var oldGroupName = device.DeviceGroup?.Name ?? string.Empty;
+        var oldAlias = device.Alias ?? string.Empty;
+        var deviceLabel = !string.IsNullOrWhiteSpace(device.DeviceName) ? device.DeviceName : device.ID;
 
-        device.Alias = deviceOptions.DeviceAlias;
+        var group = !string.IsNullOrWhiteSpace(deviceOptions.DeviceGroupName)
+            ? await dbContext.DeviceGroups.FirstOrDefaultAsync(x =>
+                x.Name.ToLower() == $"{deviceOptions.DeviceGroupName}".ToLower() &&
+                x.OrganizationID == device.OrganizationID)
+            : null;
+        device.DeviceGroup = group;
+        device.DeviceGroupID = group?.ID;
+
+        if (deviceOptions.DeviceAlias != null)
+        {
+            device.Alias = deviceOptions.DeviceAlias;
+        }
+
+        var newGroupName = group?.Name ?? string.Empty;
+        if (!string.Equals(oldGroupName, newGroupName, StringComparison.OrdinalIgnoreCase))
+        {
+            var groupText = string.IsNullOrWhiteSpace(newGroupName)
+                ? $"Removed device {deviceLabel} from group '{oldGroupName}'"
+                : $"Assigned device {deviceLabel} to group '{newGroupName}'";
+            dbContext.Activities.Add(new Activity
+            {
+                OrganizationID = device.OrganizationID,
+                EntityName = deviceLabel,
+                Type = "assignment",
+                Text = groupText,
+                StatusLabel = string.IsNullOrWhiteSpace(newGroupName) ? "Unassigned" : "Assigned",
+                ActorName = "IT Admin",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        if (deviceOptions.DeviceAlias != null &&
+            !string.Equals(oldAlias, deviceOptions.DeviceAlias, StringComparison.OrdinalIgnoreCase))
+        {
+            dbContext.Activities.Add(new Activity
+            {
+                OrganizationID = device.OrganizationID,
+                EntityName = deviceLabel,
+                Type = "maintenance",
+                Text = $"Updated device model/alias to '{deviceOptions.DeviceAlias}' on {deviceLabel}",
+                StatusLabel = "Updated",
+                ActorName = "IT Admin",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
         await dbContext.SaveChangesAsync();
         return Result.Ok(device);
     }

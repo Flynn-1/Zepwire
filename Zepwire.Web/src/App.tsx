@@ -498,7 +498,37 @@ export default function App() {
   // Inline Spec editor
   const handleUpdateSpecs = async (assetId: string, updatedSpecs: Partial<Asset>) => {
     try {
+      const prevAsset = assets.find(a => a.id === assetId);
       await api.updateAsset(assetId, updatedSpecs);
+
+      if (prevAsset) {
+        const entityLabel = prevAsset.hostname || prevAsset.brandModel || prevAsset.id;
+        const changes: string[] = [];
+        if (updatedSpecs.group !== undefined && updatedSpecs.group !== (prevAsset.group || '')) {
+          changes.push(updatedSpecs.group ? `group to '${updatedSpecs.group}'` : `removed from group '${prevAsset.group}'`);
+        }
+        if (updatedSpecs.brandModel !== undefined && updatedSpecs.brandModel !== prevAsset.brandModel) {
+          changes.push(`device name/model to '${updatedSpecs.brandModel}'`);
+        }
+        if (updatedSpecs.assignedTo !== undefined && updatedSpecs.assignedTo !== prevAsset.assignedTo) {
+          changes.push(`assigned user to '${updatedSpecs.assignedTo || 'Unassigned'}'`);
+        }
+        if (updatedSpecs.status !== undefined && updatedSpecs.status !== prevAsset.status) {
+          changes.push(`status to '${updatedSpecs.status}'`);
+        }
+        if (updatedSpecs.notes !== undefined && updatedSpecs.notes !== prevAsset.notes) {
+          changes.push(`device notes`);
+        }
+        if (changes.length > 0) {
+          await api.addActivity({
+            type: updatedSpecs.group !== undefined ? 'assignment' : 'maintenance',
+            text: `Updated ${changes.join(', ')} on ${entityLabel}`,
+            entityName: entityLabel,
+            statusLabel: 'Updated'
+          });
+        }
+      }
+
       await refreshData();
     } catch (err: any) {
       setGlobalError(err.message || 'Update specifications failed');

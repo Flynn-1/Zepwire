@@ -114,6 +114,85 @@ public class SoftwareController : ControllerBase
                 if (liveList != null)
                 {
                     var existing = await _dbContext.DeviceSoftware.Where(x => x.DeviceID == deviceId).ToListAsync();
+                    var hasBaseline = existing.Count > 0;
+                    var device = await _dbContext.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.ID == deviceId);
+                    var orgId = device?.OrganizationID ?? string.Empty;
+                    var deviceLabel = !string.IsNullOrWhiteSpace(device?.DeviceName) ? device.DeviceName : deviceId;
+
+                    var incomingMap = liveList
+                        .Where(s => !string.IsNullOrWhiteSpace(s.Name))
+                        .GroupBy(s => s.Name.Trim().ToLowerInvariant())
+                        .ToDictionary(g => g.Key, g => g.First());
+
+                    var existingMap = existing
+                        .GroupBy(e => e.Name.Trim().ToLowerInvariant())
+                        .ToDictionary(g => g.Key, g => g.First());
+
+                    if (hasBaseline && !string.IsNullOrWhiteSpace(orgId))
+                    {
+                        var removedItems = existing
+                            .Where(e => !incomingMap.ContainsKey(e.Name.Trim().ToLowerInvariant()))
+                            .Take(25)
+                            .ToList();
+                        foreach (var removed in removedItems)
+                        {
+                            var verSuffix = string.IsNullOrWhiteSpace(removed.Version) ? "" : $" (v{removed.Version})";
+                            _dbContext.Activities.Add(new Activity
+                            {
+                                OrganizationID = orgId,
+                                EntityName = deviceLabel,
+                                Type = "software",
+                                Text = $"Uninstalled application '{removed.Name}'{verSuffix} on {deviceLabel}",
+                                StatusLabel = "Removed",
+                                ActorName = "Zepwire Agent",
+                                CreatedAt = DateTime.UtcNow
+                            });
+                        }
+
+                        var addedLogs = 0;
+                        foreach (var kvp in incomingMap)
+                        {
+                            if (addedLogs >= 25) break;
+                            var item = kvp.Value;
+                            var newVer = item.Version?.Trim() ?? "";
+                            if (existingMap.TryGetValue(kvp.Key, out var prev))
+                            {
+                                var oldVer = prev.Version?.Trim() ?? "";
+                                if (!string.IsNullOrWhiteSpace(newVer) &&
+                                    !string.Equals(oldVer, newVer, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    addedLogs++;
+                                    var fromVer = string.IsNullOrWhiteSpace(oldVer) ? "unknown" : oldVer;
+                                    _dbContext.Activities.Add(new Activity
+                                    {
+                                        OrganizationID = orgId,
+                                        EntityName = deviceLabel,
+                                        Type = "software",
+                                        Text = $"Upgraded application '{item.Name.Trim()}' from v{fromVer} to v{newVer} on {deviceLabel}",
+                                        StatusLabel = "Upgraded",
+                                        ActorName = "Zepwire Agent",
+                                        CreatedAt = DateTime.UtcNow
+                                    });
+                                }
+                            }
+                            else
+                            {
+                                addedLogs++;
+                                var verSuffix = string.IsNullOrWhiteSpace(newVer) ? "" : $" (v{newVer})";
+                                _dbContext.Activities.Add(new Activity
+                                {
+                                    OrganizationID = orgId,
+                                    EntityName = deviceLabel,
+                                    Type = "software",
+                                    Text = $"Installed application '{item.Name.Trim()}'{verSuffix} on {deviceLabel}",
+                                    StatusLabel = "Installed",
+                                    ActorName = "Zepwire Agent",
+                                    CreatedAt = DateTime.UtcNow
+                                });
+                            }
+                        }
+                    }
+
                     if (existing.Any())
                     {
                         _dbContext.DeviceSoftware.RemoveRange(existing);
@@ -176,12 +255,30 @@ public class SoftwareController : ControllerBase
                     using var doc = JsonDocument.Parse(json);
                     if (doc.RootElement.TryGetProperty("success", out var successProp) && successProp.GetBoolean())
                     {
+                        var device = await _dbContext.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.ID == deviceId);
+                        var orgId = device?.OrganizationID ?? string.Empty;
+                        var deviceLabel = !string.IsNullOrWhiteSpace(device?.DeviceName) ? device.DeviceName : deviceId;
                         var dbRecord = await _dbContext.DeviceSoftware.FirstOrDefaultAsync(x => x.DeviceID == deviceId && x.Name.ToLower() == request.Name.ToLower());
+                        var removedVersion = dbRecord?.Version;
                         if (dbRecord != null)
                         {
                             _dbContext.DeviceSoftware.Remove(dbRecord);
-                            await _dbContext.SaveChangesAsync();
                         }
+                        if (!string.IsNullOrWhiteSpace(orgId))
+                        {
+                            var verSuffix = string.IsNullOrWhiteSpace(removedVersion) ? "" : $" (v{removedVersion})";
+                            _dbContext.Activities.Add(new Activity
+                            {
+                                OrganizationID = orgId,
+                                EntityName = deviceLabel,
+                                Type = "software",
+                                Text = $"Uninstalled application '{request.Name}'{verSuffix} on {deviceLabel}",
+                                StatusLabel = "Removed",
+                                ActorName = User.Identity?.Name ?? "IT Admin",
+                                CreatedAt = DateTime.UtcNow
+                            });
+                        }
+                        await _dbContext.SaveChangesAsync();
                     }
                 }
                 catch { }

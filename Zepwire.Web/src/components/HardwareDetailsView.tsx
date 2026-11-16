@@ -439,8 +439,8 @@ export default function HardwareDetailsView({
       await api.executeCommandSignalR(conn, asset.id, shellMode, cmd);
       api.addActivity({
         type: 'maintenance',
-        text: `Executed terminal command '${cmd}' via ${shellMode}`,
-        entityName: asset.brandModel || asset.id,
+        text: `Executed terminal command '${cmd}' via ${shellMode} on ${asset.hostname || asset.brandModel || asset.id}`,
+        entityName: asset.hostname || asset.brandModel || asset.id,
         statusLabel: 'Command Executed'
       });
     } catch (err: any) {
@@ -567,8 +567,8 @@ export default function HardwareDetailsView({
       }
       api.addActivity({
         type: 'maintenance',
-        text: `Executed saved script '${script.name}' (${shellBadge})`,
-        entityName: asset.brandModel || asset.id,
+        text: `Executed saved script '${script.name}' (${shellBadge}) on ${asset.hostname || asset.brandModel || asset.id}`,
+        entityName: asset.hostname || asset.brandModel || asset.id,
         statusLabel: onlineCount > 0 ? 'Script Dispatched' : 'Script Queued'
       });
       addToast({
@@ -784,8 +784,8 @@ export default function HardwareDetailsView({
       const sessionUrl = await api.startRemoteControl(asset.id);
       api.addActivity({
         type: 'maintenance',
-        text: `Started remote control session`,
-        entityName: asset.brandModel || asset.id,
+        text: `Started remote control session on ${asset.hostname || asset.brandModel || asset.id}`,
+        entityName: asset.hostname || asset.brandModel || asset.id,
         statusLabel: 'Session Active'
       });
       if (newTab && !newTab.closed) {

@@ -50,6 +50,23 @@ interface ActivityItem {
   statusLabel?: string;
   timeAgo?: string;
   timestamp?: string;
+  createdAt?: string;
+  actorName?: string;
+  actorEmail?: string;
+}
+
+function formatLogTimestamp(raw?: string): string {
+  if (!raw || raw === 'N/A') return 'Recent';
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  return parsed.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
 }
 
 export default function SystemChangeLogsView({
@@ -110,18 +127,24 @@ export default function SystemChangeLogsView({
   const assetMaintenanceLogs = (logs || []).filter(l => l.assetId === asset.id);
 
   // Filter global activities relevant to this device
+  const candidateTokens = [
+    asset.id,
+    asset.hostname,
+    asset.brandModel,
+    asset.serial
+  ]
+    .map(v => (v || '').trim().toLowerCase())
+    .filter(v => v.length > 0 && v !== 'n/a' && v !== 'unknown');
+
   const assetActivities = activities.filter(a => {
     if (!a.text && !a.entityName) return false;
     const textLower = (a.text || '').toLowerCase();
     const entityLower = (a.entityName || '').toLowerCase();
-    const assetModelLower = (asset.brandModel || '').toLowerCase();
-    const assetIdLower = (asset.id || '').toLowerCase();
 
-    return (
-      entityLower === assetModelLower ||
-      entityLower === assetIdLower ||
-      textLower.includes(assetModelLower) ||
-      textLower.includes(assetIdLower)
+    return candidateTokens.some(token =>
+      entityLower === token ||
+      entityLower.includes(token) ||
+      textLower.includes(token)
     );
   });
 
@@ -130,30 +153,50 @@ export default function SystemChangeLogsView({
     ...assetMaintenanceLogs.map(log => ({
       id: `maint-${log.id}`,
       type: 'maintenance',
-      category: 'Maintenance',
+      category: 'Hardware',
       title: log.actionPerformed || log.serviceType || 'Maintenance Action',
       description: log.notes ? `Note: ${log.notes}` : `Performed maintenance action`,
       user: log.technicianName || log.technician || 'Technician',
-      date: log.date || new Date().toISOString().split('T')[0],
+      date: formatLogTimestamp(log.date || new Date().toISOString()),
       status: 'Completed',
       rawDate: log.date ? new Date(log.date).getTime() : 0
     })),
     ...assetActivities.map((act, index) => {
-      const isSoftware = (act.text || '').toLowerCase().includes('install') ||
-        (act.text || '').toLowerCase().includes('uninstall') ||
-        (act.text || '').toLowerCase().includes('app') ||
-        (act.text || '').toLowerCase().includes('package') ||
-        (act.text || '').toLowerCase().includes('winget');
+      const textLower = (act.text || '').toLowerCase();
+      const typeLower = (act.type || '').toLowerCase();
+      const isSoftware =
+        typeLower === 'software' ||
+        textLower.includes('install') ||
+        textLower.includes('uninstall') ||
+        textLower.includes('upgraded application') ||
+        textLower.includes('app') ||
+        textLower.includes('package') ||
+        textLower.includes('winget');
+      const isHardware =
+        typeLower === 'hardware' ||
+        typeLower === 'assignment' ||
+        typeLower === 'addition' ||
+        textLower.includes('memory') ||
+        textLower.includes('processor') ||
+        textLower.includes('bios') ||
+        textLower.includes('os version') ||
+        textLower.includes('group') ||
+        textLower.includes('enrolled');
+
+      const category = isSoftware ? 'Software' : isHardware ? 'Hardware' : 'Diagnostics';
+      const rawTs = act.createdAt || act.timestamp;
+      const parsedTime = rawTs ? new Date(rawTs).getTime() : 0;
+
       return {
         id: `act-${act.id || index}`,
         type: act.type || (isSoftware ? 'software' : 'system'),
-        category: isSoftware ? 'Software' : 'System',
+        category,
         title: act.text || 'System Activity',
         description: '',
-        user: 'System Admin',
-        date: act.timeAgo || act.timestamp || 'Recent',
+        user: act.actorName || act.actorEmail || 'System Admin',
+        date: rawTs ? formatLogTimestamp(rawTs) : (act.timeAgo || 'Recent'),
         status: act.statusLabel || 'Logged',
-        rawDate: act.timestamp ? new Date(act.timestamp).getTime() : 0
+        rawDate: Number.isNaN(parsedTime) ? 0 : parsedTime
       };
     })
   ];
@@ -164,23 +207,23 @@ export default function SystemChangeLogsView({
       combinedEvents.push({
         id: 'init-sync',
         type: 'system',
-        category: 'System',
+        category: 'Diagnostics',
         title: 'Agent Telemetry Sync Registered',
-        description: `Endpoint ${asset.brandModel || asset.id} reported active agent heartbeat.`,
+        description: `Endpoint ${asset.hostname || asset.brandModel || asset.id} reported active agent heartbeat.`,
         user: 'Zepwire Agent',
-        date: asset.lastSync,
+        date: formatLogTimestamp(asset.lastSync),
         status: 'Active',
-        rawDate: new Date().getTime()
+        rawDate: new Date(asset.lastSync).getTime() || 1
       });
     }
     combinedEvents.push({
       id: 'init-provision',
       type: 'maintenance',
-      category: 'Maintenance',
+      category: 'Hardware',
       title: 'Workstation Enrolled in Inventory',
       description: `Asset registered with OS ${asset.os || 'N/A'}, ${asset.ram || 'N/A'}, assigned to ${asset.assignedTo || 'Unassigned'}.`,
       user: 'System Administration',
-      date: asset.purchaseDate || 'Enrollment',
+      date: asset.purchaseDate ? formatLogTimestamp(asset.purchaseDate) : 'Enrollment',
       status: 'Provisioned',
       rawDate: 0
     });
@@ -191,8 +234,7 @@ export default function SystemChangeLogsView({
 
   // Apply filters
   const filteredEvents = combinedEvents.filter(event => {
-    if (filterCategory === 'Software' && event.category !== 'Software') return false;
-    if (filterCategory === 'Maintenance' && event.category !== 'Maintenance') return false;
+    if (filterCategory !== 'All' && event.category !== filterCategory) return false;
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();

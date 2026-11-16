@@ -1608,7 +1608,7 @@ export default function InventoryView({
                   value={terminalInput}
                   onChange={function (e) { setTerminalInput(e.target.value); }}
                   onKeyDown={function (e) {
-                    if (e.key === 'Enter' && !isInteractiveSessionActive) {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && !isInteractiveSessionActive) {
                       e.preventDefault();
                       executeTerminalCommand();
                     }
@@ -1853,7 +1853,12 @@ export default function InventoryView({
                 }}
                 value={chatInput}
                 onChange={e => setChatInput(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') handleSendChatMessage(); }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                    e.preventDefault();
+                    handleSendChatMessage();
+                  }
+                }}
               />
               <button
                 type="button"

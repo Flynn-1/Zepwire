@@ -316,7 +316,7 @@ export default function ScheduledTasksPanel({
     const s = (state || '').toLowerCase();
     if (s === 'running') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold  bg-sky-500/15 text-sky-500 border border-sky-500/30 animate-pulse">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-sky-500/15 text-sky-500 border border-sky-500/30">
           <RotateCw size={11} className="animate-spin" /> Running
         </span>
       );

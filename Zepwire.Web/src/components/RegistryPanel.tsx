@@ -403,7 +403,10 @@ export default function RegistryPanel({
             value={pathInput}
             onChange={(e) => setPathInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') handleNavigatePath(pathInput);
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                e.preventDefault();
+                handleNavigatePath(pathInput);
+              }
             }}
             placeholder="e.g. HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft"
           />

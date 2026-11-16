@@ -3,6 +3,14 @@
 
 <head>
   <meta charset="UTF-8" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const savedScheme = localStorage.getItem("color-scheme");
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta && savedScheme) meta.content = savedScheme;
+    } catch {}
+  </script>
   <link rel="icon" type="image/png" href="/ZepwireIcon.png" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zepwire</title>

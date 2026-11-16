@@ -441,7 +441,8 @@ export default function Topbar({
               onFocus={() => { setIsFocused(true); if (localQuery.trim()) setShowResults(true); }}
               onBlur={() => setIsFocused(false)}
               onKeyDown={e => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
                   if (filterField === 'group') {
                     if (groupResults.length === 1) handleSelectGroup(groupResults[0].name);
                     else handleViewAll();

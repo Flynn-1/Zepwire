@@ -506,9 +506,14 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
 
  <form onSubmit={handlePasswordChange} className="space-y-4 max-w-lg">
  <div className="space-y-1.5">
- <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>New Password</label>
+ <label htmlFor="settings-new-password" className="block text-xs font-medium font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>New Password</label>
                     <input
-                      type="password" required placeholder="••••••••"
+                      id="settings-new-password"
+                      name="new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      placeholder="••••••••"
  className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
                       style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                       value={newPassword}
@@ -517,9 +522,14 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                   </div>
 
  <div className="space-y-1.5">
- <label className="block text-xs font-medium font-mono tabular-nums " style={{ color: 'var(--text-muted)' }}>Confirm Password</label>
+ <label htmlFor="settings-confirm-password" className="block text-xs font-medium font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>Confirm Password</label>
                     <input
-                      type="password" required placeholder="••••••••"
+                      id="settings-confirm-password"
+                      name="confirm-new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      placeholder="••••••••"
  className="w-full rounded px-3 py-2.5 text-xs outline-none transition-colors"
                       style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
                       value={confirmPassword}

@@ -33,22 +33,28 @@ export default function AnnouncementBanner({
 
   return (
     <aside 
-      aria-label="Server Announcement"
-      className={`w-full relative overflow-hidden transition-colors duration-300 ${className}`}
+      aria-label="Server announcement"
+      className={`w-full relative overflow-hidden transition-colors duration-200 ${className}`}
       style={{
-        background: 'linear-gradient(90deg, rgba(14, 165, 233, 0.12) 0%, rgba(99, 102, 241, 0.15) 50%, rgba(14, 165, 233, 0.12) 100%)',
-        borderBottom: '1px solid rgba(56, 189, 248, 0.25)',
-        backdropFilter: 'blur(12px)',
+        backgroundColor: 'var(--bg-surface)',
+        borderBottom: '1px solid var(--border)',
       }}
     >
-      <div className="max-w-7xl mx-auto px-4 py-2.5 sm:px-6 flex items-center justify-between gap-3 text-xs">
+      <div className="max-w-7xl mx-auto px-4 py-2 sm:px-6 flex items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 font-mono font-bold text-[10px]  border border-sky-400/30 shrink-0">
-            <Megaphone size={12} className="animate-pulse text-sky-400" />
-            <span>Announcement</span>
+          <div
+            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono font-medium text-[11px] border shrink-0"
+            style={{
+              backgroundColor: 'var(--accent-bg)',
+              borderColor: 'var(--accent-border)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <Megaphone size={12} aria-hidden="true" />
+            <span>Notice</span>
           </div>
 
-          <p className="font-sans text-xs font-medium text-slate-200 dark:text-slate-100 truncate">
+          <p className="font-sans text-xs font-normal truncate" style={{ color: 'var(--text-primary)' }}>
             {message}
           </p>
         </div>
@@ -56,10 +62,11 @@ export default function AnnouncementBanner({
         <button
           type="button"
           onClick={handleDismiss}
-          title="Dismiss Announcement"
-          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
+          aria-label="Dismiss announcement"
+          className="p-1 rounded-md hover:bg-[var(--bg-hover)] transition-colors shrink-0 cursor-pointer"
+          style={{ color: 'var(--text-muted)' }}
         >
-          <X size={14} />
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
     </aside>

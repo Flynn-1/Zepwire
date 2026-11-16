@@ -1780,7 +1780,7 @@ export default function HardwareDetailsView({
                 value={terminalInput}
                 onChange={function (e) { setTerminalInput(e.target.value); }}
                 onKeyDown={function (e) {
-                  if (e.key === 'Enter' && !isInteractiveSessionActive && isTerminalActive) {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && !isInteractiveSessionActive && isTerminalActive) {
                     e.preventDefault();
                     executeTerminalCommand();
                   }

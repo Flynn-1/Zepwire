@@ -782,7 +782,7 @@ export default function ServerConfigView({
                       value={newBannedIp}
                       onChange={e => setNewBannedIp(e.target.value)}
                       onKeyDown={e => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                           e.preventDefault();
                           addToList('bannedDevices', newBannedIp, setNewBannedIp);
                         }
@@ -832,20 +832,20 @@ export default function ServerConfigView({
               {/* List 2: Known Reverse Proxies */}
  <div className="rounded-xl p-4 border border-[var(--border)] bg-[var(--bg-app)] flex flex-col justify-between space-y-3">
  <div className="space-y-3">
- <div className="flex items-center justify-between">
- <label className="text-[11px] font-medium text-[var(--text-muted)]">
-                      KNOWN REVERSE PROXIES (CLOUDFLARE, NGINX)
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-medium text-[var(--text-muted)]">
+                      Known reverse proxies (Cloudflare, Nginx)
                     </label>
                     <Badge variant="accent">{config.knownProxies?.length || 0}</Badge>
                   </div>
 
- <div className="flex gap-2">
+                  <div className="flex gap-2">
                     <Input
                       type="text"
                       value={newProxy}
                       onChange={e => setNewProxy(e.target.value)}
                       onKeyDown={e => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                           e.preventDefault();
                           addToList('knownProxies', newProxy, setNewProxy);
                         }
@@ -896,20 +896,20 @@ export default function ServerConfigView({
               {/* List 3: Trusted CORS Origins */}
  <div className="rounded-xl p-4 border border-[var(--border)] bg-[var(--bg-app)] flex flex-col justify-between space-y-3">
  <div className="space-y-3">
- <div className="flex items-center justify-between">
- <label className="text-[11px] font-medium text-[var(--text-muted)]">
-                      TRUSTED CORS ORIGINS
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-medium text-[var(--text-muted)]">
+                      Trusted CORS origins
                     </label>
                     <Badge variant="info">{config.trustedCorsOrigins?.length || 0}</Badge>
                   </div>
 
- <div className="flex gap-2">
+                  <div className="flex gap-2">
                     <Input
                       type="text"
                       value={newCors}
                       onChange={e => setNewCors(e.target.value)}
                       onKeyDown={e => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                           e.preventDefault();
                           addToList('trustedCorsOrigins', newCors, setNewCors);
                         }

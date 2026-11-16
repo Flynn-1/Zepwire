@@ -587,9 +587,12 @@ export default function LoginView({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">New Permanent Password</label>
+                <label htmlFor="perm-pw" className="text-sm font-medium text-slate-700 dark:text-slate-300">New Permanent Password</label>
                 <input
                   type="password"
+                  id="perm-pw"
+                  name="new-password"
+                  autoComplete="new-password"
                   required
                   placeholder="••••••••"
                   value={permPassword}
@@ -599,9 +602,12 @@ export default function LoginView({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Confirm Permanent Password</label>
+                <label htmlFor="confirm-perm-pw" className="text-sm font-medium text-slate-700 dark:text-slate-300">Confirm Permanent Password</label>
                 <input
                   type="password"
+                  id="confirm-perm-pw"
+                  name="confirm-new-password"
+                  autoComplete="new-password"
                   required
                   placeholder="••••••••"
                   value={confirmPermPassword}
@@ -630,7 +636,7 @@ export default function LoginView({
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207" />
                     </svg>
                   </div>
-                  <input type="email" id="email" required placeholder="example@example.com"
+                  <input type="email" id="email" name="email" autoComplete="username" spellCheck={false} required placeholder="example@example.com"
                     className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-colors"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)} />
@@ -645,17 +651,17 @@ export default function LoginView({
                 </div>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                    <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                     </svg>
                   </div>
-                  <input type={showPassword ? 'text' : 'password'} id="password" required placeholder="••••••••"
+                  <input type={showPassword ? 'text' : 'password'} id="password" name="password" autoComplete="current-password" required placeholder="••••••••"
                     className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-10 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-colors"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)} />
 
                   {/* Show/Hide Toggle */}
-                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
+                  <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
                     <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       {showPassword ? (
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
@@ -703,7 +709,7 @@ export default function LoginView({
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                       </svg>
                     </div>
-                    <input type="text" id="reg-name" required placeholder="Richard Hendricks"
+                    <input type="text" id="reg-name" name="name" autoComplete="name" required placeholder="Richard Hendricks"
                       className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-colors"
                       value={name}
                       onChange={(e) => setName(e.target.value)} />
@@ -715,11 +721,11 @@ export default function LoginView({
                   <label htmlFor="reg-email" className="text-sm font-medium text-slate-700 dark:text-slate-300">Email Address</label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                      <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207" />
                       </svg>
                     </div>
-                    <input type="email" id="reg-email" required placeholder="admin@zepwire.com"
+                    <input type="email" id="reg-email" name="email" autoComplete="username" spellCheck={false} required placeholder="admin@zepwire.com"
                       className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-colors"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)} />
@@ -731,11 +737,11 @@ export default function LoginView({
                   <label htmlFor="reg-pw" className="text-sm font-medium text-slate-700 dark:text-slate-300">Security Passcode</label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                      <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                       </svg>
                     </div>
-                    <input type="password" id="reg-pw" required placeholder="Minimum 6 characters"
+                    <input type="password" id="reg-pw" name="new-password" autoComplete="new-password" required placeholder="Minimum 6 characters"
                       className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-colors"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)} />
@@ -762,7 +768,7 @@ export default function LoginView({
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207" />
                     </svg>
                   </div>
-                  <input type="email" id="forgot-email" required placeholder="admin@zepwire.com"
+                  <input type="email" id="forgot-email" name="email" autoComplete="username" spellCheck={false} required placeholder="admin@zepwire.com"
                     className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-colors"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)} />
@@ -773,8 +779,8 @@ export default function LoginView({
                 {loading ? 'Transmitting OTP...' : 'Request OTP Code'}
               </button>
 
-              <button type="button" onClick={() => { setMode('login'); clearMessages(); }} className="w-full text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors text-center pt-2 uppercase">
-                Back to Sign In
+              <button type="button" onClick={() => { setMode('login'); clearMessages(); }} className="w-full text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors text-center pt-2">
+                Back to sign in
               </button>
             </form>
           )}
@@ -802,7 +808,7 @@ export default function LoginView({
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m-5 8a2 2 0 01-2-2V9a2 2 0 012-2h3m-1 1v-1a2 2 0 012-2h2m-5 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5a2 2 0 012 2v2" />
                     </svg>
                   </div>
-                  <input type="text" id="otp-code" maxLength={6} pattern="\d{6}" required placeholder="000000"
+                  <input type="text" id="otp-code" name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="\d{6}" required placeholder="000000"
                     className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-center tracking-[0.2em] font-mono font-bold text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
                     value={enteredOtp}
                     onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))} />
@@ -814,15 +820,15 @@ export default function LoginView({
                 <label htmlFor="new-pw" className="text-sm font-medium text-slate-700 dark:text-slate-300">New Password</label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                    <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                     </svg>
                   </div>
-                  <input type={showNewPassword ? 'text' : 'password'} id="new-pw" required placeholder="Minimum 6 characters"
+                  <input type={showNewPassword ? 'text' : 'password'} id="new-pw" name="new-password" autoComplete="new-password" required placeholder="Minimum 6 characters"
                     className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-10 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-colors"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)} />
-                  <button type="button" onClick={() => setShowNewPassword(!showNewPassword)} className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
+                  <button type="button" aria-label={showNewPassword ? 'Hide password' : 'Show password'} aria-pressed={showNewPassword} onClick={() => setShowNewPassword(!showNewPassword)} className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
                     <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       {showNewPassword ? (
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
@@ -846,7 +852,7 @@ export default function LoginView({
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                     </svg>
                   </div>
-                  <input type="password" id="confirm-pw" required placeholder="Repeat password"
+                  <input type="password" id="confirm-pw" name="confirm-password" autoComplete="new-password" required placeholder="Repeat password"
                     className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500 transition-colors"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)} />
@@ -854,7 +860,7 @@ export default function LoginView({
               </div>
 
               <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => { setMode('forgot'); clearMessages(); setEnteredOtp(''); setNewPassword(''); setConfirmPassword(''); }} className="w-1/3 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg py-2.5 text-xs font-bold uppercase transition-colors">
+                <button type="button" onClick={() => { setMode('forgot'); clearMessages(); setEnteredOtp(''); setNewPassword(''); setConfirmPassword(''); }} className="w-1/3 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg py-2.5 text-xs font-semibold transition-colors">
                   Back
                 </button>
                 <button type="submit" disabled={loading} className="w-2/3 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 px-4 rounded-lg  text-xs transition-colors shadow-sm">
@@ -877,7 +883,7 @@ export default function LoginView({
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m-5 8a2 2 0 01-2-2V9a2 2 0 012-2h3m-1 1v-1a2 2 0 012-2h2m-5 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5a2 2 0 012 2v2" />
                     </svg>
                   </div>
-                  <input type="text" id="twofa-code" maxLength={6} pattern="\d{6}" required placeholder="000000"
+                  <input type="text" id="twofa-code" name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="\d{6}" required placeholder="000000"
                     className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-center tracking-[0.2em] font-mono font-bold text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
                     value={enteredOtp}
                     onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))} />
@@ -885,7 +891,7 @@ export default function LoginView({
               </div>
 
               <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => { setMode('login'); clearMessages(); setEnteredOtp(''); }} className="w-1/3 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg py-2.5 text-xs font-bold uppercase transition-colors">
+                <button type="button" onClick={() => { setMode('login'); clearMessages(); setEnteredOtp(''); }} className="w-1/3 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg py-2.5 text-xs font-semibold transition-colors">
                   Cancel
                 </button>
                 <button type="submit" disabled={loading} className="w-2/3 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 px-4 rounded-lg shadow-sm">

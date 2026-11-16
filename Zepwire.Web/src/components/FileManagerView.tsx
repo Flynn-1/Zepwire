@@ -843,7 +843,10 @@ export default function FileManagerView({ deviceId, deviceName, deviceSerial, de
               value={pathModal.destPath}
               onChange={e => setPathModal({ ...pathModal, destPath: e.target.value })}
               onKeyDown={e => {
-                if (e.key === 'Enter') handleConfirmPathModal();
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  handleConfirmPathModal();
+                }
                 if (e.key === 'Escape') setPathModal(null);
               }}
               autoFocus

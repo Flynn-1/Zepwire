@@ -254,7 +254,7 @@ export default function HardwareHealthPanel({
             className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs"
             style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
           >
-            <HeartPulse size={24} className="text-emerald-500 animate-pulse" />
+            <HeartPulse size={24} className="text-emerald-500" />
           </div>
           <div>
             <div className="flex items-center gap-3 mb-1 flex-wrap">
@@ -345,20 +345,20 @@ export default function HardwareHealthPanel({
                 <div className="mt-4 space-y-3">
                   <div className="flex items-end justify-between">
                     <div>
-                      <div className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
+                      <div className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2 tabular-nums">
                         {healthData.battery.charge || 0}%
-                        <BatteryCharging size={20} className="text-emerald-500 animate-pulse" />
+                        <BatteryCharging size={20} className="text-emerald-500" />
                       </div>
                       <div className="text-[11px] font-mono text-[var(--text-muted)] mt-0.5">
                         Status: <span className="text-[var(--text-primary)] font-semibold">{healthData.battery.status || 'Active'}</span>
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-sm font-bold text-emerald-500">
+                      <div className="text-sm font-bold text-emerald-500 tabular-nums">
                         {healthData.battery.health || 100}%
                       </div>
-                      <div className="text-[10px] font-mono text-[var(--text-muted)] uppercase">
-                        Battery Health
+                      <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                        Battery health
                       </div>
                     </div>
                   </div>

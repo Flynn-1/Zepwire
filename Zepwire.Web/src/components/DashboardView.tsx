@@ -437,7 +437,7 @@ export default function DashboardView({
                     return (
                       <div
                         key={seg.label}
-                        className="h-full first:rounded-l-full last:rounded-r-full transition-[width] duration-500"
+                        className="h-full first:rounded-l-full last:rounded-r-full"
                         style={{ width: `${pct}%`, backgroundColor: seg.color }}
                         title={`${seg.label}: ${seg.value}`}
                       />
@@ -513,8 +513,8 @@ export default function DashboardView({
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-[var(--border)] overflow-hidden">
                       <div
-                        className="h-full rounded-full transition-[width] duration-500"
-                        style={{ width: `${pct}%`, backgroundColor: item.color }}
+                        className="h-full w-full rounded-full origin-left transition-transform duration-500"
+                        style={{ transform: `scaleX(${pct / 100})`, backgroundColor: item.color }}
                       />
                     </div>
                   </div>

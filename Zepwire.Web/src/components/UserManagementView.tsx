@@ -1508,7 +1508,10 @@ export default function UserManagementView({
                   value={newCustomRoleInput}
                   onChange={(e) => setNewCustomRoleInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleAddCustomRole(newCustomRoleInput);
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                      e.preventDefault();
+                      handleAddCustomRole(newCustomRoleInput);
+                    }
                     if (e.key === 'Escape') setIsAddingRoleInline(false);
                   }}
                   className="w-full h-8 bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--ring)]"

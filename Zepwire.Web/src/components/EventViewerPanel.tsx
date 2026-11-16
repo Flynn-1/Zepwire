@@ -387,7 +387,7 @@ export default function EventViewerPanel({
 
         {/* Search Query */}
         <div>
-          <label className="block text-[10px] font-mono text-[var(--text-muted)] uppercase mb-1 font-bold">Search Query</label>
+          <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">Search query</label>
           <div className="relative">
             <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
@@ -399,7 +399,10 @@ export default function EventViewerPanel({
                 setCurrentPage(1);
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') loadEventLogs();
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  loadEventLogs();
+                }
               }}
               className="w-full pl-8 pr-8 py-1.5 bg-[var(--input-bg)] text-[var(--text-primary)] border border-[var(--border)] rounded-lg text-xs outline-none focus:border-[var(--input-focus-border)] transition-colors"
             />

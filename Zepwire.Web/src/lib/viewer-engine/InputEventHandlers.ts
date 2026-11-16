@@ -1262,7 +1262,7 @@ export function ApplyInputHandlers() {
     });
 
     TouchKeyboardInput.addEventListener("keydown", async (ev) => {
-        if (ev.key === "Enter" || ev.key === "Backspace") {
+        if ((ev.key === "Enter" || ev.key === "Backspace") && !ev.isComposing && ev.keyCode !== 229) {
             await ViewerApp.MessageSender.SendKeyPress(ev.key);
         }
     });

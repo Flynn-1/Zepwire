@@ -477,9 +477,21 @@ export function applyTheme(themeId: string): void {
   // Determine if theme is dark (bg-app luminance check)
   const bgApp = theme.vars['--bg-app'] ?? '#f1f5f9';
   const isDark = parseInt(bgApp.slice(1, 3), 16) < 80;
+  const resolvedScheme = isDark ? 'dark' : 'light';
 
   root.classList.toggle('dark', isDark);
   root.classList.toggle('light', !isDark);
+  root.style.colorScheme = resolvedScheme;
+
+  let colorSchemeMeta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (!colorSchemeMeta && document.head) {
+    colorSchemeMeta = document.createElement('meta');
+    colorSchemeMeta.name = 'color-scheme';
+    document.head.appendChild(colorSchemeMeta);
+  }
+  if (colorSchemeMeta) {
+    colorSchemeMeta.content = resolvedScheme;
+  }
 
   // Semantic surfaces & cards
   const bgSurface = theme.vars['--bg-surface'] ?? '#ffffff';
@@ -501,9 +513,9 @@ export function applyTheme(themeId: string): void {
   // Accent variants (use ring/signal color for active highlights when accent is off-white)
   const accentColor = theme.vars['--accent'] ?? '#111827';
   const signalColor = theme.vars['--ring'] ?? accentColor;
-  root.style.setProperty('--accent-bg', `color-mix(in srgb, ${signalColor} 12%, transparent)`);
-  root.style.setProperty('--accent-border', `color-mix(in srgb, ${signalColor} 30%, transparent)`);
-  root.style.setProperty('--accent-transparent', `color-mix(in srgb, ${signalColor} 10%, transparent)`);
+  root.style.setProperty('--accent-bg', `color-mix(in oklab, ${signalColor} 12%, transparent)`);
+  root.style.setProperty('--accent-border', `color-mix(in oklab, ${signalColor} 30%, transparent)`);
+  root.style.setProperty('--accent-transparent', `color-mix(in oklab, ${signalColor} 10%, transparent)`);
 
   // Text aliases
   root.style.setProperty('--text-secondary', theme.vars['--text-muted'] ?? '#64748b');
@@ -533,10 +545,11 @@ export function applyTheme(themeId: string): void {
   // Input focus ring uses ring color
   const ring = theme.vars['--ring'] ?? '#3b82f6';
   root.style.setProperty('--input-focus-border', ring);
-  root.style.setProperty('--input-focus-ring',   `color-mix(in srgb, ${ring} 20%, transparent)`);
+  root.style.setProperty('--input-focus-ring',   `color-mix(in oklab, ${ring} 20%, transparent)`);
 
   try {
     localStorage.setItem('at_theme', themeId);
+    localStorage.setItem('color-scheme', resolvedScheme);
   } catch {
     // ignore
   }

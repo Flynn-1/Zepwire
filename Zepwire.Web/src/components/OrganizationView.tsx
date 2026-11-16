@@ -1103,15 +1103,20 @@ export default function OrganizationView({
               </div>
 
               <div>
- <label className="block text-xs font-medium mb-1.5 text-[var(--text-muted)]">
-                  BANNED DEVICES
+                <label className="block text-xs font-medium mb-1.5 text-[var(--text-muted)]">
+                  Banned devices
                 </label>
- <div className="flex gap-2 mb-3">
+                <div className="flex gap-2 mb-3">
                   <Input
                     type="text"
                     value={newBannedDevice}
                     onChange={e => setNewBannedDevice(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddBannedDevice(); } }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                        e.preventDefault();
+                        handleAddBannedDevice();
+                      }
+                    }}
                     placeholder="Add banned device ID, name, or IP"
  className="flex-1 text-xs min-w-0"
                   />

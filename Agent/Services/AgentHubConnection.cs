@@ -3116,9 +3116,247 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     message = "Failed to launch uninstaller process.";
                 }
             }
+            else if (OperatingSystem.IsMacOS())
+            {
+                // Support both Intel (x86_64) and Apple Silicon (ARM64) Macs
+                _logger.LogInformation("Processing macOS software uninstallation for '{Name}' (uninstallString: '{UninstallString}')", name, uninstallString);
+
+                string? targetAppPath = null;
+
+                // 1. Check if an explicit uninstallString or app path was provided
+                if (!string.IsNullOrWhiteSpace(uninstallString))
+                {
+                    var uStr = uninstallString.Trim();
+                    // If formatted as: rm -rf "/Applications/AppName.app"
+                    var rmMatch = System.Text.RegularExpressions.Regex.Match(uStr, @"rm\s+(?:-[a-zA-Z]+\s+)?[""']?([^""'\n\r]+)[""']?");
+                    if (rmMatch.Success)
+                    {
+                        targetAppPath = rmMatch.Groups[1].Value.Trim();
+                    }
+                    else if (uStr.EndsWith(".app", StringComparison.OrdinalIgnoreCase) && (uStr.StartsWith("/") || uStr.StartsWith("~")))
+                    {
+                        targetAppPath = uStr;
+                    }
+                }
+
+                // Expand ~ if present
+                if (!string.IsNullOrEmpty(targetAppPath) && targetAppPath.StartsWith("~"))
+                {
+                    var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                    targetAppPath = Path.Combine(userProfile, targetAppPath.TrimStart('~', '/'));
+                }
+
+                // 2. If no valid app path resolved yet, locate it by name across standard macOS application directories
+                if (string.IsNullOrEmpty(targetAppPath) || !Directory.Exists(targetAppPath))
+                {
+                    var userApps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications");
+                    var candidatePaths = new[]
+                    {
+                        Path.Combine("/Applications", $"{name}.app"),
+                        Path.Combine(userApps, $"{name}.app"),
+                        Path.Combine("/Applications", name),
+                        Path.Combine(userApps, name)
+                    };
+
+                    foreach (var candidate in candidatePaths)
+                    {
+                        if (Directory.Exists(candidate))
+                        {
+                            targetAppPath = candidate;
+                            break;
+                        }
+                    }
+
+                    // Fallback fuzzy search if exact name match wasn't found
+                    if (string.IsNullOrEmpty(targetAppPath) || !Directory.Exists(targetAppPath))
+                    {
+                        var searchDirs = new[] { "/Applications", userApps };
+                        foreach (var sDir in searchDirs)
+                        {
+                            if (!Directory.Exists(sDir)) continue;
+                            try
+                            {
+                                var found = Directory.GetDirectories(sDir, "*.app")
+                                    .FirstOrDefault(d => string.Equals(Path.GetFileNameWithoutExtension(d), name, StringComparison.OrdinalIgnoreCase));
+                                if (found != null)
+                                {
+                                    targetAppPath = found;
+                                    break;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+
+                // 3. Safety check: prevent deleting system-protected macOS directories
+                if (!string.IsNullOrEmpty(targetAppPath))
+                {
+                    var fullTarget = Path.GetFullPath(targetAppPath);
+                    if (fullTarget.StartsWith("/System/", StringComparison.OrdinalIgnoreCase) ||
+                        fullTarget.StartsWith("/System", StringComparison.OrdinalIgnoreCase) ||
+                        fullTarget == "/" || fullTarget == "/Applications" || fullTarget == "/System/Applications")
+                    {
+                        message = $"Cannot uninstall '{name}': System protected applications cannot be removed.";
+                        var secResult = System.Text.Json.JsonSerializer.Serialize(new { success = false, message });
+                        await _hubConnection.SendAsync("SendUninstallSoftwareResult", requestId, secResult);
+                        return;
+                    }
+
+                    if (Directory.Exists(fullTarget))
+                    {
+                        try
+                        {
+                            // Remove application directory bundle
+                            Directory.Delete(fullTarget, true);
+                            success = true;
+                            message = $"Successfully uninstalled '{name}' ({fullTarget}).";
+                        }
+                        catch (Exception exDir)
+                        {
+                            _logger.LogWarning(exDir, "Direct Directory.Delete failed for {Path}. Attempting via /bin/rm...", fullTarget);
+                            // Fallback to /bin/rm -rf in case of permission or symlink edge cases
+                            var rmPsi = new System.Diagnostics.ProcessStartInfo
+                            {
+                                FileName = "/bin/rm",
+                                ArgumentList = { "-rf", fullTarget },
+                                UseShellExecute = false,
+                                CreateNoWindow = true,
+                                RedirectStandardError = true
+                            };
+                            using var rmProc = System.Diagnostics.Process.Start(rmPsi);
+                            if (rmProc != null)
+                            {
+                                await rmProc.WaitForExitAsync();
+                                if (rmProc.ExitCode == 0 && !Directory.Exists(fullTarget))
+                                {
+                                    success = true;
+                                    message = $"Successfully uninstalled '{name}'.";
+                                }
+                                else
+                                {
+                                    var err = await rmProc.StandardError.ReadToEndAsync();
+                                    message = $"Failed to remove application bundle: {err}";
+                                }
+                            }
+                            else
+                            {
+                                message = $"Failed to execute removal process for '{name}'.";
+                            }
+                        }
+                    }
+                    else if (File.Exists(fullTarget))
+                    {
+                        File.Delete(fullTarget);
+                        success = true;
+                        message = $"Successfully removed '{name}'.";
+                    }
+                }
+
+                // 4. If target was not a bundle in /Applications, check if it's managed via Homebrew
+                // Homebrew paths: /opt/homebrew (Apple Silicon M1/M2/M3/M4) or /usr/local (Intel)
+                if (!success)
+                {
+                    string brewPath = File.Exists("/opt/homebrew/bin/brew") 
+                        ? "/opt/homebrew/bin/brew" 
+                        : (File.Exists("/usr/local/bin/brew") ? "/usr/local/bin/brew" : "brew");
+
+                    try
+                    {
+                        var brewPsi = new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = brewPath,
+                            ArgumentList = { "uninstall", name.ToLowerInvariant() },
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                            RedirectStandardOutput = true,
+                            RedirectStandardError = true
+                        };
+
+                        using var brewProc = System.Diagnostics.Process.Start(brewPsi);
+                        if (brewProc != null)
+                        {
+                            bool exited = await Task.Run(() => brewProc.WaitForExit(45000));
+                            if (exited && brewProc.ExitCode == 0)
+                            {
+                                success = true;
+                                message = $"Successfully uninstalled '{name}' via Homebrew.";
+                            }
+                        }
+                    }
+                    catch (Exception exBrew)
+                    {
+                        _logger.LogDebug(exBrew, "Homebrew uninstall attempt skipped or failed for {Name}", name);
+                    }
+                }
+
+                if (!success && string.IsNullOrEmpty(message))
+                {
+                    message = $"Application bundle for '{name}' could not be located in /Applications or ~/Applications.";
+                }
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                _logger.LogInformation("Processing Linux software uninstallation for '{Name}'", name);
+                string? cmdFile = null;
+                var argList = new List<string>();
+
+                if (!string.IsNullOrWhiteSpace(uninstallString))
+                {
+                    var uStr = uninstallString.Trim();
+                    if (uStr.StartsWith("apt-get remove", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cmdFile = "apt-get";
+                        argList.AddRange(new[] { "remove", "-y", name });
+                    }
+                    else if (uStr.StartsWith("rpm -e", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cmdFile = "rpm";
+                        argList.AddRange(new[] { "-e", name });
+                    }
+                    else if (uStr.StartsWith("pacman -R", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cmdFile = "pacman";
+                        argList.AddRange(new[] { "-R", "--noconfirm", name });
+                    }
+                }
+
+                if (cmdFile != null)
+                {
+                    var psi = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = cmdFile,
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true
+                    };
+                    foreach (var a in argList) psi.ArgumentList.Add(a);
+
+                    using var proc = System.Diagnostics.Process.Start(psi);
+                    if (proc != null)
+                    {
+                        await proc.WaitForExitAsync();
+                        if (proc.ExitCode == 0)
+                        {
+                            success = true;
+                            message = $"Successfully uninstalled package '{name}'.";
+                        }
+                        else
+                        {
+                            var err = await proc.StandardError.ReadToEndAsync();
+                            message = $"Linux package uninstallation failed: {err}";
+                        }
+                    }
+                }
+                else
+                {
+                    message = $"Unrecognized Linux package manager uninstallation for '{name}'.";
+                }
+            }
             else
             {
-                message = "Software uninstallation is currently supported on Windows devices.";
+                message = "Software uninstallation is currently not supported on this platform.";
             }
 
             var resultJson = System.Text.Json.JsonSerializer.Serialize(new { success, message });

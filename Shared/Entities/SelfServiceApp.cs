@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Zepwire.Shared.Entities;
 
@@ -41,4 +42,8 @@ public class SelfServiceApp
 
     [StringLength(100)]
     public string? OrganizationID { get; set; }
+
+    [NotMapped]
+    [StringLength(1000)]
+    public string? IconUrl { get; set; }
 }

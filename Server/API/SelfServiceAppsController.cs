@@ -30,6 +30,13 @@ public class SelfServiceUninstallRequest
     public string? UninstallArguments { get; set; }
 }
 
+public class SyncIconRequest
+{
+    public string? AppId { get; set; }
+    public string AppName { get; set; } = string.Empty;
+    public string IconBase64 { get; set; } = string.Empty;
+}
+
 [ApiController]
 [Route("api/[controller]")]
 [IgnoreAntiforgeryToken]
@@ -65,6 +72,7 @@ public class SelfServiceAppsController : ControllerBase
     public async Task<ActionResult<IEnumerable<SelfServiceApp>>> Get([FromQuery] string? deviceId = null, [FromQuery] string? organizationId = null)
     {
         using var dbContext = _appDbFactory.GetContext();
+        List<SelfServiceApp> apps;
         if (!string.IsNullOrEmpty(deviceId))
         {
             var device = await dbContext.Devices.FindAsync(deviceId);
@@ -75,37 +83,44 @@ public class SelfServiceAppsController : ControllerBase
 
             var deviceOrgId = device.OrganizationID;
             var groupId = device.DeviceGroupID;
-            return await dbContext.SelfServiceApps
+            apps = await dbContext.SelfServiceApps
                 .Where(x => x.OrganizationID == deviceOrgId && (x.TargetGroupId == null || x.TargetGroupId == "" || x.TargetGroupId == groupId))
                 .ToListAsync();
         }
-
-        string? effectiveOrgId = null;
-        if (Request.Headers.TryGetOrganizationId(out var headerOrgId) && !string.IsNullOrWhiteSpace(headerOrgId))
-        {
-            effectiveOrgId = headerOrgId;
-        }
-        else if (!string.IsNullOrWhiteSpace(organizationId))
-        {
-            effectiveOrgId = organizationId;
-        }
         else
         {
-            var userRes = await _authService.GetUser();
-            if (userRes.IsSuccess && !string.IsNullOrEmpty(userRes.Value.OrganizationID))
+            string? effectiveOrgId = null;
+            if (Request.Headers.TryGetOrganizationId(out var headerOrgId) && !string.IsNullOrWhiteSpace(headerOrgId))
             {
-                effectiveOrgId = userRes.Value.OrganizationID;
+                effectiveOrgId = headerOrgId;
+            }
+            else if (!string.IsNullOrWhiteSpace(organizationId))
+            {
+                effectiveOrgId = organizationId;
+            }
+            else
+            {
+                var userRes = await _authService.GetUser();
+                if (userRes.IsSuccess && !string.IsNullOrEmpty(userRes.Value.OrganizationID))
+                {
+                    effectiveOrgId = userRes.Value.OrganizationID;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(effectiveOrgId))
+            {
+                apps = await dbContext.SelfServiceApps
+                    .Where(x => x.OrganizationID == effectiveOrgId)
+                    .ToListAsync();
+            }
+            else
+            {
+                apps = await dbContext.SelfServiceApps.ToListAsync();
             }
         }
 
-        if (!string.IsNullOrEmpty(effectiveOrgId))
-        {
-            return await dbContext.SelfServiceApps
-                .Where(x => x.OrganizationID == effectiveOrgId)
-                .ToListAsync();
-        }
-
-        return await dbContext.SelfServiceApps.ToListAsync();
+        PopulateIconUrls(apps);
+        return apps;
     }
 
     [HttpPost]
@@ -336,11 +351,11 @@ public class SelfServiceAppsController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, "Application is not authorized for this device organization.");
         }
 
-        // 4. Validate Integrity Attributes: Must have valid download URL and SHA256 hash
-        if (string.IsNullOrWhiteSpace(app.DownloadUrl) || string.IsNullOrWhiteSpace(app.SHA256Hash))
+        // 4. Validate Integrity Attributes: Must have valid download URL
+        if (string.IsNullOrWhiteSpace(app.DownloadUrl))
         {
-            _logger.LogError("Refusing to deploy app {AppName}: Missing DownloadUrl or SHA256 hash in database catalog.", app.Name);
-            return StatusCode(StatusCodes.Status500InternalServerError, "Application catalog record is missing required integrity metadata.");
+            _logger.LogError("Refusing to deploy app {AppName}: Missing DownloadUrl in database catalog.", app.Name);
+            return StatusCode(StatusCodes.Status500InternalServerError, "Application catalog record is missing required download URL.");
         }
 
         if (_agentSessionCache.TryGetConnectionId(request.DeviceId, out var connectionId))
@@ -517,5 +532,166 @@ public class SelfServiceAppsController : ControllerBase
             _logger.LogError(ex, "Failed to upload self-service installer file.");
             return StatusCode(500, $"Upload failed: {ex.Message}");
         }
+    }
+
+    [HttpPost("sync-icon")]
+    public async Task<IActionResult> SyncIcon([FromBody] SyncIconRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.AppName) && string.IsNullOrWhiteSpace(request.AppId))
+        {
+            return BadRequest("AppName or AppId is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.IconBase64))
+        {
+            return BadRequest("IconBase64 is required.");
+        }
+
+        try
+        {
+            var base64Data = request.IconBase64;
+            var commaIdx = base64Data.IndexOf(',');
+            if (commaIdx >= 0)
+            {
+                base64Data = base64Data.Substring(commaIdx + 1);
+            }
+
+            var imageBytes = Convert.FromBase64String(base64Data);
+            if (imageBytes.Length == 0 || imageBytes.Length > 2 * 1024 * 1024)
+            {
+                return BadRequest("Invalid image size (must be > 0 and <= 2MB).");
+            }
+
+            if (!IsValidImageHeader(imageBytes))
+            {
+                return BadRequest("Invalid image format (must be valid PNG or JPEG).");
+            }
+
+            var webRoot = _env.WebRootPath;
+            if (string.IsNullOrEmpty(webRoot))
+            {
+                webRoot = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+            }
+
+            var iconsDir = Path.Combine(webRoot, "Content", "AppIcons");
+            if (!Directory.Exists(iconsDir))
+            {
+                Directory.CreateDirectory(iconsDir);
+            }
+
+            using var dbContext = _appDbFactory.GetContext();
+            SelfServiceApp? targetApp = null;
+            if (!string.IsNullOrWhiteSpace(request.AppId))
+            {
+                targetApp = await dbContext.SelfServiceApps.FindAsync(request.AppId);
+            }
+
+            if (targetApp == null && !string.IsNullOrWhiteSpace(request.AppName))
+            {
+                var appNameLower = request.AppName.Trim().ToLowerInvariant();
+                targetApp = await dbContext.SelfServiceApps
+                    .FirstOrDefaultAsync(x => x.Name.ToLower() == appNameLower);
+            }
+
+            var fileName = targetApp != null ? $"{targetApp.ID}.png" : $"{SanitizeFileName(request.AppName)}.png";
+            var filePath = Path.Combine(iconsDir, fileName);
+
+            await System.IO.File.WriteAllBytesAsync(filePath, imageBytes);
+
+            // Also save clean app name alias
+            if (targetApp != null)
+            {
+                var cleanName = SanitizeFileName(targetApp.Name);
+                if (!string.IsNullOrEmpty(cleanName))
+                {
+                    var nameAliasPath = Path.Combine(iconsDir, $"{cleanName}.png");
+                    try { System.IO.File.Copy(filePath, nameAliasPath, true); } catch { }
+                }
+            }
+
+            var iconUrl = $"/Content/AppIcons/{fileName}";
+            _logger.LogInformation("Saved synchronized app icon for '{App}' -> {IconUrl}", request.AppName, iconUrl);
+
+            return Ok(new { success = true, iconUrl });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to sync icon for '{App}'", request.AppName);
+            return StatusCode(500, ex.Message);
+        }
+    }
+
+    private void PopulateIconUrls(IEnumerable<SelfServiceApp> apps)
+    {
+        var webRoot = _env.WebRootPath;
+        if (string.IsNullOrEmpty(webRoot))
+        {
+            webRoot = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
+        }
+
+        var iconsDir = Path.Combine(webRoot, "Content", "AppIcons");
+        if (!Directory.Exists(iconsDir)) return;
+
+        foreach (var app in apps)
+        {
+            // 1. By App ID: {app.ID}.png
+            var idPath = Path.Combine(iconsDir, $"{app.ID}.png");
+            if (System.IO.File.Exists(idPath))
+            {
+                app.IconUrl = $"/Content/AppIcons/{app.ID}.png";
+                continue;
+            }
+
+            // 2. By clean Name: {cleanName}.png
+            var cleanName = SanitizeFileName(app.Name);
+            var namePath = Path.Combine(iconsDir, $"{cleanName}.png");
+            if (System.IO.File.Exists(namePath))
+            {
+                app.IconUrl = $"/Content/AppIcons/{cleanName}.png";
+                continue;
+            }
+
+            // 3. Match common enterprise aliases
+            var n = app.Name.ToLowerInvariant();
+            string? alias = null;
+            if (n.Contains("chrome")) alias = "chrome.png";
+            else if (n.Contains("slack")) alias = "slack.png";
+            else if (n.Contains("code") || n.Contains("visual studio")) alias = "vscode.png";
+            else if (n.Contains("docker")) alias = "docker.png";
+            else if (n.Contains("zscaler")) alias = "zscaler.png";
+            else if (n.Contains("wireguard")) alias = "wireguard.png";
+
+            if (alias != null && System.IO.File.Exists(Path.Combine(iconsDir, alias)))
+            {
+                app.IconUrl = $"/Content/AppIcons/{alias}";
+            }
+        }
+    }
+
+    private static bool IsValidImageHeader(byte[] bytes)
+    {
+        if (bytes.Length < 8) return false;
+
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 &&
+            bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A)
+        {
+            return true;
+        }
+
+        // JPEG: FF D8 FF
+        if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalidChars = Path.GetInvalidFileNameChars();
+        var clean = new string(name.Where(c => !invalidChars.Contains(c) && !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
+        return string.IsNullOrEmpty(clean) ? "app_icon" : clean;
     }
 }

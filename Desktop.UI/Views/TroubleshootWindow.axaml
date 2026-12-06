@@ -3,82 +3,146 @@
         xmlns:views="clr-namespace:Zepwire.Desktop.UI.Views"
         x:Class="Zepwire.Desktop.UI.Views.TroubleshootWindow"
         x:DataType="views:TroubleshootWindow"
-        Title="Zepwire Diagnostics &amp; Troubleshoot"
-        Width="600" Height="450"
-        WindowStartupLocation="CenterScreen"
-        Background="#F8FAFC"
-        Foreground="#1E293B"
-        FontFamily="Inter, Segoe UI, sans-serif"
+        Title="Diagnostics &amp; Support"
+        Width="480" Height="530"
         CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource MacWindowBackgroundBrush}"
+        Foreground="{DynamicResource MacPrimaryTextBrush}"
+        FontFamily="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', Inter, 'Segoe UI', sans-serif"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="44"
+        ExtendClientAreaChromeHints="PreferSystemChrome, OSXThickTitleBar"
+        TransparencyLevelHint="Mica, AcrylicBlur"
         Icon="avares://Desktop.UI/Assets/ZepwireIcon.ico">
 
-  <Border Padding="20">
-    <Grid RowDefinitions="Auto, *, Auto">
-      <!-- Header -->
-      <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,16">
-        <TextBlock Text="System Diagnostics &amp; Troubleshoot" FontSize="18" FontWeight="SemiBold" Foreground="#0F172A"/>
-        <TextBlock Text="Review agent status, test network connections, and retrieve logs." FontSize="12" Foreground="#64748B"/>
-      </StackPanel>
+  <Grid RowDefinitions="44, *">
+    
+    <!-- Seamless Glass Titlebar Area (Traffic Light clearance & centered title, no bottom divider border) -->
+    <Border Grid.Row="0" Background="Transparent" BorderThickness="0">
+      <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
+        <TextBlock Grid.Column="1" Text="Diagnostics &amp; Support" FontSize="13" FontWeight="SemiBold" 
+                   Foreground="{DynamicResource MacPrimaryTextBrush}" HorizontalAlignment="Center"/>
+      </Grid>
+    </Border>
 
-      <!-- Main Info Area -->
-      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="16">
+    <!-- Scrollable Apple Inset-Grouped Body (Strict Horizontal Bounds) -->
+    <ScrollViewer Grid.Row="1" 
+                  HorizontalScrollBarVisibility="Disabled" 
+                  VerticalScrollBarVisibility="Auto">
+      <Border Padding="22, 10, 22, 18">
+        <StackPanel Spacing="14">
           
-          <!-- Section 1: Agent & Connection Status -->
-          <Border Background="White" CornerRadius="8" BorderBrush="#E2E8F0" BorderThickness="1" Padding="16">
-            <StackPanel Spacing="12">
-              <TextBlock Text="Agent Status" FontSize="13" FontWeight="SemiBold" Foreground="#334155"/>
-              
-              <Grid ColumnDefinitions="150, *" RowDefinitions="Auto, Auto, Auto">
-                <TextBlock Grid.Row="0" Grid.Column="0" Text="Service State:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center"/>
-                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <Ellipse Width="10" Height="10" Fill="#10B981" VerticalAlignment="Center"/>
-                  <TextBlock Text="Running (LocalSystem)" FontSize="12" FontWeight="Medium" Foreground="#0F172A" VerticalAlignment="Center"/>
+          <!-- Header Info -->
+          <StackPanel Spacing="3">
+            <TextBlock Text="Agent System Diagnostics" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource MacPrimaryTextBrush}"/>
+            <TextBlock Text="Inspect local daemon health, verify hub connectivity, and export diagnostic logs." FontSize="12" Foreground="{DynamicResource MacSecondaryTextBrush}" TextWrapping="Wrap"/>
+          </StackPanel>
+
+          <!-- Group 1: DAEMON STATUS -->
+          <StackPanel Spacing="5">
+            <TextBlock Text="DAEMON STATUS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" Margin="2,0,0,0"/>
+            
+            <Border Background="{DynamicResource MacCardBackgroundBrush}" 
+                    BorderBrush="{DynamicResource MacCardBorderBrush}" 
+                    BorderThickness="1" 
+                    CornerRadius="12" 
+                    ClipToBounds="True">
+              <StackPanel>
+                <!-- Service State -->
+                <Grid ColumnDefinitions="Auto, *" Margin="16, 10">
+                  <TextBlock Grid.Column="0" Text="Service State" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center" Margin="0, 0, 16, 0"/>
+                  <Border Grid.Column="1" HorizontalAlignment="Right" Background="#1E3A28" CornerRadius="12" Padding="10, 3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Ellipse Width="6" Height="6" Fill="#34C759" VerticalAlignment="Center"/>
+                      <TextBlock Text="Running (launchd daemon)" FontSize="11" FontWeight="Medium" Foreground="#4ADE80" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Border>
+                </Grid>
+
+                <Rectangle Height="1" Fill="{DynamicResource MacDividerBrush}"/>
+
+                <!-- Server Endpoint -->
+                <Grid ColumnDefinitions="Auto, *" Margin="16, 10">
+                  <TextBlock Grid.Column="0" Text="Server Endpoint" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center" Margin="0, 0, 16, 0"/>
+                  <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding ServerUrl}" FontSize="12" FontFamily="Consolas, SF Mono, Menlo, monospace" Foreground="{DynamicResource MacPrimaryTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+
+                <Rectangle Height="1" Fill="{DynamicResource MacDividerBrush}"/>
+
+                <!-- Device ID -->
+                <Grid ColumnDefinitions="Auto, *" Margin="16, 10">
+                  <TextBlock Grid.Column="0" Text="Device ID" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center" Margin="0, 0, 16, 0"/>
+                  <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding DeviceId}" FontSize="11" FontFamily="Consolas, SF Mono, Menlo, monospace" Foreground="#86868B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- Group 2: NETWORK & WEBSOCKET LINK -->
+          <StackPanel Spacing="5">
+            <TextBlock Text="NETWORK &amp; WEBSOCKET LINK" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" Margin="2,0,0,0"/>
+
+            <Border Background="{DynamicResource MacCardBackgroundBrush}" 
+                    BorderBrush="{DynamicResource MacCardBorderBrush}" 
+                    BorderThickness="1" 
+                    CornerRadius="12" 
+                    Padding="16, 11">
+              <Grid ColumnDefinitions="*, Auto">
+                <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center" Margin="0, 0, 12, 0">
+                  <TextBlock Text="SignalR Agent Hub" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MacPrimaryTextBrush}"/>
+                  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <Ellipse Width="6" Height="6" Fill="{Binding DiagnosticColor}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding DiagnosticResult}" FontSize="11" Foreground="{Binding DiagnosticColor}" FontWeight="Medium" VerticalAlignment="Center"/>
+                  </StackPanel>
                 </StackPanel>
 
-                <TextBlock Grid.Row="1" Grid.Column="0" Text="Server Endpoint:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Margin="0,8,0,0"/>
-                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ServerUrl}" FontSize="12" FontWeight="Medium" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,8,0,0"/>
-
-                <TextBlock Grid.Row="2" Grid.Column="0" Text="Device ID:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Margin="0,8,0,0"/>
-                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DeviceId}" FontSize="12" FontFamily="Consolas" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                <Button Grid.Column="1" Content="Test Connection" Click="TestConnection_Click" 
+                        Classes="MacSecondaryBtn" VerticalAlignment="Center" Height="28" Padding="12, 0" VerticalContentAlignment="Center"/>
               </Grid>
-            </StackPanel>
-          </Border>
+            </Border>
+          </StackPanel>
 
-          <!-- Section 2: Connection Tester -->
-          <Border Background="White" CornerRadius="8" BorderBrush="#E2E8F0" BorderThickness="1" Padding="16">
-            <StackPanel Spacing="12">
-              <TextBlock Text="Network Diagnostic Link" FontSize="13" FontWeight="SemiBold" Foreground="#334155"/>
-              
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Content="Run Connectivity Test" Click="TestConnection_Click" Background="#3B82F6" Foreground="White" CornerRadius="6" Padding="14,6" FontSize="12" FontWeight="Medium" Cursor="Hand"/>
-                <TextBlock Text="{Binding DiagnosticResult}" VerticalAlignment="Center" FontSize="12" Foreground="{Binding DiagnosticColor}" FontWeight="Medium"/>
-              </StackPanel>
-            </StackPanel>
-          </Border>
+          <!-- Group 3: DIAGNOSTIC ARCHIVES -->
+          <StackPanel Spacing="5">
+            <TextBlock Text="DIAGNOSTIC ARCHIVES" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" Margin="2,0,0,0"/>
 
-          <!-- Section 3: Log Management -->
-          <Border Background="White" CornerRadius="8" BorderBrush="#E2E8F0" BorderThickness="1" Padding="16">
-            <StackPanel Spacing="12">
-              <TextBlock Text="Agent Logs &amp; Event History" FontSize="13" FontWeight="SemiBold" Foreground="#334155"/>
-              <TextBlock Text="Export log files locally to review agent actions or send to support." FontSize="11" Foreground="#64748B"/>
-              
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Content="Show Logs Folder" Click="OpenLogsFolder_Click" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" Foreground="#334155" CornerRadius="6" Padding="14,6" FontSize="12" FontWeight="Medium" Cursor="Hand"/>
-                <Button Content="Compress &amp; Export Logs" Click="ExportLogs_Click" Background="#10B981" Foreground="White" CornerRadius="6" Padding="14,6" FontSize="12" FontWeight="Medium" Cursor="Hand"/>
+            <Border Background="{DynamicResource MacCardBackgroundBrush}" 
+                    BorderBrush="{DynamicResource MacCardBorderBrush}" 
+                    BorderThickness="1" 
+                    CornerRadius="12" 
+                    Padding="16, 14">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Export local daemon logs, uninstallation transcripts, and network telemetry for IT support tickets." 
+                           FontSize="12" Foreground="#AEAEB2" TextWrapping="Wrap" LineHeight="16"/>
+
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Click="OpenLogsFolder_Click" Classes="MacSecondaryBtn" Height="28" Padding="12, 0" VerticalContentAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Text="📁" FontSize="11" VerticalAlignment="Center"/>
+                      <TextBlock Text="Reveal in Finder" FontSize="12" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                  <Button Click="ExportLogs_Click" Classes="MacAccentBtn" Height="28" Padding="12, 0" VerticalContentAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <TextBlock Text="📦" FontSize="11" VerticalAlignment="Center"/>
+                      <TextBlock Text="Export Archive (.zip)" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+
+                <TextBlock Text="{Binding ExportStatus}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}" TextWrapping="Wrap" Margin="0, 4, 0, 0" IsVisible="{Binding HasExportStatus}"/>
               </StackPanel>
-              
-              <TextBlock Text="{Binding ExportStatus}" FontSize="11" Foreground="#64748B" Margin="0,4,0,0"/>
-            </StackPanel>
-          </Border>
+            </Border>
+          </StackPanel>
+
+          <!-- Done Button matching Apple Modal Sheet Layout -->
+          <Grid Margin="0, 2, 0, 0">
+            <Button Content="Done" Click="Close_Click" Classes="MacSecondaryBtn" HorizontalAlignment="Right" Height="28" Padding="20, 0" VerticalContentAlignment="Center"/>
+          </Grid>
 
         </StackPanel>
-      </ScrollViewer>
-
-      <!-- Footer Buttons -->
-      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12" Margin="0,16,0,0">
-        <Button Content="Close" Click="Close_Click" Background="#F1F5F9" Foreground="#334155" CornerRadius="6" Padding="16,8" FontSize="13" FontWeight="Medium" Cursor="Hand"/>
-      </StackPanel>
-    </Grid>
-  </Border>
+      </Border>
+    </ScrollViewer>
+  </Grid>
 </Window>

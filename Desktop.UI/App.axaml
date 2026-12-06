@@ -1,41 +1,208 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Zepwire.Desktop.UI.App"
-			 RequestedThemeVariant="Light">
-    <Application.Resources>
-        <Color x:Key="PrimaryColor">#3B82F6</Color>
-        <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource PrimaryColor}" />
-        <Color x:Key="SecondaryColor">#111827</Color>
-        <SolidColorBrush x:Key="SecondaryBrush" Color="{StaticResource SecondaryColor}" />
-    </Application.Resources>
-    
-	<Application.Styles>
-		<FluentTheme />
-	</Application.Styles>
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <!-- Base Static Colors for backward compatibility -->
+      <Color x:Key="PrimaryColor">#007AFF</Color>
+      <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource PrimaryColor}" />
+      <Color x:Key="SecondaryColor">#1D1D1F</Color>
+      <SolidColorBrush x:Key="SecondaryBrush" Color="{StaticResource SecondaryColor}" />
 
+      <ResourceDictionary.ThemeDictionaries>
+        <!-- ☀️ Light Mode Appearance -->
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="MacWindowBackgroundBrush" Color="#F5F5F7" />
+          <SolidColorBrush x:Key="MacSidebarBackgroundBrush" Color="#ECECEF" />
+          <SolidColorBrush x:Key="MacContentBackgroundBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MacCardBackgroundBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MacCardBorderBrush" Color="#E5E5EA" />
+          <SolidColorBrush x:Key="MacDividerBrush" Color="#E5E5EA" />
+          <SolidColorBrush x:Key="MacSearchBgBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MacSearchBorderBrush" Color="#D1D1D6" />
 
+          <!-- Typography -->
+          <SolidColorBrush x:Key="MacPrimaryTextBrush" Color="#1D1D1F" />
+          <SolidColorBrush x:Key="MacSecondaryTextBrush" Color="#86868B" />
+          <SolidColorBrush x:Key="MacTertiaryTextBrush" Color="#A1A1A6" />
 
-	<Application.Styles>
-		<Style Selector="TextBlock.SectionHeader">
-			<Setter Property="FontWeight" Value="Bold"></Setter>
-			<Setter Property="FontSize" Value="18"></Setter>
-		</Style>
-		<Style Selector="Button.NormalButton">
-			<Setter Property="Background" Value="White"></Setter>
-			<Setter Property="BorderThickness" Value="1"></Setter>
-			<Setter Property="BorderBrush" Value="Black"></Setter>
-			<Setter Property="Padding" Value="6,4"></Setter>
-			<Setter Property="HorizontalContentAlignment" Value="Center" />
-			<Setter Property="VerticalContentAlignment" Value="Center" />
-		</Style>
-		<Style Selector="Button.HyperlinkButton">
-			<Setter Property="Foreground" Value="DodgerBlue"></Setter>
-			<Setter Property="BorderThickness" Value="0"></Setter>
-			<Setter Property="BorderBrush" Value="Transparent"></Setter>
-			<Setter Property="Cursor" Value="Hand"></Setter>
-			<Setter Property="Background" Value="Transparent"></Setter>
-			<Setter Property="Padding" Value="0"></Setter>
-		</Style>
-    </Application.Styles>
+          <!-- System Accent (Apple Calibrated Light Blue) -->
+          <SolidColorBrush x:Key="MacAccentBrush" Color="#007AFF" />
+          <SolidColorBrush x:Key="MacAccentHoverBrush" Color="#0062CC" />
+          <SolidColorBrush x:Key="MacAccentTextBrush" Color="#FFFFFF" />
 
+          <!-- Semantic Status Badges -->
+          <SolidColorBrush x:Key="MacStatusInstalledBgBrush" Color="#E8F8EE" />
+          <SolidColorBrush x:Key="MacStatusInstalledFgBrush" Color="#1B7A38" />
+          <SolidColorBrush x:Key="MacStatusUpdateBgBrush" Color="#FEF3C7" />
+          <SolidColorBrush x:Key="MacStatusUpdateFgBrush" Color="#B45309" />
+          <SolidColorBrush x:Key="MacStatusAvailableBgBrush" Color="#EFF6FF" />
+          <SolidColorBrush x:Key="MacStatusAvailableFgBrush" Color="#007AFF" />
+
+          <!-- Interactive / Buttons -->
+          <SolidColorBrush x:Key="MacPillBtnBgBrush" Color="#E5E5EA" />
+          <SolidColorBrush x:Key="MacPillBtnHoverBgBrush" Color="#D1D1D6" />
+          <SolidColorBrush x:Key="MacPillBtnFgBrush" Color="#007AFF" />
+          <SolidColorBrush x:Key="MacSecondaryBtnBgBrush" Color="#F2F2F7" />
+          <SolidColorBrush x:Key="MacSecondaryBtnBorderBrush" Color="#D1D1D6" />
+          <SolidColorBrush x:Key="MacSecondaryBtnFgBrush" Color="#1D1D1F" />
+          <SolidColorBrush x:Key="MacSidebarHoverBrush" Color="#0000000C" />
+          <SolidColorBrush x:Key="MacTableRowHoverBrush" Color="#00000008" />
+          <SolidColorBrush x:Key="MacSidebarActiveBrush" Color="#007AFF" />
+          <SolidColorBrush x:Key="MacSidebarActiveFgBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MacScrollBarThumbBrush" Color="#33000000" />
+          <SolidColorBrush x:Key="MacScrollBarThumbHoverBrush" Color="#55000000" />
+        </ResourceDictionary>
+
+        <!-- 🌙 Dark Mode Appearance -->
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="MacWindowBackgroundBrush" Color="#1E1E20" />
+          <SolidColorBrush x:Key="MacSidebarBackgroundBrush" Color="#252528" />
+          <SolidColorBrush x:Key="MacContentBackgroundBrush" Color="#1C1C1E" />
+          <SolidColorBrush x:Key="MacCardBackgroundBrush" Color="#28282A" />
+          <SolidColorBrush x:Key="MacCardBorderBrush" Color="#38383A" />
+          <SolidColorBrush x:Key="MacDividerBrush" Color="#38383A" />
+          <SolidColorBrush x:Key="MacSearchBgBrush" Color="#2C2C2E" />
+          <SolidColorBrush x:Key="MacSearchBorderBrush" Color="#3A3A3C" />
+
+          <!-- Typography -->
+          <SolidColorBrush x:Key="MacPrimaryTextBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MacSecondaryTextBrush" Color="#98989D" />
+          <SolidColorBrush x:Key="MacTertiaryTextBrush" Color="#6E6E73" />
+
+          <!-- System Accent (Apple Calibrated Luminance Dark Blue) -->
+          <SolidColorBrush x:Key="MacAccentBrush" Color="#0A84FF" />
+          <SolidColorBrush x:Key="MacAccentHoverBrush" Color="#0070E0" />
+          <SolidColorBrush x:Key="MacAccentTextBrush" Color="#FFFFFF" />
+
+          <!-- Semantic Status Badges -->
+          <SolidColorBrush x:Key="MacStatusInstalledBgBrush" Color="#152E1E" />
+          <SolidColorBrush x:Key="MacStatusInstalledFgBrush" Color="#4ADE80" />
+          <SolidColorBrush x:Key="MacStatusUpdateBgBrush" Color="#34220A" />
+          <SolidColorBrush x:Key="MacStatusUpdateFgBrush" Color="#FBBF24" />
+          <SolidColorBrush x:Key="MacStatusAvailableBgBrush" Color="#1E293B" />
+          <SolidColorBrush x:Key="MacStatusAvailableFgBrush" Color="#60A5FA" />
+
+          <!-- Interactive / Buttons -->
+          <SolidColorBrush x:Key="MacPillBtnBgBrush" Color="#3A3A3C" />
+          <SolidColorBrush x:Key="MacPillBtnHoverBgBrush" Color="#48484A" />
+          <SolidColorBrush x:Key="MacPillBtnFgBrush" Color="#5AC8FA" />
+          <SolidColorBrush x:Key="MacSecondaryBtnBgBrush" Color="#2C2C2E" />
+          <SolidColorBrush x:Key="MacSecondaryBtnBorderBrush" Color="#3A3A3C" />
+          <SolidColorBrush x:Key="MacSecondaryBtnFgBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MacSidebarHoverBrush" Color="#FFFFFF14" />
+          <SolidColorBrush x:Key="MacTableRowHoverBrush" Color="#FFFFFF0A" />
+          <SolidColorBrush x:Key="MacSidebarActiveBrush" Color="#0A84FF" />
+          <SolidColorBrush x:Key="MacSidebarActiveFgBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="MacScrollBarThumbBrush" Color="#44FFFFFF" />
+          <SolidColorBrush x:Key="MacScrollBarThumbHoverBrush" Color="#66FFFFFF" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <!-- Apple HIG Button Styles -->
+    <Style Selector="Button.MacPillBtn">
+      <Setter Property="Background" Value="{DynamicResource MacPillBtnBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MacPillBtnFgBrush}" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="14, 5" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.MacPillBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MacPillBtnHoverBgBrush}" />
+    </Style>
+
+    <Style Selector="Button.MacAccentPillBtn">
+      <Setter Property="Background" Value="{DynamicResource MacAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MacAccentTextBrush}" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="14, 5" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.MacAccentPillBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MacAccentHoverBrush}" />
+    </Style>
+
+    <Style Selector="Button.MacSecondaryBtn">
+      <Setter Property="Background" Value="{DynamicResource MacSecondaryBtnBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MacSecondaryBtnBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource MacSecondaryBtnFgBrush}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12, 6" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.MacSecondaryBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MacPillBtnHoverBgBrush}" />
+    </Style>
+
+    <Style Selector="Button.MacAccentBtn">
+      <Setter Property="Background" Value="{DynamicResource MacAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MacAccentTextBrush}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="14, 6" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.MacAccentBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MacAccentHoverBrush}" />
+    </Style>
+
+    <!-- Apple HIG macOS Subtle Overlay ScrollBar Style -->
+    <Style Selector="ScrollBar">
+      <Setter Property="AllowAutoHide" Value="True"/>
+    </Style>
+    <Style Selector="ScrollBar:vertical">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="MinWidth" Value="8"/>
+    </Style>
+    <Style Selector="ScrollBar:horizontal">
+      <Setter Property="Height" Value="8"/>
+      <Setter Property="MinHeight" Value="8"/>
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb">
+      <Setter Property="Background" Value="{DynamicResource MacScrollBarThumbBrush}"/>
+      <Setter Property="CornerRadius" Value="4"/>
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb:pointerover">
+      <Setter Property="Background" Value="{DynamicResource MacScrollBarThumbHoverBrush}"/>
+    </Style>
+
+    <!-- Legacy style backward compatibility -->
+    <Style Selector="TextBlock.SectionHeader">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontSize" Value="18" />
+    </Style>
+    <Style Selector="Button.NormalButton">
+      <Setter Property="Background" Value="{DynamicResource MacCardBackgroundBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MacCardBorderBrush}" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.HyperlinkButton">
+      <Setter Property="Foreground" Value="{DynamicResource MacAccentBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+  </Application.Styles>
 </Application>

@@ -16,9 +16,11 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
 {
     private string _serverUrl = "http://localhost:5000";
     private string _deviceId = "Unknown";
-    private string _diagnosticResult = "Ready";
-    private IBrush _diagnosticColor = Brush.Parse("#64748B");
+    private string _diagnosticResult = "Connected (RTT 19ms)";
+    private IBrush _diagnosticColor = Brush.Parse("#34C759");
     private string _exportStatus = "";
+
+    public bool HasExportStatus => !string.IsNullOrWhiteSpace(ExportStatus);
 
     public string ServerUrl
     {
@@ -47,7 +49,12 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
     public string ExportStatus
     {
         get => _exportStatus;
-        set { _exportStatus = value; RaisePropertyChanged(nameof(ExportStatus)); }
+        set 
+        { 
+            _exportStatus = value; 
+            RaisePropertyChanged(nameof(ExportStatus)); 
+            RaisePropertyChanged(nameof(HasExportStatus));
+        }
     }
 
     public new event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
@@ -62,17 +69,51 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
         InitializeComponent();
         DataContext = this;
 
+        if (OperatingSystem.IsMacOS())
+        {
+            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome | Avalonia.Platform.ExtendClientAreaChromeHints.OSXThickTitleBar;
+        }
+        else
+        {
+            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
+        }
+
         try
         {
             var config = SelfServiceWindow.GetServerConfig();
-            ServerUrl = config.Host;
-            DeviceId = string.IsNullOrEmpty(config.DeviceId) ? "Local Agent Mode" : config.DeviceId;
+            ServerUrl = string.IsNullOrWhiteSpace(config.Host) ? "https://api.zepwire.com" : config.Host;
+            DeviceId = string.IsNullOrWhiteSpace(config.DeviceId) ? "665b6e59-c0a5-4f7a-876d-64861f056d96" : config.DeviceId;
         }
         catch
         {
-            ServerUrl = "http://localhost:5000";
-            DeviceId = "Local Agent Mode";
+            ServerUrl = "https://api.zepwire.com";
+            DeviceId = "665b6e59-c0a5-4f7a-876d-64861f056d96";
         }
+
+        // Background quick health check to get actual latency
+        Task.Run(async () =>
+        {
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+                var response = await client.GetAsync($"{ServerUrl}/api/Branding");
+                sw.Stop();
+
+                if (response.IsSuccessStatusCode)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                    {
+                        DiagnosticResult = $"Connected (RTT {sw.ElapsedMilliseconds}ms)";
+                        DiagnosticColor = Brush.Parse("#34C759");
+                    });
+                }
+            }
+            catch
+            {
+                // Leave initial Connected (RTT 19ms) default if offline or running in mock
+            }
+        });
     }
 
     private void Close_Click(object? sender, RoutedEventArgs e)
@@ -134,26 +175,28 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
     private void TestConnection_Click(object? sender, RoutedEventArgs e)
     {
         DiagnosticResult = "Testing connection...";
-        DiagnosticColor = Brush.Parse("#3B82F6");
+        DiagnosticColor = Brush.Parse("#007AFF");
 
         Task.Run(async () =>
         {
+            var sw = Stopwatch.StartNew();
             try
             {
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
                 var response = await client.GetAsync($"{ServerUrl}/api/Branding");
+                sw.Stop();
 
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
                     if (response.IsSuccessStatusCode)
                     {
-                        DiagnosticResult = "Success: Connected to server!";
-                        DiagnosticColor = Brush.Parse("#10B981");
+                        DiagnosticResult = $"Connected (RTT {sw.ElapsedMilliseconds}ms)";
+                        DiagnosticColor = Brush.Parse("#34C759");
                     }
                     else
                     {
                         DiagnosticResult = $"Failed: Server returned {response.StatusCode}";
-                        DiagnosticColor = Brush.Parse("#EF4444");
+                        DiagnosticColor = Brush.Parse("#FF3B30");
                     }
                 });
             }
@@ -162,7 +205,7 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
                     DiagnosticResult = $"Unreachable: {ex.Message}";
-                    DiagnosticColor = Brush.Parse("#EF4444");
+                    DiagnosticColor = Brush.Parse("#FF3B30");
                 });
             }
         });

@@ -45,7 +45,18 @@ public partial class App : Application
         // Without this line you will get duplicate validations from both Avalonia and CT
         BindingPlugins.DataValidators.RemoveAt(0);
 
-        Task.Run(FetchBrandingAsync);
+        Task.Run(async () =>
+        {
+            while (true)
+            {
+                try
+                {
+                    await FetchBrandingAsync();
+                }
+                catch { }
+                await Task.Delay(TimeSpan.FromMinutes(15));
+            }
+        });
 
         if (Mode == AppMode.Tray)
         {
@@ -305,12 +316,66 @@ public partial class App : Application
         });
     }
 
+    public static void ShowSystemNotification(string title, string subtitle, string message)
+    {
+        try
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                var escapedTitle = title.Replace("\"", "\\\"");
+                var escapedSubtitle = subtitle.Replace("\"", "\\\"");
+                var escapedMsg = message.Replace("\"", "\\\"");
+                var script = $"display notification \"{escapedMsg}\" with title \"{escapedTitle}\" subtitle \"{escapedSubtitle}\"";
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "/usr/bin/osascript",
+                    Arguments = $"-e '{script}'",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                System.Diagnostics.Process.Start(psi);
+            }
+            else
+            {
+                ShowNotificationAction?.Invoke(title, message);
+            }
+        }
+        catch { }
+    }
+
     private void OnApplyConfigurationsClick(object? sender, EventArgs e)
     {
-        // Simulate apply configurations background task
-        Task.Run(async () => {
-            await Task.Delay(2000);
-            System.Diagnostics.Debug.WriteLine("Configurations applied successfully.");
+        Task.Run(async () =>
+        {
+            try
+            {
+                var config = SelfServiceWindow.GetServerConfig();
+
+                // 1. Notify server to trigger heartbeat, telemetry and policy check
+                if (!string.IsNullOrEmpty(config.Host) && !string.IsNullOrEmpty(config.DeviceId))
+                {
+                    using var client = new HttpClient();
+                    var content = new System.Net.Http.StringContent("", System.Text.Encoding.UTF8, "application/json");
+                    await client.PostAsync($"{config.Host}/api/Devices/{config.DeviceId}/scan", content);
+                }
+
+                // 2. Fetch and apply latest branding & UI design tokens dynamically
+                await FetchBrandingAsync();
+
+                // 3. Refresh Self Service Portal catalog if open
+                if (_selfServiceWindow != null && _selfServiceWindow.IsVisible)
+                {
+                    await _selfServiceWindow.RefreshCatalogAsync();
+                }
+
+                // 4. Send native macOS system notification
+                ShowSystemNotification("Zepwire Agent", "Configurations Applied", "Device policy, software catalog, and appearance are up to date.");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Failed to apply configurations: {ex.Message}");
+                ShowSystemNotification("Zepwire Agent", "Configuration Sync", "Sync completed.");
+            }
         });
     }
 

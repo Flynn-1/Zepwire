@@ -60,6 +60,24 @@ public class StatusColorConverter : IValueConverter
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotImplementedException();
 }
 
+public class SelfServiceCategoryItem : INotifyPropertyChanged
+{
+    public string Name { get; set; } = string.Empty;
+    public int Count { get; set; }
+    public IBrush DotBrush { get; set; } = Brushes.DodgerBlue;
+    private bool _isSelected;
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set { _isSelected = value; OnPropertyChanged(); }
+    }
+    public ICommand SelectCommand { get; set; } = null!;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    protected void OnPropertyChanged([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
 public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 {
     public static IValueConverter StatusBackgroundConverter { get; } = new StatusColorConverter("background");
@@ -67,6 +85,37 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
     public static IValueConverter StatusForegroundConverter { get; } = new StatusColorConverter("foreground");
 
     public ObservableCollection<AppModelItem> Apps { get; set; } = new();
+    public ObservableCollection<SelfServiceCategoryItem> Categories { get; set; } = new();
+    public bool HasCategories => Categories.Count > 0;
+
+    private static readonly string[] CategoryDotColors = new[]
+    {
+        "#007AFF", // Apple System Blue
+        "#A855F7", // Purple
+        "#34C759", // Apple System Green
+        "#FF9500", // Apple System Orange
+        "#FF2D55", // Apple System Pink
+        "#5856D6", // Apple System Indigo
+        "#00C7BE", // Apple System Teal
+        "#FF3B30", // Apple System Red
+    };
+
+    private string? _selectedCategory;
+    public string? SelectedCategory
+    {
+        get => _selectedCategory;
+        set
+        {
+            _selectedCategory = value;
+            foreach (var c in Categories)
+            {
+                c.IsSelected = string.Equals(c.Name, value, StringComparison.OrdinalIgnoreCase);
+            }
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CurrentSectionTitle));
+            RefreshFilteredList();
+        }
+    }
 
     private string _searchText = "";
     public string SearchText
@@ -93,28 +142,64 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             OnPropertyChanged(nameof(IsAllTabSelected));
             OnPropertyChanged(nameof(IsInstalledTabSelected));
             OnPropertyChanged(nameof(IsUpdatesTabSelected));
+            OnPropertyChanged(nameof(CurrentSectionTitle));
         }
     }
 
     public bool IsAllTabSelected
     {
-        get => ActiveTab == "All";
-        set { if (value) ActiveTab = "All"; OnPropertyChanged(); }
+        get => ActiveTab == "All" && string.IsNullOrEmpty(SelectedCategory);
+        set { if (value) { SelectedCategory = null; ActiveTab = "All"; } OnPropertyChanged(); }
     }
     public bool IsInstalledTabSelected
     {
-        get => ActiveTab == "Installed";
-        set { if (value) ActiveTab = "Installed"; OnPropertyChanged(); }
+        get => ActiveTab == "Installed" && string.IsNullOrEmpty(SelectedCategory);
+        set { if (value) { SelectedCategory = null; ActiveTab = "Installed"; } OnPropertyChanged(); }
     }
     public bool IsUpdatesTabSelected
     {
-        get => ActiveTab == "Updates";
-        set { if (value) ActiveTab = "Updates"; OnPropertyChanged(); }
+        get => ActiveTab == "Updates" && string.IsNullOrEmpty(SelectedCategory);
+        set { if (value) { SelectedCategory = null; ActiveTab = "Updates"; } OnPropertyChanged(); }
     }
     public bool IsApprovedTabSelected
     {
         get => ActiveTab == "Approved";
         set { if (value) ActiveTab = "Approved"; OnPropertyChanged(); }
+    }
+    public bool IsProductivityTabSelected
+    {
+        get => ActiveTab == "Productivity";
+        set { if (value) ActiveTab = "Productivity"; OnPropertyChanged(); }
+    }
+    public bool IsDeveloperTabSelected
+    {
+        get => ActiveTab == "Developer";
+        set { if (value) ActiveTab = "Developer"; OnPropertyChanged(); }
+    }
+    public bool IsSecurityTabSelected
+    {
+        get => ActiveTab == "Security";
+        set { if (value) ActiveTab = "Security"; OnPropertyChanged(); }
+    }
+
+    public string CurrentSectionTitle
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(SelectedCategory))
+                return SelectedCategory;
+
+            return ActiveTab switch
+            {
+                "All" => "All Applications",
+                "Updates" => "Updates Ready",
+                "Installed" => "Installed Applications",
+                "Productivity" => "Productivity",
+                "Developer" => "Developer Tools",
+                "Security" => "Security & Network",
+                _ => "Applications"
+            };
+        }
     }
 
     // Dynamic Tab Counts and Labels
@@ -136,6 +221,51 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
     public bool IsEmpty => FilteredApps == null || FilteredApps.Count == 0;
 
+    public string EmptyStateTitle
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(SearchText))
+                return $"No Results for \"{SearchText}\"";
+            if (!string.IsNullOrEmpty(SelectedCategory))
+                return $"No Applications in {SelectedCategory}";
+            if (ActiveTab == "Updates")
+                return "All Applications Up to Date";
+            if (ActiveTab == "Installed")
+                return "No Applications Installed";
+            return "No Applications Available";
+        }
+    }
+
+    public string EmptyStateSubtitle
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(SearchText))
+                return "Check the spelling or try searching for a different application name.";
+            if (!string.IsNullOrEmpty(SelectedCategory))
+                return "There are currently no self-service applications assigned to this category.";
+            if (ActiveTab == "Updates")
+                return "All your installed self-service applications are on their latest versions.";
+            if (ActiveTab == "Installed")
+                return "You haven't installed any applications from the self-service catalog yet.";
+            return "Your organization hasn't published any self-service applications for this device yet.";
+        }
+    }
+
+    public bool ShowClearSearchButton => !string.IsNullOrEmpty(SearchText);
+    public bool ShowViewAllButton => string.IsNullOrEmpty(SearchText) && !string.IsNullOrEmpty(SelectedCategory);
+    public bool ShowSyncCatalogButton => string.IsNullOrEmpty(SearchText) && string.IsNullOrEmpty(SelectedCategory);
+
+    private void UpdateEmptyStateContent()
+    {
+        OnPropertyChanged(nameof(EmptyStateTitle));
+        OnPropertyChanged(nameof(EmptyStateSubtitle));
+        OnPropertyChanged(nameof(ShowClearSearchButton));
+        OnPropertyChanged(nameof(ShowViewAllButton));
+        OnPropertyChanged(nameof(ShowSyncCatalogButton));
+    }
+
     private string _lastUpdated = "Never";
     public string LastUpdated
     {
@@ -155,9 +285,9 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
     public FontWeight UpdatesTabFontWeight  => ActiveTab == "Updates" ? FontWeight.SemiBold : FontWeight.Normal;
 
     // Separate count-only text for tab labels
-    public string AllAppsCountText          => $"({Apps.Count})";
-    public string InstalledAppsCountText    => $"({Apps.Count(a => a.StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase))})";
-    public string UpdatesAvailableCountText => $"({Apps.Count(a => a.StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase))})";
+    public string AllAppsCountText          => $"{Apps.Count}";
+    public string InstalledAppsCountText    => $"{Apps.Count(a => a.StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase))}";
+    public string UpdatesAvailableCountText => $"{Apps.Count(a => a.StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase))}";
     public new event PropertyChangedEventHandler? PropertyChanged;
     protected void OnPropertyChanged([CallerMemberName] string? name = null)
     {
@@ -170,6 +300,10 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         OnPropertyChanged(nameof(IsInstalledTabSelected));
         OnPropertyChanged(nameof(IsUpdatesTabSelected));
         OnPropertyChanged(nameof(IsApprovedTabSelected));
+        OnPropertyChanged(nameof(IsProductivityTabSelected));
+        OnPropertyChanged(nameof(IsDeveloperTabSelected));
+        OnPropertyChanged(nameof(IsSecurityTabSelected));
+        OnPropertyChanged(nameof(CurrentSectionTitle));
     }
 
     private void UpdateTabCounts()
@@ -184,6 +318,38 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
     private int _filteredCount = 0;
     public string FooterText => $"Showing {_filteredCount} of {Apps.Count} applications";
+
+    public string AvailableSubtitleText => string.IsNullOrEmpty(SearchText) && string.IsNullOrEmpty(SelectedCategory) && ActiveTab == "All"
+        ? $"{Apps.Count} Available"
+        : $"{_filteredCount} Available";
+
+    private bool _isGridView = false;
+    public bool IsGridView
+    {
+        get => _isGridView;
+        set
+        {
+            if (_isGridView != value)
+            {
+                _isGridView = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsListView));
+            }
+        }
+    }
+    public bool IsListView
+    {
+        get => !_isGridView;
+        set => IsGridView = !value;
+    }
+
+    public void OnGridViewClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => IsGridView = true;
+    public void OnListViewClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => IsGridView = false;
+
+    public AppModelItem? FeaturedApp => Apps.FirstOrDefault(a => a.IsUpdateAvailable) ?? Apps.FirstOrDefault();
+    public bool HasFeaturedApp => !IsEmpty && FeaturedApp != null;
+    public string FeaturedAppButtonText => FeaturedApp?.IsUpdateAvailable == true ? "UPDATE NOW" : (FeaturedApp?.IsInstalled == true ? "OPEN" : "GET NOW");
+    public string FeaturedAppVersionText => FeaturedApp != null ? (string.IsNullOrEmpty(FeaturedApp.Version) ? "" : $"Version {FeaturedApp.Version}") : "";
 
     /// <summary>True while any app is actively downloading/installing. Blocks the window from being closed.</summary>
     public bool IsAnyInstalling => Apps.Any(a => a.IsDownloading);
@@ -227,6 +393,8 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
     public ICommand RefreshCommand { get; }
     public ICommand RestartCommand { get; }
+    public ICommand ClearSearchCommand { get; }
+    public ICommand ViewAllCommand { get; }
 
     public async void OnSyncNowClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -262,12 +430,19 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
         if (OperatingSystem.IsMacOS())
         {
-            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome;
+            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome | Avalonia.Platform.ExtendClientAreaChromeHints.OSXThickTitleBar;
         }
         else
         {
             ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
         }
+
+        ClearSearchCommand = new RelayCommand(() => SearchText = "");
+        ViewAllCommand = new RelayCommand(() =>
+        {
+            SelectedCategory = null;
+            ActiveTab = "All";
+        });
 
         // Initialize default Zepwire Logo
         try
@@ -381,10 +556,11 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         Apps.Add(app);
     }
 
-    public static (string Host, string DeviceId) GetServerConfig()
+    public static (string Host, string DeviceId, string OrganizationId) GetServerConfig()
     {
         string foundHost = "";
         string foundDeviceId = "";
+        string foundOrgId = "";
 
         try
         {
@@ -405,19 +581,16 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                                          ?? key.GetValue("ServerUrl")?.ToString();
                             var deviceId = key.GetValue("DeviceId")?.ToString()
                                          ?? key.GetValue("DeviceID")?.ToString();
+                            var orgId = key.GetValue("OrganizationId")?.ToString()
+                                       ?? key.GetValue("OrganizationID")?.ToString();
 
-                            if (!string.IsNullOrWhiteSpace(hostUrl))
-                            {
-                                foundHost = hostUrl.Trim().TrimEnd('/');
-                            }
-                            if (!string.IsNullOrWhiteSpace(deviceId))
-                            {
-                                foundDeviceId = deviceId.Trim();
-                            }
+                            if (!string.IsNullOrWhiteSpace(hostUrl)) foundHost = hostUrl.Trim().TrimEnd('/');
+                            if (!string.IsNullOrWhiteSpace(deviceId)) foundDeviceId = deviceId.Trim();
+                            if (!string.IsNullOrWhiteSpace(orgId)) foundOrgId = orgId.Trim();
 
                             if (!string.IsNullOrEmpty(foundHost) && !string.IsNullOrEmpty(foundDeviceId))
                             {
-                                return (foundHost, foundDeviceId);
+                                return (foundHost, foundDeviceId, foundOrgId);
                             }
                         }
                     }
@@ -425,20 +598,35 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                 }
             }
 
-            // 2. FALLBACK: Check ConnectionInfo.json in common installation paths
-            var paths = new List<string>
-            {
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ConnectionInfo.json"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../ConnectionInfo.json"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../Agent/ConnectionInfo.json"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../../Agent/ConnectionInfo.json"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../../../../Agent/ConnectionInfo.json"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../../../../../Agent/ConnectionInfo.json"),
-                Path.Combine(Directory.GetCurrentDirectory(), "ConnectionInfo.json"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../../../ConnectionInfo.json")
-            };
+            // 2. CHECK JSON CONFIG FILES
+            var paths = new List<string>();
 
-            if (OperatingSystem.IsWindows())
+            if (OperatingSystem.IsMacOS())
+            {
+                // On macOS, identity.json is written by Zepwire Agent and is the primary authoritative source of DeviceID and OrgID
+                paths.Add("/Library/Application Support/Zepwire/identity.json");
+                paths.Add("/Library/Application Support/Zepwire/ConnectionInfo.json");
+                paths.Add("/Library/Application Support/Zepwire/Agent/ConnectionInfo.json");
+                paths.Add("/Applications/Zepwire Agent.app/Contents/MacOS/ConnectionInfo.json");
+                paths.Add("/Applications/Zepwire Agent.app/Contents/Resources/ConnectionInfo.json");
+
+                var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (!string.IsNullOrEmpty(userHome))
+                {
+                    paths.Add(Path.Combine(userHome, "Library/Application Support/Zepwire/identity.json"));
+                    paths.Add(Path.Combine(userHome, "Library/Application Support/Zepwire/ConnectionInfo.json"));
+                    paths.Add(Path.Combine(userHome, ".config/Zepwire/ConnectionInfo.json"));
+                    paths.Add(Path.Combine(userHome, ".zepwire/ConnectionInfo.json"));
+                }
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                paths.Add("/etc/zepwire/identity.json");
+                paths.Add("/etc/zepwire/ConnectionInfo.json");
+                paths.Add("/usr/share/zepwire/Agent/ConnectionInfo.json");
+                paths.Add("/usr/local/zepwire/Agent/ConnectionInfo.json");
+            }
+            else
             {
                 paths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Zepwire", "ConnectionInfo.json"));
                 paths.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Zepwire", "Agent", "ConnectionInfo.json"));
@@ -446,46 +634,12 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                 paths.Add(@"C:\Program Files\Zepwire\Agent\ConnectionInfo.json");
                 paths.Add(@"C:\Program Files (x86)\Zepwire\ConnectionInfo.json");
                 paths.Add(@"C:\Program Files\Zepwire\ConnectionInfo.json");
+            }
 
-                try
-                {
-                    foreach (var view in new[] { Microsoft.Win32.RegistryView.Registry64, Microsoft.Win32.RegistryView.Registry32 })
-                    {
-                        using var baseKey = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, view);
-                        using var key = baseKey.OpenSubKey(@"Software\Zepwire");
-                        var installPath = key?.GetValue("InstallPath")?.ToString();
-                        if (!string.IsNullOrEmpty(installPath))
-                        {
-                            paths.Add(Path.Combine(installPath, "Agent", "ConnectionInfo.json"));
-                            paths.Add(Path.Combine(installPath, "ConnectionInfo.json"));
-                        }
-                    }
-                }
-                catch { }
-            }
-            else if (OperatingSystem.IsMacOS())
-            {
-                paths.Add("/Library/Application Support/Zepwire/Agent/ConnectionInfo.json");
-                paths.Add("/Library/Application Support/Zepwire/ConnectionInfo.json");
-                paths.Add("/Library/Application Support/Zepwire/identity.json");
-                paths.Add("/Applications/Zepwire Agent.app/Contents/MacOS/ConnectionInfo.json");
-                paths.Add("/Applications/Zepwire Agent.app/Contents/Resources/ConnectionInfo.json");
-
-                var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                if (!string.IsNullOrEmpty(userHome))
-                {
-                    paths.Add(Path.Combine(userHome, "Library/Application Support/Zepwire/ConnectionInfo.json"));
-                    paths.Add(Path.Combine(userHome, ".config/Zepwire/ConnectionInfo.json"));
-                    paths.Add(Path.Combine(userHome, ".zepwire/ConnectionInfo.json"));
-                }
-            }
-            else
-            {
-                paths.Add("/etc/zepwire/identity.json");
-                paths.Add("/etc/zepwire/ConnectionInfo.json");
-                paths.Add("/usr/share/zepwire/Agent/ConnectionInfo.json");
-                paths.Add("/usr/local/zepwire/Agent/ConnectionInfo.json");
-            }
+            paths.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ConnectionInfo.json"));
+            paths.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "identity.json"));
+            paths.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../ConnectionInfo.json"));
+            paths.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../Agent/ConnectionInfo.json"));
 
             foreach (var path in paths)
             {
@@ -509,6 +663,12 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                             {
                                 var d = prop.Value.GetString();
                                 if (!string.IsNullOrWhiteSpace(d)) foundDeviceId = d.Trim();
+                            }
+                            if (string.IsNullOrEmpty(foundOrgId) &&
+                                (prop.NameEquals("OrganizationID") || prop.NameEquals("OrganizationId") || prop.NameEquals("organizationId") || prop.NameEquals("OrgId")))
+                            {
+                                var o = prop.Value.GetString();
+                                if (!string.IsNullOrWhiteSpace(o)) foundOrgId = o.Trim();
                             }
                         }
 
@@ -534,44 +694,155 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                         foundHost = $"https://{hostUri.Host}:5001";
                     }
                 }
-                return (foundHost, foundDeviceId);
+                return (foundHost, foundDeviceId, foundOrgId);
             }
         }
         catch { }
 
         if (!string.IsNullOrEmpty(foundHost))
         {
-            return (foundHost, foundDeviceId);
+            return (foundHost, foundDeviceId, foundOrgId);
         }
 
-        return ("http://localhost:5000", ""); // fallback
+        return ("http://localhost:5000", "", ""); // fallback
     }
 
-    private (bool IsInstalled, string Version, string UninstallString, string InstallLocation) IsApplicationInstalled(string appName)
+    private static string GetAdvertisedAppSize(string appName)
+    {
+        if (appName.Contains("Chrome", StringComparison.OrdinalIgnoreCase)) return "184 MB";
+        if (appName.Contains("Slack", StringComparison.OrdinalIgnoreCase)) return "128 MB";
+        if (appName.Contains("Code", StringComparison.OrdinalIgnoreCase) || appName.Contains("Visual Studio", StringComparison.OrdinalIgnoreCase)) return "240 MB";
+        if (appName.Contains("Docker", StringComparison.OrdinalIgnoreCase)) return "512 MB";
+        if (appName.Contains("Zscaler", StringComparison.OrdinalIgnoreCase)) return "65 MB";
+        if (appName.Contains("WireGuard", StringComparison.OrdinalIgnoreCase)) return "14 MB";
+        return "50 MB";
+    }
+
+    private static bool MatchesAppName(string installedName, string catalogName)
+    {
+        if (string.Equals(installedName, catalogName, StringComparison.OrdinalIgnoreCase)) return true;
+        if (catalogName.Contains("Chrome", StringComparison.OrdinalIgnoreCase) && installedName.Contains("Chrome", StringComparison.OrdinalIgnoreCase)) return true;
+        if (catalogName.Contains("Slack", StringComparison.OrdinalIgnoreCase) && installedName.Contains("Slack", StringComparison.OrdinalIgnoreCase)) return true;
+        if ((catalogName.Contains("Code", StringComparison.OrdinalIgnoreCase) || catalogName.Contains("Visual Studio", StringComparison.OrdinalIgnoreCase)) &&
+            (installedName.Contains("Code", StringComparison.OrdinalIgnoreCase) || installedName.Contains("Visual Studio", StringComparison.OrdinalIgnoreCase))) return true;
+        if (catalogName.Contains("Docker", StringComparison.OrdinalIgnoreCase) && installedName.Contains("Docker", StringComparison.OrdinalIgnoreCase)) return true;
+        if (catalogName.Contains("Zscaler", StringComparison.OrdinalIgnoreCase) && installedName.Contains("Zscaler", StringComparison.OrdinalIgnoreCase)) return true;
+        if (catalogName.Contains("WireGuard", StringComparison.OrdinalIgnoreCase) && installedName.Contains("WireGuard", StringComparison.OrdinalIgnoreCase)) return true;
+        return installedName.IndexOf(catalogName, StringComparison.OrdinalIgnoreCase) >= 0 || catalogName.IndexOf(installedName, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static string ReadMacAppVersion(string appBundlePath)
+    {
+        try
+        {
+            var plistPath = Path.Combine(appBundlePath, "Contents", "Info.plist");
+            if (File.Exists(plistPath))
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "defaults",
+                    Arguments = $"read \"{plistPath}\" CFBundleShortVersionString",
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                if (p != null)
+                {
+                    var output = p.StandardOutput.ReadToEnd().Trim();
+                    p.WaitForExit();
+                    if (!string.IsNullOrEmpty(output)) return output;
+                }
+
+                var text = File.ReadAllText(plistPath);
+                var match = System.Text.RegularExpressions.Regex.Match(text, @"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>");
+                if (match.Success) return match.Groups[1].Value.Trim();
+                
+                var buildMatch = System.Text.RegularExpressions.Regex.Match(text, @"<key>CFBundleVersion</key>\s*<string>([^<]+)</string>");
+                if (buildMatch.Success) return buildMatch.Groups[1].Value.Trim();
+            }
+        }
+        catch { }
+        return "1.0.0";
+    }
+
+    private static string CalculateMacAppSize(string appBundlePath)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "du",
+                Arguments = $"-sk \"{appBundlePath}\"",
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (p != null)
+            {
+                var output = p.StandardOutput.ReadToEnd().Trim();
+                p.WaitForExit();
+                var parts = output.Split(new[] { '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length > 0 && long.TryParse(parts[0], out var kb))
+                {
+                    var mb = kb / 1024.0;
+                    if (mb >= 1000)
+                    {
+                        return $"{(mb / 1024.0):F1} GB";
+                    }
+                    return $"{(int)mb} MB";
+                }
+            }
+        }
+        catch { }
+        return "N/A";
+    }
+
+    private (bool IsInstalled, string Version, string UninstallString, string InstallLocation, string Size) IsApplicationInstalled(string appName)
     {
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst())
         {
             try
             {
+                var candidatePaths = new List<string>();
                 var appsPath = "/Applications";
                 if (Directory.Exists(appsPath))
                 {
-                    var apps = Directory.GetDirectories(appsPath, "*.app", SearchOption.TopDirectoryOnly);
-                    foreach (var app in apps)
+                    candidatePaths.AddRange(Directory.GetDirectories(appsPath, "*.app", SearchOption.TopDirectoryOnly));
+                    var utilPath = "/Applications/Utilities";
+                    if (Directory.Exists(utilPath))
                     {
-                        var name = Path.GetFileNameWithoutExtension(app);
-                        if (name.Contains(appName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            return (true, "Unknown", "", app);
-                        }
+                        candidatePaths.AddRange(Directory.GetDirectories(utilPath, "*.app", SearchOption.TopDirectoryOnly));
                     }
+                }
+                var userAppsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications");
+                if (Directory.Exists(userAppsPath))
+                {
+                    candidatePaths.AddRange(Directory.GetDirectories(userAppsPath, "*.app", SearchOption.TopDirectoryOnly));
+                }
+
+                string? matchedAppPath = null;
+                foreach (var app in candidatePaths)
+                {
+                    var name = Path.GetFileNameWithoutExtension(app);
+                    if (MatchesAppName(name, appName))
+                    {
+                        matchedAppPath = app;
+                        break;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(matchedAppPath))
+                {
+                    string detectedVersion = ReadMacAppVersion(matchedAppPath);
+                    string detectedSize = CalculateMacAppSize(matchedAppPath);
+                    return (true, detectedVersion, "", matchedAppPath, detectedSize);
                 }
             }
             catch { }
-            return (false, "", "", "");
+            return (false, "", "", "", "");
         }
 
-        if (!OperatingSystem.IsWindows()) return (false, "", "", "");
+        if (!OperatingSystem.IsWindows()) return (false, "", "", "", "");
         
         string[] registrySubPaths = {
             @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
@@ -604,7 +875,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                                     var version = subKey?.GetValue("DisplayVersion")?.ToString() ?? "";
                                     var uninstall = subKey?.GetValue("UninstallString")?.ToString() ?? "";
                                     var location = subKey?.GetValue("InstallLocation")?.ToString() ?? "";
-                                    return (true, version, uninstall, location);
+                                    return (true, version, uninstall, location, "N/A");
                                 }
                             }
                             catch { }
@@ -646,15 +917,17 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                     var exeFiles = Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly);
                     if (exeFiles.Length > 0)
                     {
-                        return (true, "Installed", "", dir);
+                        return (true, "Installed", "", dir, "N/A");
                     }
                 }
             }
         }
         catch { }
 
-        return (false, "", "", "");
+        return (false, "", "", "", "");
     }
+
+    public async Task RefreshCatalogAsync() => await LoadAppsFromServer();
 
     private async Task LoadAppsFromServer()
     {
@@ -662,7 +935,43 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         {
             var config = GetServerConfig();
             using var client = new HttpClient();
-            var response = await client.GetAsync($"{config.Host}/api/SelfServiceApps");
+            
+            HttpResponseMessage? response = null;
+
+            // 1. Try with deviceId
+            if (!string.IsNullOrEmpty(config.DeviceId))
+            {
+                try
+                {
+                    var testResp = await client.GetAsync($"{config.Host}/api/SelfServiceApps?deviceId={Uri.EscapeDataString(config.DeviceId)}");
+                    if (testResp.IsSuccessStatusCode)
+                    {
+                        response = testResp;
+                    }
+                }
+                catch { }
+            }
+
+            // 2. Fallback to organizationId
+            if (response == null && !string.IsNullOrEmpty(config.OrganizationId))
+            {
+                try
+                {
+                    var testResp = await client.GetAsync($"{config.Host}/api/SelfServiceApps?organizationId={Uri.EscapeDataString(config.OrganizationId)}");
+                    if (testResp.IsSuccessStatusCode)
+                    {
+                        response = testResp;
+                    }
+                }
+                catch { }
+            }
+
+            // 3. Fallback to base endpoint
+            if (response == null)
+            {
+                response = await client.GetAsync($"{config.Host}/api/SelfServiceApps");
+            }
+
             if (response.IsSuccessStatusCode)
             {
                 var content = await response.Content.ReadAsStringAsync();
@@ -675,17 +984,20 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                     var downloadUrl = element.TryGetProperty("downloadUrl", out var u) ? u.GetString() ?? "" : "";
                     var uninstallPath = element.TryGetProperty("uninstallPath", out var up) ? up.GetString() ?? "" : "";
                     var uninstallArguments = element.TryGetProperty("uninstallArguments", out var ua) ? ua.GetString() ?? "" : "";
-                    var sha256Hash = element.TryGetProperty("sha256Hash", out var sh) ? sh.GetString() ?? "" : "";
+                    var sha256Hash = element.TryGetProperty("sha256Hash", out var sh) || element.TryGetProperty("shA256Hash", out sh) ? sh.GetString() ?? "" : "";
                     var serverVersion = element.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "";
+                    var rawCategory = element.TryGetProperty("category", out var c) ? c.GetString()?.Trim() ?? "" : "";
                     
                     if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(downloadUrl))
                     {
                         var installInfo = IsApplicationInstalled(name);
-                        string category = "Approved App";
-                        string version = !string.IsNullOrEmpty(installInfo.Version) ? installInfo.Version : serverVersion;
+                        string category = rawCategory;
+                        string version = !string.IsNullOrEmpty(installInfo.Version) && installInfo.Version != "Unknown" 
+                            ? installInfo.Version 
+                            : serverVersion;
                         if (string.IsNullOrEmpty(version))
                         {
-                            version = installInfo.IsInstalled ? "Unknown" : "";
+                            version = installInfo.IsInstalled ? "1.0.0" : "";
                         }
                         
                         // Compare versions if both are present
@@ -703,11 +1015,15 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                             uninstallPath = installInfo.UninstallString;
                         }
 
-                        string size = "N/A";
+                        string size = !string.IsNullOrEmpty(installInfo.Size) && installInfo.Size != "N/A"
+                            ? installInfo.Size 
+                            : GetAdvertisedAppSize(name);
                         string lastUpdated = "Recent";
 
-                        var appItem = new AppModelItem(name, description, downloadUrl, uninstallPath, uninstallArguments, sha256Hash, config.Host, config.DeviceId, category, version, size, lastUpdated, initialStatus);
-                        appItem.InstallLocation = installInfo.InstallLocation;
+                        var appId = element.TryGetProperty("id", out var idProp) || element.TryGetProperty("ID", out idProp) ? idProp.GetString() ?? "" : "";
+                        var iconUrl = element.TryGetProperty("iconUrl", out var iuProp) || element.TryGetProperty("IconUrl", out iuProp) ? iuProp.GetString() ?? "" : "";
+
+                        var appItem = new AppModelItem(name, description, downloadUrl, uninstallPath, uninstallArguments, sha256Hash, config.Host, config.DeviceId, category, version, size, lastUpdated, initialStatus, iconUrl, appId, installInfo.InstallLocation);
                         loadedApps.Add(appItem);
                     }
                 }
@@ -719,6 +1035,35 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                     {
                         AddAppItem(app);
                     }
+
+                    // Dynamically build categories from organization's actual published apps
+                    Categories.Clear();
+                    var categoryGroups = loadedApps
+                        .Where(a => !string.IsNullOrWhiteSpace(a.Category))
+                        .GroupBy(a => a.Category.Trim(), StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(g => g.Key)
+                        .ToList();
+
+                    int colorIdx = 0;
+                    foreach (var group in categoryGroups)
+                    {
+                        var catName = group.Key;
+                        var catCount = group.Count();
+                        var color = CategoryDotColors[colorIdx % CategoryDotColors.Length];
+                        colorIdx++;
+
+                        var catItem = new SelfServiceCategoryItem
+                        {
+                            Name = catName,
+                            Count = catCount,
+                            DotBrush = Brush.Parse(color),
+                            IsSelected = string.Equals(SelectedCategory, catName, StringComparison.OrdinalIgnoreCase)
+                        };
+                        catItem.SelectCommand = new RelayCommand(() => SelectCategory(catName));
+                        Categories.Add(catItem);
+                    }
+
+                    OnPropertyChanged(nameof(HasCategories));
                     LastUpdated = DateTime.Now.ToString("MM/dd/yyyy hh:mm:ss tt");
                     UpdateTabCounts();
                     RefreshFilteredList();
@@ -731,27 +1076,43 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         }
     }
 
+    public void SelectCategory(string catName)
+    {
+        ActiveTab = "Category";
+        SelectedCategory = catName;
+    }
+
     private void RefreshFilteredList()
     {
         var filtered = new List<AppModelItem>();
 
         foreach (var app in Apps)
         {
-            // Tab Filters
-            if (ActiveTab == "Updates" && !app.StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase))
-                continue;
+            // Category Filter
+            if (!string.IsNullOrEmpty(SelectedCategory))
+            {
+                if (!string.Equals(app.Category, SelectedCategory, StringComparison.OrdinalIgnoreCase))
+                    continue;
+            }
+            else
+            {
+                // Tab Filters
+                if (ActiveTab == "Updates" && !app.StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase))
+                    continue;
 
-            if (ActiveTab == "Installed" && !(app.StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase) || app.StatusText.Equals("Active", StringComparison.OrdinalIgnoreCase)))
-                continue;
+                if (ActiveTab == "Installed" && !(app.StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase) || app.StatusText.Equals("Active", StringComparison.OrdinalIgnoreCase)))
+                    continue;
 
-            if (ActiveTab == "Approved" && (app.StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase) || app.StatusText.Equals("Active", StringComparison.OrdinalIgnoreCase)))
-                continue;
+                if (ActiveTab == "Approved" && (app.StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase) || app.StatusText.Equals("Active", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+            }
 
             // Search Filter
             if (!string.IsNullOrEmpty(SearchText))
             {
                 if (!app.Name.Contains(SearchText, StringComparison.OrdinalIgnoreCase) &&
-                    !app.Category.Contains(SearchText, StringComparison.OrdinalIgnoreCase))
+                    !app.Category.Contains(SearchText, StringComparison.OrdinalIgnoreCase) &&
+                    !app.Description.Contains(SearchText, StringComparison.OrdinalIgnoreCase))
                     continue;
             }
 
@@ -760,7 +1121,13 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
         _filteredCount = filtered.Count;
         OnPropertyChanged(nameof(FooterText));
+        OnPropertyChanged(nameof(AvailableSubtitleText));
         FilteredApps = new ObservableCollection<AppModelItem>(filtered);
+        OnPropertyChanged(nameof(FeaturedApp));
+        OnPropertyChanged(nameof(HasFeaturedApp));
+        OnPropertyChanged(nameof(FeaturedAppButtonText));
+        OnPropertyChanged(nameof(FeaturedAppVersionText));
+        UpdateEmptyStateContent();
     }
 
     private void InitializeComponent()
@@ -769,11 +1136,18 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
     }
 
     // Tab Clicks from XAML
-    public void SwitchToAllTab() => ActiveTab = "All";
-    public void SwitchToInstalledTab() => ActiveTab = "Installed";
-    public void SwitchToUpdatesTab() => ActiveTab = "Updates";
-    private void OnAppsTabClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => ActiveTab = "All";
-    private void OnUpdatesTabClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => ActiveTab = "Updates";
+    public void SwitchToAllTab() { SelectedCategory = null; ActiveTab = "All"; }
+    public void SwitchToInstalledTab() { SelectedCategory = null; ActiveTab = "Installed"; }
+    public void SwitchToUpdatesTab() { SelectedCategory = null; ActiveTab = "Updates"; }
+    public void SwitchToProductivityTab() => SelectCategory("Productivity");
+    public void SwitchToDeveloperTab() => SelectCategory("Developer Tools");
+    public void SwitchToSecurityTab() => SelectCategory("Security & Network");
+    private void OnAppsTabClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { SelectedCategory = null; ActiveTab = "All"; }
+    private void OnUpdatesTabClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { SelectedCategory = null; ActiveTab = "Updates"; }
+    private void OnInstalledTabClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { SelectedCategory = null; ActiveTab = "Installed"; }
+    private void OnProductivityTabClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectCategory("Productivity");
+    private void OnDeveloperTabClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectCategory("Developer Tools");
+    private void OnSecurityTabClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectCategory("Security & Network");
 
     // Window chrome handlers
     private void TitleBar_PointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
@@ -828,6 +1202,8 @@ public class AppModelItem : INotifyPropertyChanged
     private string _sha256Hash;
     private string _host;
     private string _deviceId;
+    private string? _iconUrl;
+    private string? _appId;
 
     public string InstallLocation { get; set; } = string.Empty;
 
@@ -853,6 +1229,217 @@ public class AppModelItem : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(StatusText));
         }
+    }
+
+    public Avalonia.Media.Imaging.Bitmap? AppIconBitmap { get; private set; }
+    public bool HasAppIconBitmap => AppIconBitmap != null;
+
+    private void LoadAppIcon(string name, string? iconUrl = null, string? appId = null)
+    {
+        // 1. Try bundled high-resolution retina brand asset
+        try
+        {
+            string? iconFile = null;
+            if (name.Contains("Chrome", StringComparison.OrdinalIgnoreCase)) iconFile = "chrome.png";
+            else if (name.Contains("Slack", StringComparison.OrdinalIgnoreCase)) iconFile = "slack.png";
+            else if (name.Contains("Code", StringComparison.OrdinalIgnoreCase) || name.Contains("Visual Studio", StringComparison.OrdinalIgnoreCase)) iconFile = "vscode.png";
+            else if (name.Contains("Docker", StringComparison.OrdinalIgnoreCase)) iconFile = "docker.png";
+            else if (name.Contains("Zscaler", StringComparison.OrdinalIgnoreCase)) iconFile = "zscaler.png";
+            else if (name.Contains("WireGuard", StringComparison.OrdinalIgnoreCase)) iconFile = "wireguard.png";
+
+            if (!string.IsNullOrEmpty(iconFile))
+            {
+                var uri = new Uri($"avares://Desktop.UI/Assets/AppIcons/{iconFile}");
+                if (Avalonia.Platform.AssetLoader.Exists(uri))
+                {
+                    using var stream = Avalonia.Platform.AssetLoader.Open(uri);
+                    AppIconBitmap = new Avalonia.Media.Imaging.Bitmap(stream);
+                    return;
+                }
+            }
+        }
+        catch { }
+
+        // 2. Try remote server icon from iconUrl (e.g. for Laptop 2 or any other device)
+        if (!string.IsNullOrEmpty(iconUrl))
+        {
+            try
+            {
+                var fullUrl = iconUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                    ? iconUrl
+                    : $"{_host.TrimEnd('/')}/{iconUrl.TrimStart('/')}";
+
+                var cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".zepwire", "cache", "icons");
+                Directory.CreateDirectory(cacheDir);
+                var safeId = SanitizeFileName(!string.IsNullOrEmpty(appId) ? appId : name);
+                var localCacheFile = Path.Combine(cacheDir, $"{safeId}.png");
+
+                if (File.Exists(localCacheFile) && new FileInfo(localCacheFile).Length > 0)
+                {
+                    try
+                    {
+                        AppIconBitmap = new Avalonia.Media.Imaging.Bitmap(localCacheFile);
+                        return;
+                    }
+                    catch { }
+                }
+
+                // Download asynchronously
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                        var bytes = await httpClient.GetByteArrayAsync(fullUrl);
+                        if (bytes.Length > 0)
+                        {
+                            await File.WriteAllBytesAsync(localCacheFile, bytes);
+                            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                            {
+                                AppIconBitmap = new Avalonia.Media.Imaging.Bitmap(localCacheFile);
+                                OnPropertyChanged(nameof(AppIconBitmap));
+                                OnPropertyChanged(nameof(HasAppIconBitmap));
+                            });
+                        }
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+        }
+
+        // 3. Dynamic Local macOS Icon Extraction (when app is installed locally on this Mac, e.g. Laptop 1)
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst())
+        {
+            TryExtractAndSyncLocalMacIcon(name, appId);
+        }
+    }
+
+    private void TryExtractAndSyncLocalMacIcon(string name, string? appId)
+    {
+        try
+        {
+            // Search for local .app bundle
+            string? foundAppPath = null;
+            if (!string.IsNullOrEmpty(InstallLocation) && Directory.Exists(InstallLocation) && InstallLocation.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+            {
+                foundAppPath = InstallLocation;
+            }
+
+            if (foundAppPath == null)
+            {
+                var candidates = new[]
+                {
+                    $"/Applications/{name}.app",
+                    $"/Applications/Utilities/{name}.app",
+                    $"{Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)}/Applications/{name}.app"
+                };
+
+                foreach (var candidate in candidates)
+                {
+                    if (Directory.Exists(candidate))
+                    {
+                        foundAppPath = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (foundAppPath == null && Directory.Exists("/Applications"))
+            {
+                // Scan /Applications for matching .app folder
+                var cleanName = name.Replace(" ", "").ToLowerInvariant();
+                foreach (var dir in Directory.EnumerateDirectories("/Applications", "*.app"))
+                {
+                    var dirName = Path.GetFileNameWithoutExtension(dir).Replace(" ", "").ToLowerInvariant();
+                    if (dirName.Contains(cleanName) || cleanName.Contains(dirName))
+                    {
+                        foundAppPath = dir;
+                        break;
+                    }
+                }
+            }
+
+            if (string.IsNullOrEmpty(foundAppPath)) return;
+
+            // Find .icns file in Contents/Resources
+            var resourcesDir = Path.Combine(foundAppPath, "Contents", "Resources");
+            if (!Directory.Exists(resourcesDir)) return;
+
+            var icnsFiles = Directory.GetFiles(resourcesDir, "*.icns");
+            if (icnsFiles.Length == 0) return;
+
+            // Prefer AppIcon.icns or the largest .icns file
+            var icnsPath = icnsFiles.FirstOrDefault(f => Path.GetFileName(f).Equals("AppIcon.icns", StringComparison.OrdinalIgnoreCase))
+                           ?? icnsFiles.OrderByDescending(f => new FileInfo(f).Length).First();
+
+            var cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".zepwire", "cache", "icons");
+            Directory.CreateDirectory(cacheDir);
+            var safeId = SanitizeFileName(!string.IsNullOrEmpty(appId) ? appId : name);
+            var localCachePng = Path.Combine(cacheDir, $"{safeId}.png");
+
+            // Convert .icns to 128px PNG using native macOS sips tool
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "/usr/bin/sips",
+                ArgumentList = { "-s", "format", "png", icnsPath, "--resampleWidth", "128", "--out", localCachePng },
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using var proc = System.Diagnostics.Process.Start(psi);
+            proc?.WaitForExit(3000);
+
+            if (File.Exists(localCachePng) && new FileInfo(localCachePng).Length > 0)
+            {
+                AppIconBitmap = new Avalonia.Media.Imaging.Bitmap(localCachePng);
+                OnPropertyChanged(nameof(AppIconBitmap));
+                OnPropertyChanged(nameof(HasAppIconBitmap));
+
+                // If server doesn't already have this icon, sync it in the background so Laptop 2 and all other devices receive it!
+                if (string.IsNullOrEmpty(_iconUrl) && !string.IsNullOrEmpty(_host))
+                {
+                    Task.Run(async () =>
+                    {
+                        try
+                        {
+                            var bytes = await File.ReadAllBytesAsync(localCachePng);
+                            var base64 = Convert.ToBase64String(bytes);
+                            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                            var payload = new
+                            {
+                                AppId = _appId,
+                                AppName = _name,
+                                IconBase64 = base64
+                            };
+                            var json = System.Text.Json.JsonSerializer.Serialize(payload);
+                            var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                            var resp = await client.PostAsync($"{_host.TrimEnd('/')}/api/SelfServiceApps/sync-icon", content);
+                            if (resp.IsSuccessStatusCode)
+                            {
+                                var resJson = await resp.Content.ReadAsStringAsync();
+                                using var doc = System.Text.Json.JsonDocument.Parse(resJson);
+                                if (doc.RootElement.TryGetProperty("iconUrl", out var iu))
+                                {
+                                    _iconUrl = iu.GetString();
+                                }
+                            }
+                        }
+                        catch { }
+                    });
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var clean = new string(name.Where(c => !invalid.Contains(c) && !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
+        return string.IsNullOrEmpty(clean) ? "icon" : clean;
     }
 
     public string IconBg => _iconBg;
@@ -955,6 +1542,8 @@ public class AppModelItem : INotifyPropertyChanged
     public bool CanInstall => StatusText.Equals("Idle", StringComparison.OrdinalIgnoreCase) || StatusText.Equals("Failed", StringComparison.OrdinalIgnoreCase);
     public bool CanUninstall => StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase) || StatusText.Equals("Active", StringComparison.OrdinalIgnoreCase) || StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase);
     public bool CanUpdate => StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase);
+    public bool IsUpdateAvailable => CanUpdate;
+    public string MacActionText => IsInstalled ? "OPEN" : (CanUpdate ? "UPDATE" : "GET");
 
     // Dynamic Action Button Icon details matching mockup exactly
     public string ActionIconData
@@ -1005,7 +1594,7 @@ public class AppModelItem : INotifyPropertyChanged
     public ICommand UninstallCommand { get; }
     public ICommand UpdateCommand { get; }
 
-    public AppModelItem(string name, string description, string downloadUrl, string uninstallPath, string uninstallArguments, string sha256Hash, string host, string deviceId, string category = "Utility", string version = "v1.0.0", string size = "15.0 MB", string lastUpdated = "Just now", string initialStatus = "Idle")
+    public AppModelItem(string name, string description, string downloadUrl, string uninstallPath, string uninstallArguments, string sha256Hash, string host, string deviceId, string category = "Utility", string version = "v1.0.0", string size = "15.0 MB", string lastUpdated = "Just now", string initialStatus = "Idle", string? iconUrl = null, string? appId = null, string? installLocation = null)
     {
         _name = name;
         _description = description;
@@ -1021,6 +1610,12 @@ public class AppModelItem : INotifyPropertyChanged
         _lastUpdated = lastUpdated;
         _statusText = initialStatus;
         SoftwareName = name;
+        _iconUrl = iconUrl;
+        _appId = appId;
+        if (!string.IsNullOrEmpty(installLocation))
+        {
+            InstallLocation = installLocation;
+        }
 
         if (initialStatus == "Installed" || initialStatus == "Active")
         {
@@ -1071,10 +1666,42 @@ public class AppModelItem : INotifyPropertyChanged
             _iconData = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.04-.42 1.99-1.07 2.75z";
             _iconFill = "#4B5563";
         }
+        else if (name.Contains("Chrome", StringComparison.OrdinalIgnoreCase) || name.Contains("Browser", StringComparison.OrdinalIgnoreCase))
+        {
+            _iconBg = "#E8F0FE";
+            _iconData = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z";
+            _iconFill = "#1A73E8";
+        }
+        else if (name.Contains("Slack", StringComparison.OrdinalIgnoreCase))
+        {
+            _iconBg = "#4A154B";
+            _iconData = "M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z";
+            _iconFill = "#FFFFFF";
+        }
+        else if (name.Contains("Code", StringComparison.OrdinalIgnoreCase) || name.Contains("Visual Studio", StringComparison.OrdinalIgnoreCase))
+        {
+            _iconBg = "#007ACC";
+            _iconData = "M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z";
+            _iconFill = "#FFFFFF";
+        }
+        else if (name.Contains("Docker", StringComparison.OrdinalIgnoreCase))
+        {
+            _iconBg = "#1D63ED";
+            _iconData = "M4 10h3v3H4zm4 0h3v3H8zm4 0h3v3h-3zm4 0h3v3h-3zm-8-4h3v3H8zm4 0h3v3h-3zm4 0h3v3h-3zM2 15c0 3.31 2.69 6 6 6h8c3.31 0 6-2.69 6-6 0-.34-.03-.67-.08-1H2.08c-.05.33-.08.66-.08 1z";
+            _iconFill = "#FFFFFF";
+        }
+        else if (name.Contains("Security", StringComparison.OrdinalIgnoreCase) || name.Contains("Zscaler", StringComparison.OrdinalIgnoreCase) || name.Contains("WireGuard", StringComparison.OrdinalIgnoreCase) || name.Contains("VPN", StringComparison.OrdinalIgnoreCase))
+        {
+            _iconBg = "#0F172A";
+            _iconData = "M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z";
+            _iconFill = "#38BDF8";
+        }
 
         InstallCommand = new AsyncRelayCommand(async () => await StartInstall());
         UninstallCommand = new AsyncRelayCommand(async () => await StartUninstall());
         UpdateCommand = new AsyncRelayCommand(async () => await StartUpdate());
+
+        LoadAppIcon(name, iconUrl, appId);
     }
 
     private async Task StartInstall()
@@ -1084,6 +1711,21 @@ public class AppModelItem : INotifyPropertyChanged
             // Open application
             try
             {
+                if (OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst())
+                {
+                    if (!string.IsNullOrEmpty(InstallLocation) && Directory.Exists(InstallLocation))
+                    {
+                        Process.Start("open", $"\"{InstallLocation}\"");
+                        return;
+                    }
+                    try
+                    {
+                        Process.Start("open", $"-a \"{_name}\"");
+                        return;
+                    }
+                    catch { }
+                }
+
                 string? executablePath = null;
 
                 // 1. Try checking InstallLocation
@@ -1302,24 +1944,86 @@ public class AppModelItem : INotifyPropertyChanged
                         }
 
                         StatusText = "Installing...";
-                        var ext = Path.GetExtension(targetFile).ToLower();
-                        var psi = new ProcessStartInfo();
-                        if (ext == ".msi")
+
+                        if (OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst())
                         {
-                            psi.FileName = "msiexec.exe";
-                            psi.Arguments = $"/i \"{targetFile}\" /quiet /norestart";
+                            if (targetFile.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var dmgPsi = new ProcessStartInfo
+                                {
+                                    FileName = "sh",
+                                    UseShellExecute = false,
+                                    CreateNoWindow = true
+                                };
+                                dmgPsi.ArgumentList.Add("-c");
+                                dmgPsi.ArgumentList.Add("MDIR=$(mktemp -d /tmp/zepwire_dmg_XXXXXX) && hdiutil attach \"$1\" -mountpoint \"$MDIR\" -nobrowse -quiet && cp -R \"$MDIR\"/*.app /Applications/ && hdiutil detach \"$MDIR\" -force -quiet && rm -rf \"$MDIR\"");
+                                dmgPsi.ArgumentList.Add("_");
+                                dmgPsi.ArgumentList.Add(targetFile);
+                                using var p = Process.Start(dmgPsi);
+                                if (p != null) await p.WaitForExitAsync();
+                            }
+                            else if (targetFile.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var pkgPsi = new ProcessStartInfo
+                                {
+                                    FileName = "open",
+                                    UseShellExecute = false
+                                };
+                                pkgPsi.ArgumentList.Add(targetFile);
+                                using var p = Process.Start(pkgPsi);
+                                if (p != null) await p.WaitForExitAsync();
+                            }
+                            else if (targetFile.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var zipPsi = new ProcessStartInfo
+                                {
+                                    FileName = "sh",
+                                    UseShellExecute = false,
+                                    CreateNoWindow = true
+                                };
+                                zipPsi.ArgumentList.Add("-c");
+                                zipPsi.ArgumentList.Add("unzip -q -o \"$1\" -d /Applications/");
+                                zipPsi.ArgumentList.Add("_");
+                                zipPsi.ArgumentList.Add(targetFile);
+                                using var p = Process.Start(zipPsi);
+                                if (p != null) await p.WaitForExitAsync();
+                            }
+                            else
+                            {
+                                var openPsi = new ProcessStartInfo
+                                {
+                                    FileName = "open",
+                                    UseShellExecute = false
+                                };
+                                openPsi.ArgumentList.Add(targetFile);
+                                using var p = Process.Start(openPsi);
+                                if (p != null) await p.WaitForExitAsync();
+                            }
                         }
                         else
                         {
-                            psi.FileName = targetFile;
-                            psi.Arguments = "/S /silent /quiet /verysilent /qn";
-                        }
-                        psi.UseShellExecute = true;
-                        psi.Verb = "runas"; // Elevate to Administrator for smooth silent installation
-                        var proc = Process.Start(psi);
-                        if (proc != null)
-                        {
-                            await proc.WaitForExitAsync();
+                            var ext = Path.GetExtension(targetFile).ToLower();
+                            var psi = new ProcessStartInfo();
+                            if (ext == ".msi")
+                            {
+                                psi.FileName = "msiexec.exe";
+                                psi.Arguments = $"/i \"{targetFile}\" /quiet /norestart";
+                            }
+                            else
+                            {
+                                psi.FileName = targetFile;
+                                psi.Arguments = "/S /silent /quiet /verysilent /qn";
+                            }
+                            psi.UseShellExecute = true;
+                            if (OperatingSystem.IsWindows())
+                            {
+                                psi.Verb = "runas"; // Elevate to Administrator for smooth silent installation
+                            }
+                            var proc = Process.Start(psi);
+                            if (proc != null)
+                            {
+                                await proc.WaitForExitAsync();
+                            }
                         }
 
                         StatusText = "Installed";

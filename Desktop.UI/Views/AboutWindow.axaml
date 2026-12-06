@@ -3,44 +3,80 @@
         xmlns:views="clr-namespace:Zepwire.Desktop.UI.Views"
         x:Class="Zepwire.Desktop.UI.Views.AboutWindow"
         x:DataType="views:AboutWindow"
-        Title="About Zepwire"
-        Width="400" Height="300"
+        Title="{Binding ProductName, StringFormat='{}About {0}'}"
+        Width="380" Height="360"
         CanResize="False"
         WindowStartupLocation="CenterScreen"
-        Background="#F3F4F6"
-        Foreground="#1F2937"
-        FontFamily="Inter, Roboto, sans-serif"
+        Background="{DynamicResource MacWindowBackgroundBrush}"
+        Foreground="{DynamicResource MacPrimaryTextBrush}"
+        FontFamily="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', Inter, 'Segoe UI', sans-serif"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="40"
+        ExtendClientAreaChromeHints="PreferSystemChrome, OSXThickTitleBar"
+        TransparencyLevelHint="Mica, AcrylicBlur"
         Icon="avares://Desktop.UI/Assets/ZepwireIcon.ico">
 
-  <Border Background="#FFFFFF" CornerRadius="12" Margin="16" Padding="24" BorderBrush="#E5E7EB" BorderThickness="1" BoxShadow="0 4 15 0 #10000000">
-    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
-      <!-- App Icon / Logo -->
-      <Grid Width="64" Height="64" HorizontalAlignment="Center">
-        <!-- Default Placeholder Icon -->
-        <Border CornerRadius="16" ClipToBounds="True" Width="64" Height="64" HorizontalAlignment="Center" BoxShadow="0 4 10 0 #20000000"
-                IsVisible="{Binding ShowDefaultIcon}">
-          <Image Source="avares://Desktop.UI/Assets/ZepwireIcon.png" Stretch="UniformToFill"/>
-        </Border>
-        <!-- Branding Logo Icon -->
-        <Border CornerRadius="16" ClipToBounds="True" Width="64" Height="64" HorizontalAlignment="Center" BoxShadow="0 4 10 0 #20000000"
-                IsVisible="{Binding !ShowDefaultIcon}">
-          <Image Source="{Binding BrandingLogo}" Stretch="UniformToFill"/>
-        </Border>
-      </Grid>
+  <Grid RowDefinitions="40, *">
+    
+    <!-- Titlebar Area (macOS Traffic Light Region) -->
+    <Border Grid.Row="0" Background="Transparent">
+      <TextBlock Text="{Binding ProductName, StringFormat='{}About {0}'}" 
+                 FontSize="12" FontWeight="SemiBold" 
+                 Foreground="{DynamicResource MacSecondaryTextBrush}" 
+                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
 
-      <!-- Text Info -->
-      <StackPanel Spacing="4" HorizontalAlignment="Center">
-        <TextBlock Text="{Binding ProductName}" FontSize="18" FontWeight="Bold" Foreground="#111827" HorizontalAlignment="Center"/>
-        <TextBlock Name="VersionText" Text="Version 1.0.0" FontSize="12" Foreground="#6B7280" HorizontalAlignment="Center"/>
+    <!-- Main Sheet Surface -->
+    <Border Grid.Row="1" Padding="28, 4, 28, 20">
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+        
+        <!-- App Continuous Squircle Icon (64x64, CornerRadius=16) -->
+        <Grid Width="64" Height="64" HorizontalAlignment="Center">
+          <!-- Default Placeholder Icon -->
+          <Border CornerRadius="16" ClipToBounds="True" Width="64" Height="64" 
+                  Background="{DynamicResource MacCardBackgroundBrush}"
+                  BorderBrush="{DynamicResource MacCardBorderBrush}" BorderThickness="1"
+                  BoxShadow="0 4 12 0 #15000000"
+                  IsVisible="{Binding ShowDefaultIcon}">
+            <Image Source="avares://Desktop.UI/Assets/ZepwireIcon.png" Stretch="UniformToFill" Margin="4"/>
+          </Border>
+          <!-- Dynamic Branding Logo Icon -->
+          <Border CornerRadius="16" ClipToBounds="True" Width="64" Height="64" 
+                  Background="{DynamicResource MacCardBackgroundBrush}"
+                  BorderBrush="{DynamicResource MacCardBorderBrush}" BorderThickness="1"
+                  BoxShadow="0 4 12 0 #15000000"
+                  IsVisible="{Binding !ShowDefaultIcon}">
+            <Image Source="{Binding BrandingLogo}" Stretch="UniformToFill" Margin="4"/>
+          </Border>
+        </Grid>
+
+        <!-- Product Name & Version -->
+        <StackPanel Spacing="2" HorizontalAlignment="Center">
+          <TextBlock Text="{Binding ProductName}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource MacPrimaryTextBrush}" HorizontalAlignment="Center"/>
+          <TextBlock Name="VersionText" Text="Version 7.8.0 (Build 2026.12)" FontSize="12" Foreground="{DynamicResource MacSecondaryTextBrush}" HorizontalAlignment="Center"/>
+        </StackPanel>
+
+        <!-- Hairline Divider -->
+        <Rectangle Height="1" Width="240" Fill="{DynamicResource MacDividerBrush}" Margin="0, 4, 0, 4"/>
+
+        <!-- Platform Metadata -->
+        <StackPanel Spacing="2" HorizontalAlignment="Center">
+          <TextBlock Text="macOS Universal Binary" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource MacPrimaryTextBrush}" HorizontalAlignment="Center"/>
+          <TextBlock Text="Apple Silicon &amp; Intel x86_64" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}" HorizontalAlignment="Center"/>
+          <TextBlock Text="{Binding DeviceId, StringFormat='{}Device: {0}'}" FontSize="10" FontFamily="Consolas, SF Mono, Menlo, monospace" Foreground="{DynamicResource MacSecondaryTextBrush}" HorizontalAlignment="Center" Margin="0, 2, 0, 0"/>
+          <TextBlock Text="© 2026 Zepwire Inc. All rights reserved." FontSize="10" Foreground="{DynamicResource MacTertiaryTextBrush}" HorizontalAlignment="Center" Margin="0, 4, 0, 0"/>
+        </StackPanel>
+
+        <!-- Action Buttons -->
+        <Grid ColumnDefinitions="*, *" Margin="0, 8, 0, 0">
+          <Button Grid.Column="0" Content="Web Portal" Click="OpenPortal_Click" 
+                  Classes="MacSecondaryBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,6,0"/>
+          <Button Grid.Column="1" Content="Done" Click="Close_Click" 
+                  Classes="MacAccentBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="6,0,0,0"/>
+        </Grid>
+
       </StackPanel>
+    </Border>
 
-      <TextBlock Text="© 2026 Zepwire Inc. All rights reserved." FontSize="11" Foreground="#9CA3AF" HorizontalAlignment="Center" Margin="0, 8, 0, 0"/>
-
-      <!-- Action Buttons -->
-      <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" Margin="0, 16, 0, 0">
-        <Button Content="Web Portal" Click="OpenPortal_Click" Background="#F3F4F6" Foreground="#374151" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="6" Padding="16, 8" FontSize="13" FontWeight="Medium" Cursor="Hand"/>
-        <Button Content="Close" Click="Close_Click" Background="#3B82F6" Foreground="#FFFFFF" BorderThickness="0" CornerRadius="6" Padding="16, 8" FontSize="13" FontWeight="Medium" Cursor="Hand"/>
-      </StackPanel>
-    </StackPanel>
-  </Border>
+  </Grid>
 </Window>

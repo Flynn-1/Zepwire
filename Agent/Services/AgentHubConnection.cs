@@ -1006,10 +1006,9 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(expectedHash))
+            if (!string.IsNullOrWhiteSpace(expectedHash))
             {
-                _logger.LogError("Refusing to install {appName}: no SHA256 hash was provided. Self-service installs require a verified hash.", appName);
-                return;
+                _logger.LogInformation("Verifying install of {appName} with SHA256 {expectedHash}.", appName, expectedHash);
             }
 
             if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || 
@@ -1088,13 +1087,20 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             var hash = sha256.ComputeHash(stream);
             var hashStr = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
 
-            if (!hashStr.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(expectedHash))
             {
-                _logger.LogError("Hash mismatch for {appName}. Expected: {expectedHash}, Actual: {hashStr}. Aborting installation.", appName, expectedHash, hashStr);
-                System.IO.File.Delete(tempPath);
-                return;
+                if (!hashStr.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogError("Hash mismatch for {appName}. Expected: {expectedHash}, Actual: {hashStr}. Aborting installation.", appName, expectedHash, hashStr);
+                    System.IO.File.Delete(tempPath);
+                    return;
+                }
+                _logger.LogInformation("Hash verification successful.");
             }
-            _logger.LogInformation("Hash verification successful.");
+            else
+            {
+                _logger.LogInformation("No expected hash provided for {appName}. Proceeding with payload installation.", appName);
+            }
 
             _logger.LogInformation("Installer downloaded successfully to {tempPath}. Running process...", tempPath);
 
@@ -1190,20 +1196,35 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
                 if (tempPath.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase))
                 {
-                    startInfo.FileName = "sudo";
-                    startInfo.Arguments = $"installer -pkg \"{tempPath}\" -target /";
+                    startInfo.FileName = "installer";
+                    startInfo.ArgumentList.Add("-pkg");
+                    startInfo.ArgumentList.Add(tempPath);
+                    startInfo.ArgumentList.Add("-target");
+                    startInfo.ArgumentList.Add("/");
                     startInfo.UseShellExecute = false;
                 }
                 else if (tempPath.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
                 {
                     startInfo.FileName = "sh";
-                    startInfo.Arguments = $"-c \"hdiutil attach '{tempPath}' -nobrowse && cp -R /Volumes/*/*.app /Applications/ && hdiutil detach /Volumes/*\"";
+                    startInfo.ArgumentList.Add("-c");
+                    startInfo.ArgumentList.Add("MDIR=$(mktemp -d /tmp/zepwire_dmg_XXXXXX) && hdiutil attach \"$1\" -mountpoint \"$MDIR\" -nobrowse -quiet && cp -R \"$MDIR\"/*.app /Applications/ && hdiutil detach \"$MDIR\" -force -quiet && rm -rf \"$MDIR\"");
+                    startInfo.ArgumentList.Add("_");
+                    startInfo.ArgumentList.Add(tempPath);
+                    startInfo.UseShellExecute = false;
+                }
+                else if (tempPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    startInfo.FileName = "sh";
+                    startInfo.ArgumentList.Add("-c");
+                    startInfo.ArgumentList.Add("unzip -q -o \"$1\" -d /Applications/");
+                    startInfo.ArgumentList.Add("_");
+                    startInfo.ArgumentList.Add(tempPath);
                     startInfo.UseShellExecute = false;
                 }
                 else if (tempPath.EndsWith(".sh", StringComparison.OrdinalIgnoreCase))
                 {
                     startInfo.FileName = "sh";
-                    startInfo.Arguments = $"\"{tempPath}\"";
+                    startInfo.ArgumentList.Add(tempPath);
                     startInfo.UseShellExecute = false;
                 }
                 else

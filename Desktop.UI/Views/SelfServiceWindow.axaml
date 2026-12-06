@@ -3,92 +3,60 @@
         xmlns:views="clr-namespace:Zepwire.Desktop.UI.Views"
         x:Class="Zepwire.Desktop.UI.Views.SelfServiceWindow"
         x:DataType="views:SelfServiceWindow"
-        Title="Zepwire Self Service Portal"
-        Width="1050" Height="680"
+        Title="{Binding ProductTitle, StringFormat='{}{0} — Self Service Portal'}"
+        Width="1060" Height="680"
+        MinWidth="800" MinHeight="500"
         WindowStartupLocation="CenterScreen"
-        Background="#FFFFFF"
-        Foreground="#1E293B"
-        FontFamily="Inter, Segoe UI, sans-serif"
+        Background="{DynamicResource MacWindowBackgroundBrush}"
+        Foreground="{DynamicResource MacPrimaryTextBrush}"
+        FontFamily="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', Inter, 'Segoe UI', sans-serif"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="40"
-        ExtendClientAreaChromeHints="PreferSystemChrome"
+        ExtendClientAreaTitleBarHeightHint="48"
+        ExtendClientAreaChromeHints="PreferSystemChrome, OSXThickTitleBar"
+        TransparencyLevelHint="Mica, AcrylicBlur"
         Icon="avares://Desktop.UI/Assets/ZepwireIcon.ico">
 
   <Window.Styles>
-    <!-- Filter Dropdown ComboBox Style -->
-    <Style Selector="ComboBox.filterCombo">
-      <Setter Property="Background" Value="#FFFFFF"/>
-      <Setter Property="BorderBrush" Value="#CBD5E1"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="4"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Height" Value="30"/>
-      <Setter Property="Padding" Value="8,4"/>
+    <!-- macOS Sidebar Navigation Button Style -->
+    <Style Selector="Button.sidebarNavBtn">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="10, 7"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource MacPrimaryTextBrush}"/>
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12"/>
+        </Transitions>
+      </Setter>
     </Style>
-
-    <!-- Top Action Buttons -->
-    <Style Selector="Button.topBtn">
-      <Setter Property="Background" Value="#F1F5F9"/>
-      <Setter Property="BorderBrush" Value="#CBD5E1"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="5"/>
-      <Setter Property="FontSize" Value="12"/>
+    <Style Selector="Button.sidebarNavBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MacSidebarHoverBrush}"/>
+    </Style>
+    <Style Selector="Button.sidebarNavBtn.active">
+      <Setter Property="Background" Value="{DynamicResource MacAccentBrush}"/>
+    </Style>
+    <Style Selector="Button.sidebarNavBtn.active TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource MacAccentTextBrush}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Foreground" Value="#334155"/>
-      <Setter Property="Padding" Value="10,5"/>
-      <Setter Property="Cursor" Value="Hand"/>
     </Style>
-    <Style Selector="Button.topBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#E2E8F0"/>
-      <Setter Property="BorderBrush" Value="#94A3B8"/>
+    <Style Selector="Button.sidebarNavBtn.active Path">
+      <Setter Property="Fill" Value="{DynamicResource MacAccentTextBrush}"/>
     </Style>
-
-    <!-- macOS / Modern Toolbar Action Buttons -->
-    <Style Selector="Button.syncBtn">
-      <Setter Property="Background" Value="#F8FAFC"/>
-      <Setter Property="BorderBrush" Value="#CBD5E1"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="5"/>
-      <Setter Property="Padding" Value="10,5"/>
-      <Setter Property="Cursor" Value="Hand"/>
+    <Style Selector="Button.sidebarNavBtn.active Border.badgePill">
+      <Setter Property="Background" Value="#FFFFFF33"/>
     </Style>
-    <Style Selector="Button.syncBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#F1F5F9"/>
-      <Setter Property="BorderBrush" Value="#94A3B8"/>
+    <Style Selector="Button.sidebarNavBtn.active Border.badgePill TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource MacAccentTextBrush}"/>
+    </Style>
+    <Style Selector="Button.sidebarNavBtn.active /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MacAccentBrush}"/>
     </Style>
 
-    <Style Selector="Button.restartBtn">
-      <Setter Property="Background" Value="#FEF2F2"/>
-      <Setter Property="BorderBrush" Value="#FECACA"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="5"/>
-      <Setter Property="Padding" Value="10,5"/>
-      <Setter Property="Cursor" Value="Hand"/>
-    </Style>
-    <Style Selector="Button.restartBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#FEE2E2"/>
-      <Setter Property="BorderBrush" Value="#F87171"/>
-    </Style>
-
-    <!-- Grid Install Action Button -->
-    <Style Selector="Button.gridInstallBtn">
-      <Setter Property="Background" Value="#F8FAFC"/>
-      <Setter Property="BorderBrush" Value="#CBD5E1"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="4"/>
-      <Setter Property="FontSize" Value="11"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Foreground" Value="#2563EB"/>
-      <Setter Property="Padding" Value="12,4"/>
-      <Setter Property="Cursor" Value="Hand"/>
-    </Style>
-    <Style Selector="Button.gridInstallBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#EFF6FF"/>
-      <Setter Property="BorderBrush" Value="#3B82F6"/>
-      <Setter Property="TextBlock.Foreground" Value="#1D4ED8"/>
-    </Style>
-
-    <!-- Window Chrome Buttons -->
+    <!-- Window Chrome Buttons for Non-macOS systems -->
     <Style Selector="Button.WinBtn">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
@@ -96,198 +64,569 @@
       <Setter Property="Cursor" Value="Hand"/>
     </Style>
     <Style Selector="Button.WinBtn:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#E2E8F0"/>
+      <Setter Property="Background" Value="{DynamicResource MacSidebarHoverBrush}"/>
     </Style>
     <Style Selector="Button.WinCloseBtn:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="#EF4444"/>
     </Style>
+
+    <!-- Card Trash / Uninstall Action Button -->
+    <Style Selector="Button.cardTrashBtn">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="6"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.cardTrashBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#FEE2E2"/>
+    </Style>
+
+    <!-- Segmented Control Buttons (Grid vs List toggle) -->
+    <Style Selector="Button.SegmentBtn">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="7, 4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.SegmentBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MacSidebarHoverBrush}"/>
+    </Style>
+    <Style Selector="Button.SegmentBtn.active">
+      <Setter Property="Background" Value="{DynamicResource MacCardBackgroundBrush}"/>
+    </Style>
+    <Style Selector="Button.SegmentBtn.active /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MacCardBackgroundBrush}"/>
+    </Style>
+    <Style Selector="Button.SegmentBtn.active Path">
+      <Setter Property="Fill" Value="{DynamicResource MacPrimaryTextBrush}"/>
+      <Setter Property="Stroke" Value="{DynamicResource MacPrimaryTextBrush}"/>
+    </Style>
+
+    <!-- Table row styles for List View -->
+    <Style Selector="Border.listRow">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12"/>
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.listRow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource MacTableRowHoverBrush}"/>
+    </Style>
   </Window.Styles>
 
-  <Grid RowDefinitions="40, Auto, Auto, *, Auto">
-    
-    <!-- Row 0: WINDOW TITLE BAR -->
-    <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" PointerPressed="TitleBar_PointerPressed">
-      <Grid ColumnDefinitions="*, Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="{Binding TitleBarMargin}">
-          <Image Source="{Binding BrandingLogo}" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding !ShowDefaultIcon}"/>
-          <Image Source="avares://Desktop.UI/Assets/ZepwireIcon.png" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding ShowDefaultIcon}"/>
-          <TextBlock Text="{Binding ProductTitle}" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
-          <TextBlock Text="— Self Service Portal" FontSize="12" Foreground="#64748B" VerticalAlignment="Center"/>
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding !IsMacOS}">
-          <Button Classes="WinBtn" Click="MinimizeWindow" Width="40" Height="40">
-            <Path Data="M20 12H4" Stroke="#64748B" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
-          </Button>
-          <Button Classes="WinBtn" Click="MaximizeWindow" Width="40" Height="40">
-            <Path Data="M4 4h16v16H4z" Stroke="#64748B" StrokeThickness="1.5" Fill="Transparent" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
-          </Button>
-          <Button Classes="WinBtn WinCloseBtn" Click="CloseWindow" Width="40" Height="40" Opacity="{Binding CloseButtonOpacity}">
-            <Path Data="M18 6L6 18M6 6l12 12" Stroke="#64748B" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
-          </Button>
-        </StackPanel>
-      </Grid>
-    </Border>
+  <!-- ========================================================================= -->
+  <!-- MACOS SPLIT VIEW ROOT: CONTINUOUS SIDEBAR + MAIN CONTENT                  -->
+  <!-- ========================================================================= -->
+  <Grid ColumnDefinitions="230, 1, *">
 
-    <!-- Row 1: MANAGEENGINE STYLE TOP TABS (Apps / Updates) -->
-    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="16,0">
-      <StackPanel Orientation="Horizontal" Spacing="24">
-        <!-- Apps Tab -->
-        <Button Background="Transparent" BorderThickness="0" Padding="0,10" Cursor="Hand" Click="OnAppsTabClick">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <Path Data="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z" 
-                  Fill="{Binding AllTabForeground}" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"/>
-            <TextBlock Text="Apps" FontSize="13" FontWeight="{Binding AllTabFontWeight}" Foreground="{Binding AllTabForeground}" VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding AllAppsCountText}" FontSize="13" Foreground="{Binding AllTabCountForeground}" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-
-        <!-- Updates Tab -->
-        <Button Background="Transparent" BorderThickness="0" Padding="0,10" Cursor="Hand" Click="OnUpdatesTabClick">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <Path Data="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z" 
-                  Fill="{Binding UpdatesTabForeground}" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"/>
-            <TextBlock Text="Updates" FontSize="13" FontWeight="{Binding UpdatesTabFontWeight}" Foreground="{Binding UpdatesTabForeground}" VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding UpdatesAvailableCountText}" FontSize="13" Foreground="{Binding UpdatesTabCountForeground}" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-      </StackPanel>
-    </Border>
-
-    <!-- Row 2: MANAGEENGINE TOOLBAR (Search, Filters, Sync Info) -->
-    <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="16,10">
-      <Grid ColumnDefinitions="Auto, Auto, Auto, *, Auto, Auto">
+    <!-- ======================================================================= -->
+    <!-- COLUMN 0: CONTINUOUS LEFT SIDEBAR                                       -->
+    <!-- ======================================================================= -->
+    <Border Grid.Column="0" Background="{DynamicResource MacSidebarBackgroundBrush}">
+      <Grid RowDefinitions="48, *">
         
-        <!-- Search Box -->
-        <TextBox Grid.Column="0" Width="180" Height="30" Watermark="Application Name.." Text="{Binding SearchText, Mode=TwoWay}" CornerRadius="4" VerticalContentAlignment="Center" BorderBrush="#CBD5E1" Background="#FFFFFF" FontSize="12">
-          <TextBox.InnerLeftContent>
-            <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" 
-                  Fill="#94A3B8" Width="12" Height="12" Stretch="Uniform" Margin="8,0,4,0"/>
-          </TextBox.InnerLeftContent>
-        </TextBox>
-
-        <!-- Status Filter Dropdown -->
-        <ComboBox Grid.Column="1" Classes="filterCombo" SelectedIndex="0" Margin="8,0,0,0" Width="150">
-          <ComboBoxItem>Status - All</ComboBoxItem>
-          <ComboBoxItem>Yet To Install</ComboBoxItem>
-          <ComboBoxItem>Installed</ComboBoxItem>
-        </ComboBox>
-
-        <!-- Action Buttons -->
-        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Button Classes="topBtn" Command="{Binding RefreshCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="4">
-              <Path Data="M5 4v2h14V4H5zm0 10h4v-2H5v2zm0 6h8v-2H5v2zm10 0h4v-6h-4v6z" Fill="#334155" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
-              <TextBlock Text="Install All" FontSize="11.5" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-          <Button Classes="topBtn" Command="{Binding RefreshCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="4">
-              <Path Data="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" Fill="#334155" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
-              <TextBlock Text="Download only" FontSize="11.5" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-        </StackPanel>
-
-        <!-- Sync info & Restart -->
-        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
-          <Button Classes="syncBtn" Click="OnSyncNowClick" ToolTip.Tip="Click to synchronize with server">
-            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-              <Path Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" 
-                    Fill="#16A34A" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
-              <TextBlock Text="Last Sync:" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
-              <TextBlock Text="{Binding LastUpdated}" FontSize="11" Foreground="#0F172A" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-          <Button Classes="restartBtn" Click="OnRestartNowClick" ToolTip.Tip="Restart this device">
-            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-              <Path Data="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8z" 
-                    Fill="#DC2626" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
-              <TextBlock Text="Restart Now" FontSize="11.5" Foreground="#DC2626" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-        </StackPanel>
-      </Grid>
-    </Border>
-
-    <!-- Row 3: MANAGEENGINE DATA GRID TABLE -->
-    <ScrollViewer Grid.Row="3" Background="#FFFFFF" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-      <StackPanel>
-        <!-- Table Header Row (Slate Blue #506475) -->
-        <Border Background="#506475" Height="36" Padding="12,0">
-          <Grid ColumnDefinitions="30, 240, 100, 170, 160, 130, 100, *">
-            <CheckBox Grid.Column="0" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="1" Text="Application Name ▲" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="2" Text="App ID" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="3" Text="Installation Status" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="4" Text="Download Status" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="5" Text="Scheduled Time" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="6" Text="Action" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="7" Text="Remarks" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
-          </Grid>
+        <!-- Top Traffic Lights Clearance Header (Draggable) -->
+        <Border Grid.Row="0" Background="Transparent" PointerPressed="TitleBar_PointerPressed" Padding="14, 0">
+          <!-- On Windows/Linux, show app icon + name; on macOS traffic lights sit here -->
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding !IsMacOS}">
+            <Image Source="{Binding BrandingLogo}" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding !ShowDefaultIcon}"/>
+            <Image Source="avares://Desktop.UI/Assets/ZepwireIcon.png" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding ShowDefaultIcon}"/>
+            <TextBlock Text="{Binding ProductTitle}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MacPrimaryTextBrush}" VerticalAlignment="Center"/>
+          </StackPanel>
         </Border>
 
-        <!-- Table Data Rows -->
-        <ItemsControl ItemsSource="{Binding FilteredApps}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="views:AppModelItem">
-              <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Height="40" Padding="12,0" Background="#FFFFFF">
-                <Grid ColumnDefinitions="30, 240, 100, 170, 160, 130, 100, *">
-                  
-                  <!-- Column 0: Checkbox -->
-                  <CheckBox Grid.Column="0" VerticalAlignment="Center"/>
+        <!-- Sidebar Content (Search + Sections) -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="12, 0, 12, 16">
+          <StackPanel Spacing="16">
 
-                  <!-- Column 1: Application Name -->
-                  <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="#0F172A" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <!-- Search Field Pill -->
+            <TextBox Height="32" Watermark="Search apps..." 
+                     Text="{Binding SearchText, Mode=TwoWay}" 
+                     CornerRadius="8" 
+                     VerticalContentAlignment="Center" 
+                     BorderBrush="{DynamicResource MacSearchBorderBrush}" 
+                     Background="{DynamicResource MacSearchBgBrush}" 
+                     Foreground="{DynamicResource MacPrimaryTextBrush}"
+                     FontSize="12">
+              <TextBox.InnerLeftContent>
+                <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" 
+                      Fill="{DynamicResource MacSecondaryTextBrush}" Width="12" Height="12" Stretch="Uniform" Margin="8,0,4,0"/>
+              </TextBox.InnerLeftContent>
+            </TextBox>
 
-                  <!-- Column 2: App ID -->
-                  <TextBlock Grid.Column="2" Text="{Binding DisplayId}" Foreground="#475569" FontSize="11.5" VerticalAlignment="Center"/>
+            <!-- Section 1: DISCOVER -->
+            <StackPanel Spacing="2">
+              <TextBlock Text="DISCOVER" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" Margin="8, 0, 0, 6"/>
 
-                  <!-- Column 3: Installation Status -->
-                  <TextBlock Grid.Column="3" Text="{Binding StatusText}" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center"/>
-
-                  <!-- Column 4: Download Status -->
-                  <TextBlock Grid.Column="4" Text="{Binding DownloadStatusText}" Foreground="#64748B" FontSize="11.5" VerticalAlignment="Center"/>
-
-                  <!-- Column 5: Scheduled Time -->
-                  <TextBlock Grid.Column="5" Text="--" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center"/>
-
-                  <!-- Column 6: Action Buttons -->
-                  <Grid Grid.Column="6" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <!-- If Installed: Show Open button + Uninstall button side by side -->
-                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsInstalled}">
-                      <Button Classes="openBtn" Command="{Binding InstallCommand}" Padding="8,3">
-                        <TextBlock Text="Open" FontSize="11" FontWeight="SemiBold"/>
-                      </Button>
-                      <Button Classes="optionsBtn" Command="{Binding UninstallCommand}" Padding="6,3" ToolTip.Tip="Uninstall application">
-                        <Path Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" Fill="#EF4444" Width="10" Height="10" Stretch="Uniform" VerticalAlignment="Center"/>
-                      </Button>
-                    </StackPanel>
-
-                    <!-- If Not Installed: Show Install Button -->
-                    <Button Classes="gridInstallBtn" Command="{Binding InstallCommand}" IsVisible="{Binding !IsInstalled}">
-                      <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Path Data="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" Fill="#2563EB" Width="10" Height="10" Stretch="Uniform" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding ActionText}" FontSize="11" VerticalAlignment="Center"/>
-                      </StackPanel>
-                    </Button>
-                  </Grid>
-
-                  <!-- Column 7: Remarks -->
-                  <TextBlock Grid.Column="7" Text="--" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center"/>
+              <!-- All Applications -->
+              <Button Classes="sidebarNavBtn" Classes.active="{Binding IsAllTabSelected}" Click="OnAppsTabClick">
+                <Grid ColumnDefinitions="Auto, *, Auto">
+                  <Path Grid.Column="0" Data="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z" 
+                        Fill="{DynamicResource MacSecondaryTextBrush}" Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <TextBlock Grid.Column="1" Text="All Applications" FontSize="12" VerticalAlignment="Center"/>
+                  <Border Grid.Column="2" Classes="badgePill" Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="10" Padding="6, 1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Apps.Count}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                  </Border>
                 </Grid>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </StackPanel>
-    </ScrollViewer>
+              </Button>
 
-    <!-- Row 4: FOOTER STATUS BAR -->
-    <Border Grid.Row="4" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="16,8">
-      <Grid ColumnDefinitions="*, Auto">
-        <TextBlock Grid.Column="1" Text="{Binding FooterText}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+              <!-- Updates -->
+              <Button Classes="sidebarNavBtn" Classes.active="{Binding IsUpdatesTabSelected}" Click="OnUpdatesTabClick">
+                <Grid ColumnDefinitions="Auto, *, Auto">
+                  <Path Grid.Column="0" Data="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z" 
+                        Fill="#F59E0B" Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <TextBlock Grid.Column="1" Text="Updates" FontSize="12" VerticalAlignment="Center"/>
+                  <Border Grid.Column="2" Background="#F59E0B" CornerRadius="10" Padding="6, 1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding UpdatesAvailableCountText}" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/>
+                  </Border>
+                </Grid>
+              </Button>
+
+              <!-- Installed -->
+              <Button Classes="sidebarNavBtn" Classes.active="{Binding IsInstalledTabSelected}" Click="OnInstalledTabClick">
+                <Grid ColumnDefinitions="Auto, *, Auto">
+                  <Path Grid.Column="0" Data="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" 
+                        Fill="#34C759" Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <TextBlock Grid.Column="1" Text="Installed" FontSize="12" VerticalAlignment="Center"/>
+                  <Border Grid.Column="2" Classes="badgePill" Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="10" Padding="6, 1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding InstalledAppsCountText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                  </Border>
+                </Grid>
+              </Button>
+            </StackPanel>
+
+            <!-- Section 2: CATEGORIES (Dynamic from Organization Apps) -->
+            <StackPanel Spacing="2" IsVisible="{Binding HasCategories}">
+              <TextBlock Text="CATEGORIES" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" Margin="8, 0, 0, 6"/>
+
+              <ItemsControl ItemsSource="{Binding Categories}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="views:SelfServiceCategoryItem">
+                    <Button Classes="sidebarNavBtn" Classes.active="{Binding IsSelected}" Command="{Binding SelectCommand}">
+                      <Grid ColumnDefinitions="Auto, *, Auto">
+                        <Ellipse Grid.Column="0" Width="7" Height="7" Fill="{Binding DotBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <Border Grid.Column="2" Classes="badgePill" Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="10" Padding="6, 1" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Count}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                        </Border>
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+          </StackPanel>
+        </ScrollViewer>
+
       </Grid>
     </Border>
 
+    <!-- SPLIT DIVIDER -->
+    <Rectangle Grid.Column="1" Fill="{DynamicResource MacDividerBrush}"/>
+
+    <!-- ======================================================================= -->
+    <!-- COLUMN 2: MAIN CONTENT PANE                                             -->
+    <!-- ======================================================================= -->
+    <Grid Grid.Column="2" RowDefinitions="50, *, 28" Background="{DynamicResource MacContentBackgroundBrush}">
+      
+      <!-- TOP INTEGRATED TOOLBAR (50px, Draggable) -->
+      <Border Grid.Row="0" BorderBrush="{DynamicResource MacDividerBrush}" BorderThickness="0,0,0,1" Padding="20, 0" PointerPressed="TitleBar_PointerPressed" Background="Transparent">
+        <Grid ColumnDefinitions="*, Auto">
+          <!-- Current Section Title and Subtitle Count -->
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBlock Text="{Binding CurrentSectionTitle}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource MacPrimaryTextBrush}" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding AvailableSubtitleText}" FontSize="12" Foreground="{DynamicResource MacSecondaryTextBrush}" VerticalAlignment="Center"/>
+          </StackPanel>
+
+          <!-- Right Action Controls -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            
+            <!-- Segmented View Switcher (Grid / List) -->
+            <Border Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="8" Padding="2" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="SegmentBtn" Classes.active="{Binding IsGridView}" Click="OnGridViewClick" ToolTip.Tip="Grid View">
+                  <Path Data="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" 
+                        Fill="{DynamicResource MacSecondaryTextBrush}" Width="12" Height="12" Stretch="Uniform"/>
+                </Button>
+                <Button Classes="SegmentBtn" Classes.active="{Binding IsListView}" Click="OnListViewClick" ToolTip.Tip="List View">
+                  <Path Data="M3 6h18M3 12h18M3 18h18" 
+                        Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="2" StrokeLineCap="Round" Width="12" Height="12" Stretch="Uniform"/>
+                </Button>
+              </StackPanel>
+            </Border>
+
+            <!-- Accurate Sync Button (Matching Apple Design Demo) -->
+            <Button Classes="MacSecondaryBtn" Click="OnSyncNowClick" ToolTip.Tip="Synchronize application catalog with server" Padding="12, 6" CornerRadius="8">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Path Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" 
+                      Fill="{DynamicResource MacAccentBrush}" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
+                <TextBlock Text="Sync" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+
+            <!-- Non-macOS Window Chrome Buttons -->
+            <StackPanel Orientation="Horizontal" IsVisible="{Binding !IsMacOS}" Margin="8,0,0,0">
+              <Button Classes="WinBtn" Click="MinimizeWindow" Width="36" Height="36">
+                <Path Data="M20 12H4" Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
+              </Button>
+              <Button Classes="WinBtn" Click="MaximizeWindow" Width="36" Height="36">
+                <Path Data="M4 4h16v16H4z" Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="1.5" Fill="Transparent" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
+              </Button>
+              <Button Classes="WinBtn WinCloseBtn" Click="CloseWindow" Width="36" Height="36" Opacity="{Binding CloseButtonOpacity}">
+                <Path Data="M18 6L6 18M6 6l12 12" Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
+              </Button>
+            </StackPanel>
+
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- APP CARDS GRID CONTAINER (Scrollable) -->
+      <ScrollViewer Grid.Row="1" Padding="24, 20" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
+          
+          <!-- Apple HIG Centered Frameless Empty State -->
+          <Border IsVisible="{Binding IsEmpty}" 
+                  Padding="32" 
+                  HorizontalAlignment="Center" 
+                  VerticalAlignment="Center"
+                  Margin="0, 72, 0, 0">
+            <StackPanel Spacing="14" HorizontalAlignment="Center" MaxWidth="400">
+              
+              <!-- Soft Squircle Icon Badge -->
+              <Border Width="56" Height="56" 
+                      CornerRadius="14" 
+                      Background="{DynamicResource MacSearchBgBrush}" 
+                      BorderBrush="{DynamicResource MacSearchBorderBrush}" 
+                      BorderThickness="1"
+                      HorizontalAlignment="Center">
+                <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" 
+                      Fill="{DynamicResource MacSecondaryTextBrush}" 
+                      Width="22" Height="22" 
+                      Stretch="Uniform" 
+                      HorizontalAlignment="Center" 
+                      VerticalAlignment="Center"/>
+              </Border>
+
+              <!-- Contextual Headline -->
+              <TextBlock Text="{Binding EmptyStateTitle}" 
+                         FontSize="16" 
+                         FontWeight="SemiBold" 
+                         Foreground="{DynamicResource MacPrimaryTextBrush}" 
+                         HorizontalAlignment="Center"
+                         TextAlignment="Center"/>
+
+              <!-- Contextual Subtitle -->
+              <TextBlock Text="{Binding EmptyStateSubtitle}" 
+                         FontSize="13" 
+                         Foreground="{DynamicResource MacSecondaryTextBrush}" 
+                         HorizontalAlignment="Center" 
+                         TextAlignment="Center" 
+                         TextWrapping="Wrap"
+                         MaxWidth="340"
+                         LineHeight="18"/>
+
+              <!-- Contextual Action Buttons -->
+              <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0, 8, 0, 0">
+                <!-- Clear Search Button -->
+                <Button Classes="MacSecondaryBtn" 
+                        Command="{Binding ClearSearchCommand}" 
+                        IsVisible="{Binding ShowClearSearchButton}"
+                        Padding="14, 6" CornerRadius="14">
+                  <TextBlock Text="Clear Search" FontSize="12" FontWeight="Medium"/>
+                </Button>
+
+                <!-- View All Apps Button -->
+                <Button Classes="MacSecondaryBtn" 
+                        Command="{Binding ViewAllCommand}" 
+                        IsVisible="{Binding ShowViewAllButton}"
+                        Padding="14, 6" CornerRadius="14">
+                  <TextBlock Text="View All Applications" FontSize="12" FontWeight="Medium"/>
+                </Button>
+
+                <!-- Sync Button -->
+                <Button Classes="MacSecondaryBtn" 
+                        Command="{Binding RefreshCommand}" 
+                        IsVisible="{Binding ShowSyncCatalogButton}"
+                        Padding="14, 6" CornerRadius="14">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Path Data="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" 
+                          Fill="{DynamicResource MacAccentBrush}" Width="11" Height="11" Stretch="Uniform" VerticalAlignment="Center"/>
+                    <TextBlock Text="Check for Updates" FontSize="12" FontWeight="Medium"/>
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+
+            </StackPanel>
+          </Border>
+
+          <!-- Content when apps exist -->
+          <StackPanel IsVisible="{Binding !IsEmpty}" Spacing="18">
+
+            <!-- FEATURED APP HERO BANNER (Matches Demo Image 1 Exactly) -->
+            <Border IsVisible="{Binding HasFeaturedApp}" 
+                    CornerRadius="14" 
+                    Padding="24, 20" 
+                    BoxShadow="0 4 16 0 #20007AFF">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                  <GradientStop Color="#007AFF" Offset="0.0"/>
+                  <GradientStop Color="#0055D4" Offset="1.0"/>
+                </LinearGradientBrush>
+              </Border.Background>
+              <Grid ColumnDefinitions="*, Auto">
+                <!-- Left Details -->
+                <StackPanel Grid.Column="0" Spacing="8" VerticalAlignment="Center">
+                  <!-- Tag -->
+                  <Border Background="#2AFFFFFF" CornerRadius="4" Padding="8, 3" HorizontalAlignment="Left">
+                    <TextBlock Text="FEATURED APP" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF" LetterSpacing="0.8"/>
+                  </Border>
+                  <!-- Title -->
+                  <TextBlock Text="{Binding FeaturedApp.Name}" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF"/>
+                  <!-- Description -->
+                  <TextBlock Text="{Binding FeaturedApp.Description}" FontSize="12.5" Foreground="#E0FFFFFF" TextWrapping="Wrap" MaxWidth="500"/>
+                  <!-- Action + Meta Row -->
+                  <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center" Margin="0, 6, 0, 0">
+                    <Button Command="{Binding FeaturedApp.InstallCommand}" 
+                            Background="#FFFFFF" Foreground="#007AFF" 
+                            CornerRadius="20" Padding="18, 7" Cursor="Hand" BorderThickness="0">
+                      <TextBlock Text="{Binding FeaturedAppButtonText}" FontSize="11" FontWeight="Bold" Foreground="#007AFF"/>
+                    </Button>
+                    <TextBlock Text="{Binding FeaturedAppVersionText}" FontSize="11" Foreground="#B0FFFFFF" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </StackPanel>
+
+                <!-- Right Specular Icon Platter -->
+                <Border Grid.Column="1" Width="80" Height="80" CornerRadius="20" 
+                        Background="#20FFFFFF" BorderBrush="#35FFFFFF" BorderThickness="1" 
+                        VerticalAlignment="Center" Margin="16, 0, 8, 0" ClipToBounds="True">
+                  <Panel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Image Source="{Binding FeaturedApp.AppIconBitmap}" Width="56" Height="56" Stretch="Uniform" IsVisible="{Binding FeaturedApp.HasAppIconBitmap}"/>
+                    <Path Data="{Binding FeaturedApp.IconData}" Fill="#FFFFFF" Width="36" Height="36" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !FeaturedApp.HasAppIconBitmap}"/>
+                  </Panel>
+                </Border>
+              </Grid>
+            </Border>
+
+            <!-- VIEW MODE 1: GRID VIEW (Cards Responsive WrapPanel) -->
+            <ItemsControl ItemsSource="{Binding FilteredApps}" IsVisible="{Binding IsGridView}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal"/>
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="views:AppModelItem">
+                  <!-- App Card (HIG Specular Card) -->
+                  <Border Width="350" Margin="0, 0, 16, 16" 
+                          Background="{DynamicResource MacCardBackgroundBrush}" 
+                          BorderBrush="{DynamicResource MacCardBorderBrush}" 
+                          BorderThickness="1" 
+                          CornerRadius="12" 
+                          Padding="16"
+                          BoxShadow="0 2 8 0 #08000000">
+                    <StackPanel Spacing="12">
+                      
+                      <!-- Card Header Row: Icon + Name/Meta + Status Pill -->
+                      <Grid ColumnDefinitions="48, *, Auto">
+                        
+                        <!-- App Squircle Icon (22.37% continuous corner radius) -->
+                        <Border Grid.Column="0" Width="48" Height="48" CornerRadius="12" Background="{Binding IconBg}" BorderBrush="{DynamicResource MacCardBorderBrush}" BorderThickness="1" ClipToBounds="True">
+                          <Panel>
+                            <Image Source="{Binding AppIconBitmap}" Width="48" Height="48" Stretch="UniformToFill" IsVisible="{Binding HasAppIconBitmap}"/>
+                            <Path Data="{Binding IconData}" Fill="{Binding IconFill}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasAppIconBitmap}"/>
+                          </Panel>
+                        </Border>
+
+                        <!-- App Titles & Category -->
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12, 0, 8, 0" Spacing="2">
+                          <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource MacPrimaryTextBrush}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+
+                        <!-- Semantic Status Pill Badge -->
+                        <Grid Grid.Column="2" VerticalAlignment="Top">
+                          <!-- Installed Pill -->
+                          <Border Background="{DynamicResource MacStatusInstalledBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsInstalled}">
+                            <TextBlock Text="● Installed" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusInstalledFgBrush}"/>
+                          </Border>
+                          <!-- Update Available Pill -->
+                          <Border Background="{DynamicResource MacStatusUpdateBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsUpdateAvailable}">
+                            <TextBlock Text="▲ Update Ready" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusUpdateFgBrush}"/>
+                          </Border>
+                          <!-- In Progress Pill -->
+                          <Border Background="{DynamicResource MacStatusAvailableBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsInstalling}">
+                            <TextBlock Text="{Binding InstallProgressText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusAvailableFgBrush}"/>
+                          </Border>
+                        </Grid>
+                      </Grid>
+
+                      <!-- Card Divider -->
+                      <Rectangle Height="1" Fill="{DynamicResource MacDividerBrush}"/>
+
+                      <!-- Card Footer Row: Version/Size + Action Buttons -->
+                      <Grid ColumnDefinitions="*, Auto">
+                        <!-- Version & Size -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Version}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                          <TextBlock Text="·" FontSize="11" Foreground="{DynamicResource MacTertiaryTextBrush}"/>
+                          <TextBlock Text="{Binding Size}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                        </StackPanel>
+
+                        <!-- Action Buttons -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          
+                          <!-- Case 1: Installed -> OPEN Pill -->
+                          <Button Classes="MacPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding IsInstalled}">
+                            <TextBlock Text="OPEN" FontSize="11" FontWeight="Bold"/>
+                          </Button>
+
+                          <!-- Case 2: Update Available -> UPDATE Pill -->
+                          <Button Classes="MacAccentPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding IsUpdateAvailable}">
+                            <TextBlock Text="UPDATE" FontSize="11" FontWeight="Bold"/>
+                          </Button>
+
+                          <!-- Case 3: Available for Install -> GET Pill -->
+                          <Button Classes="MacAccentPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding ShowInstallButton}">
+                            <TextBlock Text="GET" FontSize="11" FontWeight="Bold"/>
+                          </Button>
+
+                          <!-- Case 4: Downloading / Installing -> In-progress Pill -->
+                          <Border Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="14" Padding="12, 5" IsVisible="{Binding IsInstalling}">
+                            <TextBlock Text="Installing..." FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                          </Border>
+
+                        </StackPanel>
+                      </Grid>
+
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- VIEW MODE 2: LIST VIEW (Table with Headers matching Demo Image 1) -->
+            <Border IsVisible="{Binding IsListView}" 
+                    Background="{DynamicResource MacCardBackgroundBrush}" 
+                    BorderBrush="{DynamicResource MacCardBorderBrush}" 
+                    BorderThickness="1" 
+                    CornerRadius="12" 
+                    ClipToBounds="True">
+              <StackPanel>
+                <!-- Table Header Row -->
+                <Border Background="{DynamicResource MacSearchBgBrush}" BorderBrush="{DynamicResource MacDividerBrush}" BorderThickness="0,0,0,1" Padding="16, 10">
+                  <Grid ColumnDefinitions="3*, 2*, 1.5*, 100">
+                    <TextBlock Grid.Column="0" Text="APPLICATION" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" LetterSpacing="0.6"/>
+                    <TextBlock Grid.Column="1" Text="CATEGORY" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" LetterSpacing="0.6"/>
+                    <TextBlock Grid.Column="2" Text="STATUS" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" LetterSpacing="0.6"/>
+                    <TextBlock Grid.Column="3" Text="ACTION" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" HorizontalAlignment="Right" LetterSpacing="0.6"/>
+                  </Grid>
+                </Border>
+
+                <!-- Table Rows -->
+                <ItemsControl ItemsSource="{Binding FilteredApps}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="views:AppModelItem">
+                      <Border Classes="listRow" BorderBrush="{DynamicResource MacDividerBrush}" BorderThickness="0,0,0,1" Padding="16, 12">
+                        <Grid ColumnDefinitions="3*, 2*, 1.5*, 100" VerticalAlignment="Center">
+                          
+                          <!-- Col 0: Application Icon + Name + Version/Size -->
+                          <Grid Grid.Column="0" ColumnDefinitions="36, *" VerticalAlignment="Center">
+                            <Border Grid.Column="0" Width="36" Height="36" CornerRadius="9" Background="Transparent" ClipToBounds="True">
+                              <Panel>
+                                <Image Source="{Binding AppIconBitmap}" Width="36" Height="36" Stretch="UniformToFill" IsVisible="{Binding HasAppIconBitmap}"/>
+                                <Border Background="{Binding IconBg}" CornerRadius="9" BorderBrush="{DynamicResource MacCardBorderBrush}" BorderThickness="1" IsVisible="{Binding !HasAppIconBitmap}">
+                                  <Path Data="{Binding IconData}" Fill="{Binding IconFill}" Width="18" Height="18" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                              </Panel>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12, 0, 8, 0" Spacing="2">
+                              <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource MacPrimaryTextBrush}" TextTrimming="CharacterEllipsis"/>
+                              <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Text="{Binding Version}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                                <TextBlock Text="·" FontSize="11" Foreground="{DynamicResource MacTertiaryTextBrush}"/>
+                                <TextBlock Text="{Binding Size}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                              </StackPanel>
+                            </StackPanel>
+                          </Grid>
+
+                          <!-- Col 1: Category -->
+                          <TextBlock Grid.Column="1" Text="{Binding Category}" FontSize="12" Foreground="{DynamicResource MacSecondaryTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+
+                          <!-- Col 2: Status Badge -->
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Installed Pill -->
+                            <Border Background="{DynamicResource MacStatusInstalledBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsInstalled}">
+                              <TextBlock Text="Installed" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusInstalledFgBrush}"/>
+                            </Border>
+                            <!-- Update Available Pill -->
+                            <Border Background="{DynamicResource MacStatusUpdateBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsUpdateAvailable}">
+                              <TextBlock Text="Update Ready" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusUpdateFgBrush}"/>
+                            </Border>
+                            <!-- In Progress Pill -->
+                            <Border Background="{DynamicResource MacStatusAvailableBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsInstalling}">
+                              <TextBlock Text="{Binding InstallProgressText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusAvailableFgBrush}"/>
+                            </Border>
+                            <!-- Available Pill -->
+                            <Border Background="{DynamicResource MacSearchBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding ShowInstallButton}">
+                              <TextBlock Text="Available" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                            </Border>
+                          </StackPanel>
+
+                          <!-- Col 3: Action Button -->
+                          <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="6">
+                            <!-- Case 1: Installed -> OPEN Pill -->
+                            <Button Classes="MacPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding IsInstalled}" Padding="14, 5" CornerRadius="6">
+                              <TextBlock Text="OPEN" FontSize="11" FontWeight="Bold"/>
+                            </Button>
+
+                            <!-- Case 2: Update Available -> UPDATE Pill -->
+                            <Button Classes="MacAccentPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding IsUpdateAvailable}" Padding="14, 5" CornerRadius="6">
+                              <TextBlock Text="UPDATE" FontSize="11" FontWeight="Bold"/>
+                            </Button>
+
+                            <!-- Case 3: Available -> GET Pill -->
+                            <Button Classes="MacAccentPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding ShowInstallButton}" Padding="14, 5" CornerRadius="6">
+                              <TextBlock Text="GET" FontSize="11" FontWeight="Bold"/>
+                            </Button>
+
+                            <!-- Case 4: Downloading / Installing -->
+                            <Border Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="12" Padding="10, 4" IsVisible="{Binding IsInstalling}">
+                              <TextBlock Text="Installing..." FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                            </Border>
+                          </StackPanel>
+
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- BOTTOM STATUS BAR (Clean Hairline) -->
+      <Border Grid.Row="2" BorderBrush="{DynamicResource MacDividerBrush}" BorderThickness="0,1,0,0" Padding="16, 0">
+        <Grid ColumnDefinitions="*, Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <TextBlock Text="Last Sync:" FontSize="10.5" Foreground="{DynamicResource MacTertiaryTextBrush}" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding LastUpdated}" FontSize="10.5" Foreground="{DynamicResource MacSecondaryTextBrush}" VerticalAlignment="Center"/>
+          </StackPanel>
+          <TextBlock Grid.Column="1" Text="Zepwire Managed Self Service" FontSize="10.5" Foreground="{DynamicResource MacTertiaryTextBrush}" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+
+    </Grid>
   </Grid>
 </Window>

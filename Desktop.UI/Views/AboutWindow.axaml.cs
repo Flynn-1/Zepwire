@@ -28,13 +28,39 @@ public partial class AboutWindow : Window, INotifyPropertyChanged
         set { _productName = value; OnPropertyChanged(); }
     }
 
+    private string _deviceId = "";
+    public string DeviceId
+    {
+        get => _deviceId;
+        set { _deviceId = value; OnPropertyChanged(); }
+    }
+
     public AboutWindow()
     {
         InitializeComponent();
         DataContext = this;
+
+        if (OperatingSystem.IsMacOS())
+        {
+            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome | Avalonia.Platform.ExtendClientAreaChromeHints.OSXThickTitleBar;
+        }
+        else
+        {
+            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
+        }
         
         var version = typeof(AboutWindow).Assembly.GetName().Version;
-        VersionText.Text = $"Version {version?.ToString() ?? "1.0.0"}";
+        VersionText.Text = $"Version {version?.ToString() ?? "7.8.0"}";
+
+        try
+        {
+            var config = SelfServiceWindow.GetServerConfig();
+            if (!string.IsNullOrEmpty(config.DeviceId))
+            {
+                DeviceId = config.DeviceId;
+            }
+        }
+        catch { }
 
         try
         {

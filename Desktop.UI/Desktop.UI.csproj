@@ -24,6 +24,7 @@
 	  <AvaloniaResource Include="Assets\DefaultIcon.ico" />
 	  <AvaloniaResource Include="Assets\ZepwireIcon.png" />
 	  <AvaloniaResource Include="Assets\Gear.png" />
+	  <AvaloniaResource Include="Assets\AppIcons\*.png" />
 	</ItemGroup>
 
 	<ItemGroup>

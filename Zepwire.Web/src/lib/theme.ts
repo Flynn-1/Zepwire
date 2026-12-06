@@ -550,6 +550,17 @@ export function applyTheme(themeId: string): void {
   try {
     localStorage.setItem('at_theme', themeId);
     localStorage.setItem('color-scheme', resolvedScheme);
+    localStorage.setItem('at_theme_snapshot', JSON.stringify({
+      id: theme.id,
+      isDark,
+      scheme: resolvedScheme,
+      vars: {
+        ...theme.vars,
+        '--bg-card': bgSurface,
+        '--surface-panel': bgSurface,
+        '--input-bg': isDark ? '#1a1e28' : '#eceff4',
+      },
+    }));
   } catch {
     // ignore
   }

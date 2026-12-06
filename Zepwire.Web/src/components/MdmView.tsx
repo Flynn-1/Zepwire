@@ -243,10 +243,21 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [deviceCmdPage, setDeviceCmdPage] = useState(1);
   const [deviceCmdPageSize, setDeviceCmdPageSize] = useState(10);
 
-  const [railSection, setRailSection] = useState<MdmRailSection>('devices');
-  const [selectedUdid, setSelectedUdid] = useState<string | null>(null);
-  const [deviceTab, setDeviceTab] = useState<DeviceDetailTab>('policies');
-  const [policySubTab, setPolicySubTab] = useState<'security' | 'restrictions' | 'wifi' | 'vpn' | 'proxy' | 'custom'>('security');
+  const [railSection, setRailSection] = useState<MdmRailSection>(() => {
+    const saved = sessionStorage.getItem('zepwire_mdm_rail');
+    return (saved as MdmRailSection) || 'devices';
+  });
+  const [selectedUdid, setSelectedUdid] = useState<string | null>(() => {
+    return sessionStorage.getItem('zepwire_mdm_udid') || null;
+  });
+  const [deviceTab, setDeviceTab] = useState<DeviceDetailTab>(() => {
+    const saved = sessionStorage.getItem('zepwire_mdm_device_tab');
+    return (saved as DeviceDetailTab) || 'policies';
+  });
+  const [policySubTab, setPolicySubTab] = useState<'security' | 'restrictions' | 'wifi' | 'vpn' | 'proxy' | 'custom'>(() => {
+    const saved = sessionStorage.getItem('zepwire_mdm_policy_sub_tab');
+    return (saved as any) || 'security';
+  });
   const [banner, setBanner] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -415,6 +426,26 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
       setIsLoading(false);
     }
   }, [activeOrgId, adminUser?.organizationId, selectedUdid, targetUdidForGlobalPush, loadCommands]);
+
+  useEffect(() => {
+    sessionStorage.setItem('zepwire_mdm_rail', railSection);
+  }, [railSection]);
+
+  useEffect(() => {
+    if (selectedUdid) {
+      sessionStorage.setItem('zepwire_mdm_udid', selectedUdid);
+    } else {
+      sessionStorage.removeItem('zepwire_mdm_udid');
+    }
+  }, [selectedUdid]);
+
+  useEffect(() => {
+    sessionStorage.setItem('zepwire_mdm_device_tab', deviceTab);
+  }, [deviceTab]);
+
+  useEffect(() => {
+    sessionStorage.setItem('zepwire_mdm_policy_sub_tab', policySubTab);
+  }, [policySubTab]);
 
   useEffect(() => {
     loadData();

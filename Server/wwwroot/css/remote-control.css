@@ -487,7 +487,7 @@ button {
 #workAreaGrid.sidebar-open #screenViewerWrapper,
 #workAreaGrid:has(#viewerRightSidebar.open) #screenViewerWrapper,
 body:has(#viewerRightSidebar.open) #screenViewerWrapper {
-    right: 320px !important;
+    right: 240px !important;
 }
 
 @media (max-width: 768px) {

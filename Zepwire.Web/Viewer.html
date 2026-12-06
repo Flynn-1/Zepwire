@@ -10,8 +10,8 @@
     <meta name="description" content="Open-source remote support tools." />
     <link href="/manifest.json" rel="manifest" />
     <link rel="icon" href="/ZepwireIcon.png" />
-    <link href="/css/remote-control.css?v=13" rel="stylesheet" />
-    <link href="/css/remote-control-dark.css?v=13" rel="stylesheet" />
+    <link href="/css/remote-control.css?v=16" rel="stylesheet" />
+    <link href="/css/remote-control-dark.css?v=16" rel="stylesheet" />
 
     <link href="/lib/fontawesome/css/all.min.css" rel="stylesheet" />
     <link href="/lib/fontawesome/css/brands.min.css" rel="stylesheet" />
@@ -38,15 +38,285 @@
             background-color: #000;
         }
 
+        #viewerRightSidebar.viewer-right-sidebar {
+            width: 240px !important;
+        }
+
+        /* Globally hide scrollbars in Viewer while preserving scrollability */
+        html,
+        body,
+        #viewerRightSidebar,
+        #viewerRightSidebar *,
+        .sidebar-scrollable-content,
+        .me-scrollable-list {
+            scrollbar-width: none !important;
+            -ms-overflow-style: none !important;
+        }
+
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar,
+        #viewerRightSidebar *::-webkit-scrollbar,
+        .sidebar-scrollable-content::-webkit-scrollbar,
+        .me-scrollable-list::-webkit-scrollbar {
+            display: none !important;
+            width: 0 !important;
+            height: 0 !important;
+        }
+
+        /* Apple Scroll Edge Diffuser for Viewer scrollers */
+        @property --vfade-start {
+            syntax: "<length>";
+            inherits: false;
+            initial-value: 0px;
+        }
+
+        @property --vfade-end {
+            syntax: "<length>";
+            inherits: false;
+            initial-value: 0px;
+        }
+
+        @keyframes vfade-reveal-start {
+            to {
+                --vfade-start: 28px;
+            }
+        }
+
+        @keyframes vfade-hide-end {
+            from {
+                --vfade-end: 28px;
+            }
+        }
+
+        @supports (animation-timeline: scroll()) {
+            .sidebar-scrollable-content,
+            .me-scrollable-list {
+                scroll-padding-block: 28px;
+                mask:
+                    linear-gradient(black, black) no-clip subtract,
+                    linear-gradient(to bottom, black, transparent) 0 0 / 100% var(--vfade-start) no-repeat no-clip,
+                    linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--vfade-end) no-repeat no-clip;
+                animation: vfade-reveal-start linear both, vfade-hide-end linear both;
+                animation-timeline: scroll(self block);
+                animation-range: 0 28px, calc(100% - 28px) 100%;
+            }
+        }
+
+        /* Liquid Glass header chrome above diffused scroller */
+        #viewerRightSidebar .sidebar-header,
+        #viewerRightSidebar .sidebar-quick-bar {
+            background: rgba(11, 15, 25, 0.72) !important;
+            -webkit-backdrop-filter: blur(20px) saturate(140%);
+            backdrop-filter: blur(20px) saturate(140%);
+        }
+
+        @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+            #viewerRightSidebar .sidebar-header,
+            #viewerRightSidebar .sidebar-quick-bar {
+                background: rgb(11, 15, 25) !important;
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+            }
+        }
+
+        /* Apple HIG Icons & SF Symbols flow: consistent optical box, weight matching, and quiet monochrome/hierarchical palette */
+        #viewerRightSidebar .category-header i {
+            width: 14px !important;
+            text-align: center !important;
+            font-size: 11px !important;
+            color: rgba(235, 235, 245, 0.5) !important;
+        }
+
+        #viewerRightSidebar .me-group-icon,
+        #viewerRightSidebar .tool-list-btn > i:first-child,
+        #viewerRightSidebar .tool-submenu-btn > i:first-child,
+        #viewerRightSidebar .input-menu-item > i:first-child,
+        #viewerRightSidebar .me-tool-item > i:first-child {
+            width: 22px !important;
+            height: 22px !important;
+            border-radius: 6px !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            flex-shrink: 0 !important;
+            font-size: 11.5px !important;
+            background: rgba(255, 255, 255, 0.06) !important;
+            color: rgba(235, 235, 245, 0.78) !important;
+            transition: background-color 0.12s ease, color 0.12s ease !important;
+        }
+
+        #viewerRightSidebar .tool-list-btn:hover > i:first-child,
+        #viewerRightSidebar .me-accordion-header:hover .me-group-icon,
+        #viewerRightSidebar .tool-submenu-btn:hover > i:first-child,
+        #viewerRightSidebar .me-tool-item:hover > i:first-child {
+            background: rgba(255, 255, 255, 0.1) !important;
+            color: #f5f5f7 !important;
+        }
+
+        /* Selected / active state uses system accent */
+        #viewerRightSidebar .tool-list-btn.toggled > i:first-child,
+        #viewerRightSidebar .tool-submenu-btn.toggled > i:first-child {
+            background: #0a84ff !important;
+            color: #ffffff !important;
+        }
+
+        /* Semantic destructive accent only for Block Remote Input when active or Disconnect */
+        #viewerRightSidebar #blockInputButton.toggled > i:first-child {
+            background: #ff453a !important;
+            color: #ffffff !important;
+        }
+
+        #viewerRightSidebar .submenu-arrow,
+        #viewerRightSidebar .me-chevron {
+            font-size: 10px !important;
+            color: rgba(235, 235, 245, 0.4) !important;
+            margin-left: auto !important;
+        }
+
         #workAreaGrid.sidebar-open #screenViewerWrapper,
         #workAreaGrid:has(#viewerRightSidebar.open) #screenViewerWrapper,
         body:has(#viewerRightSidebar.open) #screenViewerWrapper {
-            right: 320px !important;
+            right: 240px !important;
         }
 
         @media (max-width: 768px) {
 
-            #workAreaGrid.sidebar-open #screenViewerWrapper,
+            #viewerRightSidebar.viewer-right-sidebar {
+            width: 240px !important;
+        }
+
+        /* Globally hide scrollbars in Viewer while preserving scrollability */
+        html,
+        body,
+        #viewerRightSidebar,
+        #viewerRightSidebar *,
+        .sidebar-scrollable-content,
+        .me-scrollable-list {
+            scrollbar-width: none !important;
+            -ms-overflow-style: none !important;
+        }
+
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar,
+        #viewerRightSidebar *::-webkit-scrollbar,
+        .sidebar-scrollable-content::-webkit-scrollbar,
+        .me-scrollable-list::-webkit-scrollbar {
+            display: none !important;
+            width: 0 !important;
+            height: 0 !important;
+        }
+
+        /* Apple Scroll Edge Diffuser for Viewer scrollers */
+        @property --vfade-start {
+            syntax: "<length>";
+            inherits: false;
+            initial-value: 0px;
+        }
+
+        @property --vfade-end {
+            syntax: "<length>";
+            inherits: false;
+            initial-value: 0px;
+        }
+
+        @keyframes vfade-reveal-start {
+            to {
+                --vfade-start: 28px;
+            }
+        }
+
+        @keyframes vfade-hide-end {
+            from {
+                --vfade-end: 28px;
+            }
+        }
+
+        @supports (animation-timeline: scroll()) {
+            .sidebar-scrollable-content,
+            .me-scrollable-list {
+                scroll-padding-block: 28px;
+                mask:
+                    linear-gradient(black, black) no-clip subtract,
+                    linear-gradient(to bottom, black, transparent) 0 0 / 100% var(--vfade-start) no-repeat no-clip,
+                    linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--vfade-end) no-repeat no-clip;
+                animation: vfade-reveal-start linear both, vfade-hide-end linear both;
+                animation-timeline: scroll(self block);
+                animation-range: 0 28px, calc(100% - 28px) 100%;
+            }
+        }
+
+        /* Liquid Glass header chrome above diffused scroller */
+        #viewerRightSidebar .sidebar-header,
+        #viewerRightSidebar .sidebar-quick-bar {
+            background: rgba(11, 15, 25, 0.72) !important;
+            -webkit-backdrop-filter: blur(20px) saturate(140%);
+            backdrop-filter: blur(20px) saturate(140%);
+        }
+
+        @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+            #viewerRightSidebar .sidebar-header,
+            #viewerRightSidebar .sidebar-quick-bar {
+                background: rgb(11, 15, 25) !important;
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+            }
+        }
+
+        /* Apple HIG Icons & SF Symbols flow: consistent optical box, weight matching, and quiet monochrome/hierarchical palette */
+        #viewerRightSidebar .category-header i {
+            width: 14px !important;
+            text-align: center !important;
+            font-size: 11px !important;
+            color: rgba(235, 235, 245, 0.5) !important;
+        }
+
+        #viewerRightSidebar .me-group-icon,
+        #viewerRightSidebar .tool-list-btn > i:first-child,
+        #viewerRightSidebar .tool-submenu-btn > i:first-child,
+        #viewerRightSidebar .input-menu-item > i:first-child,
+        #viewerRightSidebar .me-tool-item > i:first-child {
+            width: 22px !important;
+            height: 22px !important;
+            border-radius: 6px !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            flex-shrink: 0 !important;
+            font-size: 11.5px !important;
+            background: rgba(255, 255, 255, 0.06) !important;
+            color: rgba(235, 235, 245, 0.78) !important;
+            transition: background-color 0.12s ease, color 0.12s ease !important;
+        }
+
+        #viewerRightSidebar .tool-list-btn:hover > i:first-child,
+        #viewerRightSidebar .me-accordion-header:hover .me-group-icon,
+        #viewerRightSidebar .tool-submenu-btn:hover > i:first-child,
+        #viewerRightSidebar .me-tool-item:hover > i:first-child {
+            background: rgba(255, 255, 255, 0.1) !important;
+            color: #f5f5f7 !important;
+        }
+
+        /* Selected / active state uses system accent */
+        #viewerRightSidebar .tool-list-btn.toggled > i:first-child,
+        #viewerRightSidebar .tool-submenu-btn.toggled > i:first-child {
+            background: #0a84ff !important;
+            color: #ffffff !important;
+        }
+
+        /* Semantic destructive accent only for Block Remote Input when active or Disconnect */
+        #viewerRightSidebar #blockInputButton.toggled > i:first-child {
+            background: #ff453a !important;
+            color: #ffffff !important;
+        }
+
+        #viewerRightSidebar .submenu-arrow,
+        #viewerRightSidebar .me-chevron {
+            font-size: 10px !important;
+            color: rgba(235, 235, 245, 0.4) !important;
+            margin-left: auto !important;
+        }
+
+        #workAreaGrid.sidebar-open #screenViewerWrapper,
             #workAreaGrid:has(#viewerRightSidebar.open) #screenViewerWrapper,
             body:has(#viewerRightSidebar.open) #screenViewerWrapper {
                 right: 0 !important;

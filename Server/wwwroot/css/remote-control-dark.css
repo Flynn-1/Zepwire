@@ -238,7 +238,7 @@ footer a {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 320px;
+  width: 240px;
   max-width: 90vw;
   z-index: 100;
   background: rgba(11, 15, 25, 0.94);
@@ -278,7 +278,7 @@ footer a {
 #workAreaGrid.sidebar-open #screenViewerWrapper,
 #workAreaGrid:has(.viewer-right-sidebar.open) #screenViewerWrapper,
 body:has(.viewer-right-sidebar.open) #screenViewerWrapper {
-  right: 320px !important;
+  right: 240px !important;
 }
 
 @media (max-width: 768px) {

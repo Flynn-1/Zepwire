@@ -980,7 +980,7 @@ public class MdmController : ControllerBase
     [RequiresPermission("inventory:view")]
     public async Task<IActionResult> RefreshApps(string udid)
     {
-        return await QueueAndWake(udid, "InstalledApplicationList", "Query Installed Applications");
+        return await QueueAndWake(udid, "InstalledApplicationList", "Query Installed Applications", "");
     }
 
     [HttpPost("devices/{udid}/remove-app")]
@@ -1004,7 +1004,7 @@ public class MdmController : ControllerBase
     [RequiresPermission("inventory:view")]
     public async Task<IActionResult> RefreshCerts(string udid)
     {
-        return await QueueAndWake(udid, "CertificateList", "Query Installed Certificates");
+        return await QueueAndWake(udid, "CertificateList", "Query Installed Certificates", "");
     }
 
     [HttpPost("devices/{udid}/shutdown")]
@@ -1012,7 +1012,7 @@ public class MdmController : ControllerBase
     [RequiresPermission("inventory:edit")]
     public async Task<IActionResult> ShutdownDevice(string udid)
     {
-        return await QueueAndWake(udid, "ShutDownDevice", "Shut Down Device");
+        return await QueueAndWake(udid, "ShutDownDevice", "Shut Down Device", "");
     }
 
     [HttpPost("devices/{udid}/activation-lock-bypass")]
@@ -1020,7 +1020,18 @@ public class MdmController : ControllerBase
     [RequiresPermission("inventory:edit")]
     public async Task<IActionResult> RequestActivationLockBypass(string udid)
     {
-        return await QueueAndWake(udid, "ActivationLockBypassCode", "Retrieve Activation Lock Bypass Code");
+        using var db = _appDbFactory.GetContext();
+        var device = await db.MdmDevices.FindAsync(udid);
+        if (device == null) return NotFound("MDM device not found.");
+        if (device.IsSupervised == false)
+        {
+            return BadRequest("Activation Lock Bypass Code requires a Supervised Mac (enrolled via Apple Business Manager / Automated Device Enrollment or Apple Configurator).");
+        }
+        if (device.ActivationLockManageable == false)
+        {
+            return BadRequest("This Mac reports Activation Lock is not manageable via MDM (requires T2/Apple Silicon hardware with Supervised enrollment and Find My Mac / Activation Lock enabled).");
+        }
+        return await QueueAndWake(udid, "ActivationLockBypassCode", "Retrieve Activation Lock Bypass Code", "");
     }
 
     [HttpPost("devices/{udid}/push-vpn")]
@@ -1635,7 +1646,12 @@ public class MdmController : ControllerBase
                         cmd.CompletedAt = DateTimeOffset.UtcNow;
                         if (dict.TryGetValue("ErrorChain", out var ecObj) && ecObj is List<object?> ec && ec.FirstOrDefault() is Dictionary<string, object?> firstErr)
                         {
-                            cmd.ErrorMessage = firstErr.TryGetValue("LocalizedDescription", out var ld) ? ld?.ToString() : status;
+                            var desc = firstErr.TryGetValue("LocalizedDescription", out var ld) ? ld?.ToString() : status;
+                            if (!string.IsNullOrEmpty(desc) && desc.Contains("12086", StringComparison.Ordinal))
+                            {
+                                desc += " — Activation Lock Bypass Code is only available on Supervised Macs (ABM/ADE or Apple Configurator) where Activation Lock is manageable.";
+                            }
+                            cmd.ErrorMessage = desc;
                         }
                         else
                         {

@@ -34,12 +34,20 @@ import {
   Users,
   UserPlus,
   Unlock,
+  Power,
+  Globe,
+  Network,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { AdminUser } from '../types';
 import { Button, Modal, Input, Badge } from './ui';
 import CustomSelect from './CustomSelect';
 import TablePagination from './TablePagination';
+import {
+  MDM_APP_CATALOG,
+  MDM_APP_CATALOG_CATEGORIES,
+  MdmCatalogApp,
+} from '../lib/mdmAppCatalog';
 
 interface MdmConfigSummary {
   hasPushCert: boolean;
@@ -69,6 +77,9 @@ interface MdmDeviceRecord {
   availableDeviceCapacityGb?: number | null;
   totalDeviceCapacityGb?: number | null;
   usersJson?: string | null;
+  installedAppsJson?: string | null;
+  installedCertsJson?: string | null;
+  activationLockBypassCode?: string | null;
   status: string;
   enrolledAt: string;
   lastCheckIn: string;
@@ -106,7 +117,7 @@ type MdmRailSection =
   | 'certs'
   | 'logs';
 
-type DeviceDetailTab = 'policies' | 'profiles' | 'updates' | 'users' | 'deploy' | 'commands';
+type DeviceDetailTab = 'policies' | 'profiles' | 'apps' | 'certs' | 'updates' | 'users' | 'deploy' | 'commands';
 
 function MacSwitch({
   checked,
@@ -234,7 +245,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [railSection, setRailSection] = useState<MdmRailSection>('devices');
   const [selectedUdid, setSelectedUdid] = useState<string | null>(null);
   const [deviceTab, setDeviceTab] = useState<DeviceDetailTab>('policies');
-  const [policySubTab, setPolicySubTab] = useState<'security' | 'restrictions' | 'wifi' | 'custom'>('security');
+  const [policySubTab, setPolicySubTab] = useState<'security' | 'restrictions' | 'wifi' | 'vpn' | 'proxy' | 'custom'>('security');
   const [banner, setBanner] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -251,7 +262,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [isUploadingCert, setIsUploadingCert] = useState(false);
 
   const [confirmAction, setConfirmAction] = useState<{
-    type: 'restart' | 'disenroll';
+    type: 'restart' | 'shutdown' | 'disenroll';
     device: MdmDeviceRecord;
   } | null>(null);
 
@@ -283,12 +294,26 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [wifiAutoJoin, setWifiAutoJoin] = useState(true);
   const [wifiHidden, setWifiHidden] = useState(false);
 
+  const [vpnName, setVpnName] = useState('Zepwire Corporate VPN');
+  const [vpnServer, setVpnServer] = useState('');
+  const [vpnRemoteId, setVpnRemoteId] = useState('');
+  const [vpnLocalId, setVpnLocalId] = useState('zepwire-client');
+  const [vpnSharedSecret, setVpnSharedSecret] = useState('');
+
+  const [proxyType, setProxyType] = useState<'Manual' | 'Auto'>('Manual');
+  const [proxyServer, setProxyServer] = useState('');
+  const [proxyPort, setProxyPort] = useState('8080');
+  const [proxyPacUrl, setProxyPacUrl] = useState('');
+
   const [saveTemplateName, setSaveTemplateName] = useState('');
   const [pkgUrl, setPkgUrl] = useState('');
   const [pkgTitle, setPkgTitle] = useState('');
   const [pkgBundleId, setPkgBundleId] = useState('');
   const [pkgVersion, setPkgVersion] = useState('1.0');
   const [pkgSha256, setPkgSha256] = useState('');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState<string>('All');
+  const [selectedCatalogApp, setSelectedCatalogApp] = useState<MdmCatalogApp | null>(null);
 
   // Local User Account Management
   const [newUserName, setNewUserName] = useState('');
@@ -481,6 +506,65 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     }
   }, [activeDevice?.usersJson]);
 
+  const installedApps = useMemo(() => {
+    if (!activeDevice?.installedAppsJson) return [];
+    try {
+      return JSON.parse(activeDevice.installedAppsJson) as any[];
+    } catch {
+      return [];
+    }
+  }, [activeDevice?.installedAppsJson]);
+
+  const installedCerts = useMemo(() => {
+    if (!activeDevice?.installedCertsJson) return [];
+    try {
+      return JSON.parse(activeDevice.installedCertsJson) as any[];
+    } catch {
+      return [];
+    }
+  }, [activeDevice?.installedCertsJson]);
+
+  const exportComplianceCsv = () => {
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const headers = [
+      'Device Name',
+      'Serial Number',
+      'UDID',
+      'OS Version',
+      'Build Version',
+      'Status',
+      'FileVault Enabled',
+      'SIP Enabled',
+      'Supervised',
+      'Activation Lock Bypass',
+      'Last Check-In',
+    ];
+    const rows = devices.map(d => [
+      d.deviceName || d.modelName || 'Mac',
+      d.serialNumber || '',
+      d.udid,
+      d.osVersion || '',
+      d.buildVersion || '',
+      d.status,
+      d.fileVaultEnabled ? 'Yes' : 'No',
+      d.sipEnabled === true ? 'Enabled' : d.sipEnabled === false ? 'Disabled' : 'Unknown',
+      d.isSupervised === true ? 'Yes' : d.isSupervised === false ? 'No' : 'Unknown',
+      d.activationLockBypassCode ? 'Escrowed' : 'None',
+      d.lastCheckIn || '',
+    ]);
+    const csv = [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `zepwire-mdm-compliance-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const paginatedDeviceCommands = useMemo(() => {
     const start = (deviceCmdPage - 1) * deviceCmdPageSize;
     return commands.slice(start, start + deviceCmdPageSize);
@@ -514,6 +598,8 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const deviceDetailTabs: Array<{ id: DeviceDetailTab; label: string; icon: React.ComponentType<any>; count?: number }> = [
     { id: 'policies', label: 'Policies & Profiles', icon: Sliders },
     { id: 'profiles', label: 'Installed Profiles', icon: FileCode2, count: installedProfiles.length || undefined },
+    { id: 'apps', label: 'Installed Apps', icon: Package, count: installedApps.length || undefined },
+    { id: 'certs', label: 'Certificates', icon: Award, count: installedCerts.length || undefined },
     { id: 'updates', label: 'Software Updates', icon: ArrowUpCircle, count: availableUpdates.length || undefined },
     { id: 'users', label: 'Users & Accounts', icon: Users, count: localUsers.length || undefined },
     { id: 'deploy', label: 'Deploy PKG', icon: Package },
@@ -792,27 +878,64 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
 
               {/* Remote Actions */}
               {isEnrolled ? (
-                <div className="mt-5 pt-4 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button size="sm" variant="secondary" icon={ShieldCheck} onClick={() => runDeviceAction(() => api.pushMdmPppc(activeDevice.udid))}>
-                      Push PPPC
-                    </Button>
-                    <Button size="sm" variant="secondary" icon={KeyRound} onClick={() => runDeviceAction(() => api.pushMdmFileVault(activeDevice.udid))}>
-                      Enforce FileVault
-                    </Button>
-                    <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => setConfirmAction({ type: 'restart', device: activeDevice })}>
-                      Restart…
-                    </Button>
-                    <Button size="sm" variant="secondary" icon={Lock} onClick={() => { setLockTarget(activeDevice); setLockPin(''); }}>
-                      Lock…
-                    </Button>
-                    <Button size="sm" variant="outline" icon={UserMinus} onClick={() => setConfirmAction({ type: 'disenroll', device: activeDevice })}>
-                      Disenroll…
+                <div className="mt-5 pt-4 border-t border-[var(--border)] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button size="sm" variant="secondary" icon={ShieldCheck} onClick={() => runDeviceAction(() => api.pushMdmPppc(activeDevice.udid))}>
+                        Push PPPC
+                      </Button>
+                      <Button size="sm" variant="secondary" icon={KeyRound} onClick={() => runDeviceAction(() => api.pushMdmFileVault(activeDevice.udid))}>
+                        Enforce FileVault
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={KeyRound}
+                        disabled={activeDevice.isSupervised === false || activeDevice.activationLockManageable === false}
+                        title={
+                          activeDevice.isSupervised === false
+                            ? 'Requires a Supervised Mac (ABM/ADE or Apple Configurator)'
+                            : activeDevice.activationLockManageable === false
+                              ? 'Activation Lock is not manageable on this Mac'
+                              : 'Retrieve Activation Lock Bypass Code'
+                        }
+                        onClick={() => runDeviceAction(() => api.getMdmActivationLockBypass(activeDevice.udid))}
+                      >
+                        Bypass Code
+                      </Button>
+                      <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => setConfirmAction({ type: 'restart', device: activeDevice })}>
+                        Restart…
+                      </Button>
+                      <Button size="sm" variant="secondary" icon={Power} onClick={() => setConfirmAction({ type: 'shutdown', device: activeDevice })}>
+                        Shut Down…
+                      </Button>
+                      <Button size="sm" variant="secondary" icon={Lock} onClick={() => { setLockTarget(activeDevice); setLockPin(''); }}>
+                        Lock…
+                      </Button>
+                      <Button size="sm" variant="outline" icon={UserMinus} onClick={() => setConfirmAction({ type: 'disenroll', device: activeDevice })}>
+                        Disenroll…
+                      </Button>
+                    </div>
+                    <Button size="sm" variant="danger" icon={Trash2} onClick={() => { setEraseTarget(activeDevice); setErasePin(''); }}>
+                      Erase Mac…
                     </Button>
                   </div>
-                  <Button size="sm" variant="danger" icon={Trash2} onClick={() => { setEraseTarget(activeDevice); setErasePin(''); }}>
-                    Erase Mac…
-                  </Button>
+                  {activeDevice.activationLockBypassCode && (
+                    <div className="px-3 py-2 rounded-lg bg-[var(--input-bg)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-[var(--text-muted)]">Activation Lock Bypass Code:</span>
+                      <div className="flex items-center gap-2">
+                        <code className="font-mono text-[var(--text-primary)] select-all">{activeDevice.activationLockBypassCode}</code>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy('bypass-code', activeDevice.activationLockBypassCode!)}
+                          className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          title="Copy Bypass Code"
+                        >
+                          {copiedId === 'bypass-code' ? <Check size={13} /> : <Copy size={13} />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="mt-5 pt-4 border-t border-[var(--border)] flex items-center justify-between">
@@ -872,6 +995,8 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                         { id: 'security', label: 'Security & Firewall', icon: Shield },
                         { id: 'restrictions', label: 'Restrictions', icon: Sliders },
                         { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
+                        { id: 'vpn', label: 'VPN (IKEv2)', icon: Network },
+                        { id: 'proxy', label: 'HTTP Proxy', icon: Globe },
                         { id: 'custom', label: 'Custom .mobileconfig', icon: FilePlus2 },
                       ].map(sub => {
                         const SubIcon = sub.icon;
@@ -999,6 +1124,75 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                           }
                         >
                           Push Wi-Fi Profile
+                        </Button>
+                      </div>
+                    )}
+
+                    {policySubTab === 'vpn' && (
+                      <div className="space-y-4 max-w-2xl">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <Input label="Connection Name" placeholder="Zepwire Corporate VPN" value={vpnName} onChange={e => setVpnName(e.target.value)} />
+                          <Input label="VPN Server Address" placeholder="vpn.company.com" value={vpnServer} onChange={e => setVpnServer(e.target.value)} />
+                          <Input label="Remote Identifier" placeholder="vpn.company.com" value={vpnRemoteId} onChange={e => setVpnRemoteId(e.target.value)} />
+                          <Input label="Local Identifier" placeholder="zepwire-client" value={vpnLocalId} onChange={e => setVpnLocalId(e.target.value)} />
+                        </div>
+                        <Input label="IKEv2 Shared Secret" type="password" value={vpnSharedSecret} onChange={e => setVpnSharedSecret(e.target.value)} />
+                        <Button
+                          variant="primary"
+                          disabled={!isEnrolled || !vpnServer.trim()}
+                          onClick={() =>
+                            runDeviceAction(() =>
+                              api.pushMdmVpn(activeDevice.udid, {
+                                name: vpnName.trim() || 'Zepwire VPN',
+                                serverAddress: vpnServer.trim(),
+                                remoteIdentifier: vpnRemoteId.trim() || vpnServer.trim(),
+                                localIdentifier: vpnLocalId.trim() || 'zepwire-client',
+                                sharedSecret: vpnSharedSecret,
+                              })
+                            )
+                          }
+                        >
+                          Push VPN Profile
+                        </Button>
+                      </div>
+                    )}
+
+                    {policySubTab === 'proxy' && (
+                      <div className="space-y-4 max-w-2xl">
+                        <CustomSelect
+                          label="Proxy Mode"
+                          value={proxyType}
+                          options={[
+                            { value: 'Manual', label: 'Manual HTTP Proxy' },
+                            { value: 'Auto', label: 'Auto PAC URL' },
+                          ]}
+                          onChange={(val) => setProxyType(val as 'Manual' | 'Auto')}
+                        />
+                        {proxyType === 'Manual' ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="sm:col-span-2">
+                              <Input label="Proxy Server" placeholder="proxy.company.internal" value={proxyServer} onChange={e => setProxyServer(e.target.value)} />
+                            </div>
+                            <Input label="Port" type="number" value={proxyPort} onChange={e => setProxyPort(e.target.value)} />
+                          </div>
+                        ) : (
+                          <Input label="PAC Configuration URL" placeholder="https://proxy.company.internal/proxy.pac" value={proxyPacUrl} onChange={e => setProxyPacUrl(e.target.value)} />
+                        )}
+                        <Button
+                          variant="primary"
+                          disabled={!isEnrolled || (proxyType === 'Manual' ? !proxyServer.trim() : !proxyPacUrl.trim())}
+                          onClick={() =>
+                            runDeviceAction(() =>
+                              api.pushMdmProxy(activeDevice.udid, {
+                                proxyType,
+                                proxyServer: proxyServer.trim() || undefined,
+                                proxyPort: Number(proxyPort) || 8080,
+                                pacUrl: proxyPacUrl.trim() || undefined,
+                              })
+                            )
+                          }
+                        >
+                          Push Global HTTP Proxy
                         </Button>
                       </div>
                     )}
@@ -1238,8 +1432,100 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                   </div>
                 )}
 
+                {deviceTab === 'apps' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">Installed Applications</span>
+                      <Button size="sm" variant="secondary" icon={RefreshCw} disabled={!isEnrolled} onClick={() => runDeviceAction(() => api.refreshMdmApps(activeDevice.udid))}>
+                        Refresh Apps
+                      </Button>
+                    </div>
+                    {installedApps.length === 0 ? (
+                      <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] text-center text-xs text-[var(--text-muted)]">
+                        No application inventory synced yet. Click Refresh Apps.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden max-h-[460px] overflow-y-auto">
+                        {installedApps.map((app: any, idx: number) => (
+                          <div key={app.identifier || idx} className="p-3.5 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate">
+                                {app.name || app.identifier}{' '}
+                                {(app.shortVersion || app.version) && (
+                                  <span className="text-[11px] font-mono text-[var(--text-muted)]">v{app.shortVersion || app.version}</span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+                                {app.identifier || '—'}
+                                {app.bundleSize > 0 && ` · ${(app.bundleSize / (1024 * 1024)).toFixed(1)} MB`}
+                              </div>
+                            </div>
+                            {app.identifier && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={!isEnrolled}
+                                onClick={() => runDeviceAction(() => api.removeMdmApp(activeDevice.udid, app.identifier))}
+                              >
+                                Remove
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {deviceTab === 'certs' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">Installed Certificates</span>
+                      <Button size="sm" variant="secondary" icon={RefreshCw} disabled={!isEnrolled} onClick={() => runDeviceAction(() => api.refreshMdmCerts(activeDevice.udid))}>
+                        Refresh Certificates
+                      </Button>
+                    </div>
+                    {installedCerts.length === 0 ? (
+                      <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] text-center text-xs text-[var(--text-muted)]">
+                        No certificate inventory synced yet. Click Refresh Certificates.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden max-h-[460px] overflow-y-auto">
+                        {installedCerts.map((cert: any, idx: number) => (
+                          <div key={`${cert.commonName}-${idx}`} className="p-3.5 flex items-center justify-between gap-3">
+                            <div className="text-xs font-medium truncate">{cert.commonName}</div>
+                            <Badge variant={cert.isIdentity ? 'accent' : 'neutral'} size="sm">
+                              {cert.isIdentity ? 'Identity' : 'Certificate'}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {deviceTab === 'deploy' && (
                   <div className="space-y-4 max-w-2xl">
+                    <CustomSelect
+                      label="Quick-fill from Enterprise App Catalog (Optional)"
+                      value={selectedCatalogApp?.id || ''}
+                      options={[
+                        { value: '', label: 'Custom .pkg URL…' },
+                        ...MDM_APP_CATALOG.map(app => ({
+                          value: app.id,
+                          label: `${app.name} (${app.pkgUrl ? 'Direct .pkg' : app.packageFormat})`,
+                        })),
+                      ]}
+                      onChange={(id) => {
+                        const found = MDM_APP_CATALOG.find(a => a.id === id) || null;
+                        setSelectedCatalogApp(found);
+                        if (found) {
+                          setPkgTitle(found.name);
+                          setPkgBundleId(found.bundleId.startsWith('/') ? '' : found.bundleId);
+                          setPkgUrl(found.pkgUrl || '');
+                        }
+                      }}
+                    />
                     <Input label="HTTPS Package URL (.pkg)" placeholder="https://zoom.us/client/latest/ZoomInstallerIT.pkg" value={pkgUrl} onChange={e => setPkgUrl(e.target.value)} />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <Input label="Package Title (Optional)" placeholder="Zoom" value={pkgTitle} onChange={e => setPkgTitle(e.target.value)} />
@@ -1626,6 +1912,8 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                       { id: 'security', label: 'Security & Firewall', icon: Shield },
                       { id: 'restrictions', label: 'Restrictions', icon: Sliders },
                       { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
+                      { id: 'vpn', label: 'VPN (IKEv2)', icon: Network },
+                      { id: 'proxy', label: 'HTTP Proxy', icon: Globe },
                     ].map(sub => {
                       const SubIcon = sub.icon;
                       const active = policySubTab === sub.id;
@@ -1757,44 +2045,247 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                       </Button>
                     </div>
                   )}
+
+                  {policySubTab === 'vpn' && (
+                    <div className="space-y-4 max-w-2xl">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Input label="Connection Name" placeholder="Zepwire Corporate VPN" value={vpnName} onChange={e => setVpnName(e.target.value)} />
+                        <Input label="VPN Server Address" placeholder="vpn.company.com" value={vpnServer} onChange={e => setVpnServer(e.target.value)} />
+                        <Input label="Remote Identifier" placeholder="vpn.company.com" value={vpnRemoteId} onChange={e => setVpnRemoteId(e.target.value)} />
+                        <Input label="Local Identifier" placeholder="zepwire-client" value={vpnLocalId} onChange={e => setVpnLocalId(e.target.value)} />
+                      </div>
+                      <Input label="IKEv2 Shared Secret" type="password" value={vpnSharedSecret} onChange={e => setVpnSharedSecret(e.target.value)} />
+                      <Button
+                        variant="primary"
+                        disabled={!pushTargetUdid || !vpnServer.trim()}
+                        onClick={() =>
+                          runDeviceAction(() =>
+                            api.pushMdmVpn(pushTargetUdid, {
+                              name: vpnName.trim() || 'Zepwire VPN',
+                              serverAddress: vpnServer.trim(),
+                              remoteIdentifier: vpnRemoteId.trim() || vpnServer.trim(),
+                              localIdentifier: vpnLocalId.trim() || 'zepwire-client',
+                              sharedSecret: vpnSharedSecret,
+                            })
+                          )
+                        }
+                      >
+                        Push VPN Profile
+                      </Button>
+                    </div>
+                  )}
+
+                  {policySubTab === 'proxy' && (
+                    <div className="space-y-4 max-w-2xl">
+                      <CustomSelect
+                        label="Proxy Mode"
+                        value={proxyType}
+                        options={[
+                          { value: 'Manual', label: 'Manual HTTP Proxy' },
+                          { value: 'Auto', label: 'Auto PAC URL' },
+                        ]}
+                        onChange={(val) => setProxyType(val as 'Manual' | 'Auto')}
+                      />
+                      {proxyType === 'Manual' ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="sm:col-span-2">
+                            <Input label="Proxy Server" placeholder="proxy.company.internal" value={proxyServer} onChange={e => setProxyServer(e.target.value)} />
+                          </div>
+                          <Input label="Port" type="number" value={proxyPort} onChange={e => setProxyPort(e.target.value)} />
+                        </div>
+                      ) : (
+                        <Input label="PAC Configuration URL" placeholder="https://proxy.company.internal/proxy.pac" value={proxyPacUrl} onChange={e => setProxyPacUrl(e.target.value)} />
+                      )}
+                      <Button
+                        variant="primary"
+                        disabled={!pushTargetUdid || (proxyType === 'Manual' ? !proxyServer.trim() : !proxyPacUrl.trim())}
+                        onClick={() =>
+                          runDeviceAction(() =>
+                            api.pushMdmProxy(pushTargetUdid, {
+                              proxyType,
+                              proxyServer: proxyServer.trim() || undefined,
+                              proxyPort: Number(proxyPort) || 8080,
+                              pacUrl: proxyPacUrl.trim() || undefined,
+                            })
+                          )
+                        }
+                      >
+                        Push Global HTTP Proxy
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </section>
             )}
 
-            {railSection === 'apps' && (
-              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-4 max-w-2xl">
-                <div>
-                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">Deploy Signed macOS Package (.pkg)</h3>
-                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                    Silently install any HTTPS-hosted signed .pkg via MDM InstallApplication across your enrolled Macs.
-                  </p>
+            {railSection === 'apps' && (() => {
+              const q = catalogSearch.trim().toLowerCase();
+              const filteredCatalog = MDM_APP_CATALOG.filter(app => {
+                if (catalogCategory !== 'All' && app.category !== catalogCategory) return false;
+                if (!q) return true;
+                return (
+                  app.name.toLowerCase().includes(q) ||
+                  app.bundleId.toLowerCase().includes(q) ||
+                  app.vendorSource.toLowerCase().includes(q) ||
+                  app.category.toLowerCase().includes(q)
+                );
+              });
+
+              const handleSelectCatalog = (app: MdmCatalogApp) => {
+                setSelectedCatalogApp(app);
+                setPkgTitle(app.name);
+                setPkgBundleId(app.bundleId.startsWith('/') ? '' : app.bundleId);
+                setPkgUrl(app.pkgUrl || '');
+              };
+
+              return (
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+                  {/* Left: Deploy Signed macOS Package (.pkg) */}
+                  <section className="xl:col-span-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">Deploy Signed macOS Package (.pkg)</h3>
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                        Silently install any HTTPS-hosted signed .pkg via MDM InstallApplication across your enrolled Macs.
+                      </p>
+                    </div>
+                    {selectedCatalogApp && (
+                      <div className="p-3 rounded-xl bg-[var(--input-bg)] border border-[var(--border)] space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--text-primary)]">{selectedCatalogApp.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCatalogApp(null)}
+                            className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          {selectedCatalogApp.vendorSource} · {selectedCatalogApp.architecture}
+                        </div>
+                        {!selectedCatalogApp.pkgUrl && (
+                          <div className="text-[11px] text-amber-500 pt-0.5">
+                            Format: {selectedCatalogApp.packageFormat}. Paste a signed HTTPS .pkg URL below to deploy via MDM.
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <Input label="HTTPS Package URL (.pkg)" placeholder="https://zoom.us/client/latest/ZoomInstallerIT.pkg" value={pkgUrl} onChange={e => setPkgUrl(e.target.value)} />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Input label="Package Title (Optional)" placeholder="Zoom" value={pkgTitle} onChange={e => setPkgTitle(e.target.value)} />
+                      <Input label="Bundle Identifier (Optional)" placeholder="Auto-detected from .pkg if blank" value={pkgBundleId} onChange={e => setPkgBundleId(e.target.value)} />
+                    </div>
+                    <Button
+                      variant="primary"
+                      icon={Package}
+                      disabled={enrolledDevices.length === 0 || !pkgUrl.trim().startsWith('https://')}
+                      onClick={() =>
+                        runDeviceAction(() =>
+                          api.installMdmApp({
+                            udids: enrolledDevices.map(d => d.udid),
+                            pkgUrl: pkgUrl.trim(),
+                            title: pkgTitle.trim() || undefined,
+                            bundleId: pkgBundleId.trim() || undefined,
+                            bundleVersion: pkgVersion.trim() || undefined,
+                            sha256: pkgSha256.trim() || undefined,
+                          })
+                        )
+                      }
+                    >
+                      Deploy to All Enrolled Macs ({enrolledDevices.length})
+                    </Button>
+                  </section>
+
+                  {/* Right: Enterprise App Catalog */}
+                  <section className="xl:col-span-7 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
+                    <div className="p-4 border-b border-[var(--border)] bg-[var(--input-bg)] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Enterprise App Catalog</h3>
+                          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                            Select an enterprise macOS app to populate bundle metadata and official .pkg installer URLs.
+                          </p>
+                        </div>
+                        <Badge variant="neutral" size="sm">
+                          {filteredCatalog.length} / {MDM_APP_CATALOG.length} apps
+                        </Badge>
+                      </div>
+                      <div className="relative">
+                        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                        <input
+                          type="text"
+                          value={catalogSearch}
+                          onChange={e => setCatalogSearch(e.target.value)}
+                          placeholder="Search app name, bundle ID, or vendor..."
+                          className="w-full h-9 pl-9 pr-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[10px] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--input-focus-border)]"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        {MDM_APP_CATALOG_CATEGORIES.map(cat => {
+                          const active = catalogCategory === cat;
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setCatalogCategory(cat)}
+                              className={`squircle shrink-0 h-7 px-2.5 rounded-[8px] text-[11px] font-medium border cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] border-transparent'
+                                  : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {cat}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-[var(--border)] max-h-[460px] overflow-y-auto">
+                      {filteredCatalog.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+                          No apps match "{catalogSearch}".
+                        </div>
+                      ) : (
+                        filteredCatalog.map(app => {
+                          const isSelected = selectedCatalogApp?.id === app.id;
+                          return (
+                            <div
+                              key={app.id}
+                              className={`p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                                isSelected ? 'bg-[var(--accent)]/5' : 'hover:bg-[var(--input-bg)]/60'
+                              }`}
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">{app.name}</span>
+                                  <Badge variant={app.pkgUrl ? 'success' : 'neutral'} size="sm">
+                                    {app.pkgUrl ? 'Direct .pkg' : app.packageFormat}
+                                  </Badge>
+                                </div>
+                                <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+                                  {app.bundleId} · {app.architecture}
+                                </div>
+                                <div className="text-[11px] text-[var(--text-muted)] truncate">
+                                  {app.vendorSource}
+                                </div>
+                              </div>
+                              <Button
+                                size="sm"
+                                variant={isSelected ? 'primary' : 'secondary'}
+                                onClick={() => handleSelectCatalog(app)}
+                              >
+                                {isSelected ? 'Selected' : 'Select'}
+                              </Button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </section>
                 </div>
-                <Input label="HTTPS Package URL (.pkg)" placeholder="https://zoom.us/client/latest/ZoomInstallerIT.pkg" value={pkgUrl} onChange={e => setPkgUrl(e.target.value)} />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input label="Package Title (Optional)" placeholder="Zoom" value={pkgTitle} onChange={e => setPkgTitle(e.target.value)} />
-                  <Input label="Bundle Identifier (Optional)" placeholder="Auto-detected from .pkg if blank" value={pkgBundleId} onChange={e => setPkgBundleId(e.target.value)} />
-                </div>
-                <Button
-                  variant="primary"
-                  icon={Package}
-                  disabled={enrolledDevices.length === 0 || !pkgUrl.trim().startsWith('https://')}
-                  onClick={() =>
-                    runDeviceAction(() =>
-                      api.installMdmApp({
-                        udids: enrolledDevices.map(d => d.udid),
-                        pkgUrl: pkgUrl.trim(),
-                        title: pkgTitle.trim() || undefined,
-                        bundleId: pkgBundleId.trim() || undefined,
-                        bundleVersion: pkgVersion.trim() || undefined,
-                        sha256: pkgSha256.trim() || undefined,
-                      })
-                    )
-                  }
-                >
-                  Deploy to All Enrolled Macs ({enrolledDevices.length})
-                </Button>
-              </section>
-            )}
+              );
+            })()}
 
             {railSection === 'updates' && (
               <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-4">
@@ -1848,17 +2339,28 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
 
             {railSection === 'security' && (
               <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
-                <div className="p-4 border-b border-[var(--border)] bg-[var(--input-bg)] flex items-center justify-between">
+                <div className="p-4 border-b border-[var(--border)] bg-[var(--input-bg)] flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold">Security &amp; Compliance Posture</span>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    icon={KeyRound}
-                    disabled={enrolledDevices.length === 0}
-                    onClick={() => runDeviceAction(() => api.bulkMdmAction(enrolledDevices.map(d => d.udid), 'push-filevault'))}
-                  >
-                    Enforce FileVault All
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Download}
+                      disabled={devices.length === 0}
+                      onClick={exportComplianceCsv}
+                    >
+                      Export Compliance CSV
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={KeyRound}
+                      disabled={enrolledDevices.length === 0}
+                      onClick={() => runDeviceAction(() => api.bulkMdmAction(enrolledDevices.map(d => d.udid), 'push-filevault'))}
+                    >
+                      Enforce FileVault All
+                    </Button>
+                  </div>
                 </div>
                 <div className="divide-y divide-[var(--border)]">
                   {enrolledDevices.map(dev => (
@@ -1995,38 +2497,48 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
         </form>
       </Modal>
 
-      {/* Confirm Restart / Disenroll Modal */}
+      {/* Confirm Restart / Shut Down / Disenroll Modal */}
       <Modal
         isOpen={Boolean(confirmAction)}
         onClose={() => setConfirmAction(null)}
         title={
           confirmAction?.type === 'restart'
             ? `Restart ${confirmAction.device.deviceName || 'Mac'}?`
-            : `Disenroll ${confirmAction?.device.deviceName || 'Mac'}?`
+            : confirmAction?.type === 'shutdown'
+              ? `Shut down ${confirmAction.device.deviceName || 'Mac'}?`
+              : `Disenroll ${confirmAction?.device.deviceName || 'Mac'}?`
         }
         description={
           confirmAction?.type === 'restart'
             ? 'The Mac will restart immediately if online, or as soon as it checks in.'
-            : 'This removes the Zepwire MDM enrollment profile from the Mac and stops remote management.'
+            : confirmAction?.type === 'shutdown'
+              ? 'The Mac will shut down immediately if online, or as soon as it checks in.'
+              : 'This removes the Zepwire MDM enrollment profile from the Mac and stops remote management.'
         }
         maxWidth="sm"
       >
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="secondary" onClick={() => setConfirmAction(null)}>Cancel</Button>
           <Button
-            variant={confirmAction?.type === 'disenroll' ? 'danger' : 'primary'}
+            variant={confirmAction?.type === 'disenroll' || confirmAction?.type === 'shutdown' ? 'danger' : 'primary'}
             onClick={() => {
               if (!confirmAction) return;
               const { type, device } = confirmAction;
               setConfirmAction(null);
               if (type === 'restart') {
                 runDeviceAction(() => api.restartMdmDevice(device.udid));
+              } else if (type === 'shutdown') {
+                runDeviceAction(() => api.shutdownMdmDevice(device.udid));
               } else {
                 runDeviceAction(() => api.disenrollMdmDevice(device.udid));
               }
             }}
           >
-            {confirmAction?.type === 'restart' ? 'Restart Mac' : 'Disenroll Device'}
+            {confirmAction?.type === 'restart'
+              ? 'Restart Mac'
+              : confirmAction?.type === 'shutdown'
+                ? 'Shut Down Mac'
+                : 'Disenroll Device'}
           </Button>
         </div>
       </Modal>

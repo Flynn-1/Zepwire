@@ -35,9 +35,7 @@ import AcceptInviteView from './components/AcceptInviteView';
 import SelfServicePortalView from './components/SelfServicePortalView';
 
 // CO-1: GDPR / CCPA Compliance
-import { PrivacyBanner } from './components/PrivacyBanner';
 import { PrivacyPolicyView } from './components/PrivacyPolicyView';
-import { DataDeletionRequestView } from './components/DataDeletionRequestView';
 
 // ─── ME-9: Lazy-loaded code-split chunks ─────────────────────────────────────
 // These are the largest components (50 KB–96 KB each) and should only be
@@ -915,14 +913,6 @@ export default function App() {
     );
   }
 
-  if (urlHash === '#/data-deletion-request') {
-    return (
-      <div className="font-sans min-h-dvh" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
-        <DataDeletionRequestView />
-      </div>
-    );
-  }
-
   // Invite view needs to know if the user is logged in
   if (urlHash.startsWith('#/invite/')) {
     const inviteId = urlHash.split('#/invite/')[1];
@@ -1056,9 +1046,6 @@ export default function App() {
           </p>
         </div>
       </Modal>
-
-      {/* CO-1: GDPR / CCPA Privacy Consent Banner — shown once per browser until accepted */}
-      <PrivacyBanner />
     </div>
     </ToastProvider>
     </PermissionProvider>

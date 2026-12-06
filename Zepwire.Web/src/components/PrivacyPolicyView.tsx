@@ -74,11 +74,7 @@ const sections: Section[] = [
         <ul className="list-disc list-inside space-y-1" role="list">
           <li><strong>Right of Access:</strong> Request a copy of the personal data we hold about you.</li>
           <li><strong>Right to Rectification:</strong> Request correction of inaccurate data.</li>
-          <li><strong>Right to Erasure (Article 17):</strong> Request deletion of your personal data. To exercise this right, use the{' '}
-            <a href="#/data-deletion-request" className="underline" style={{ color: '#6366f1' }}>
-              data deletion request form
-            </a>.
-          </li>
+          <li><strong>Right to Erasure (Article 17):</strong> Request deletion of your personal data by contacting your organisation administrator.</li>
           <li><strong>Right to Portability:</strong> Request an export of your data in a machine-readable format.</li>
           <li><strong>Right to Object:</strong> Object to processing of your data for particular purposes.</li>
         </ul>

@@ -169,6 +169,25 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
               </div>
             </div>
 
+            {/* macOS MDM PPPC Profile */}
+ <div className="space-y-2 pt-3 border-t border-[var(--border)]">
+ <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">macOS MDM Permissions (Zero-Touch)</span>
+ <div className="flex flex-col gap-2 pl-0.5">
+                <a
+                  href={`/api/ClientDownloads/MacOSPppcProfile/${orgId}`}
+                  download="Zepwire-Permissions.mobileconfig"
+                  target="_blank"
+                  rel="noreferrer"
+ className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline"
+                >
+                  <Download size={15} /> MDM Privacy Profile (.mobileconfig)
+                </a>
+ <p className="text-[11px] text-[var(--text-muted)] leading-normal">
+                  Deploy via Jamf, Intune, Kandji, or Mosyle to pre-approve Full Disk Access &amp; Accessibility for <code className="px-1.5 py-0.5 rounded bg-[var(--input-bg)] text-[11px] font-mono tabular-nums text-[var(--text-primary)]">com.zepwire.agent</code>.
+                </p>
+              </div>
+            </div>
+
             {/* macOS Uninstaller */}
  <div className="space-y-2 pt-3 border-t border-[var(--border)]">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">macOS Removal &amp; Cleanup</span>

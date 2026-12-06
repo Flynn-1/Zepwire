@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -19,8 +20,51 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
     private string _diagnosticResult = "Connected (RTT 19ms)";
     private IBrush _diagnosticColor = Brush.Parse("#34C759");
     private string _exportStatus = "";
+    private string _fullDiskStatusText = "Checking...";
+    private IBrush _fullDiskStatusBrush = Brush.Parse("#86868B");
+    private string _accessibilityStatusText = "Checking...";
+    private IBrush _accessibilityStatusBrush = Brush.Parse("#86868B");
+    private string _screenRecordingStatusText = "Checking...";
+    private IBrush _screenRecordingStatusBrush = Brush.Parse("#86868B");
 
+    public bool IsMacOS => OperatingSystem.IsMacOS();
     public bool HasExportStatus => !string.IsNullOrWhiteSpace(ExportStatus);
+
+    public string FullDiskStatusText
+    {
+        get => _fullDiskStatusText;
+        set { _fullDiskStatusText = value; RaisePropertyChanged(nameof(FullDiskStatusText)); }
+    }
+
+    public IBrush FullDiskStatusBrush
+    {
+        get => _fullDiskStatusBrush;
+        set { _fullDiskStatusBrush = value; RaisePropertyChanged(nameof(FullDiskStatusBrush)); }
+    }
+
+    public string AccessibilityStatusText
+    {
+        get => _accessibilityStatusText;
+        set { _accessibilityStatusText = value; RaisePropertyChanged(nameof(AccessibilityStatusText)); }
+    }
+
+    public IBrush AccessibilityStatusBrush
+    {
+        get => _accessibilityStatusBrush;
+        set { _accessibilityStatusBrush = value; RaisePropertyChanged(nameof(AccessibilityStatusBrush)); }
+    }
+
+    public string ScreenRecordingStatusText
+    {
+        get => _screenRecordingStatusText;
+        set { _screenRecordingStatusText = value; RaisePropertyChanged(nameof(ScreenRecordingStatusText)); }
+    }
+
+    public IBrush ScreenRecordingStatusBrush
+    {
+        get => _screenRecordingStatusBrush;
+        set { _screenRecordingStatusBrush = value; RaisePropertyChanged(nameof(ScreenRecordingStatusBrush)); }
+    }
 
     public string ServerUrl
     {
@@ -72,10 +116,12 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
         if (OperatingSystem.IsMacOS())
         {
             ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome | Avalonia.Platform.ExtendClientAreaChromeHints.OSXThickTitleBar;
+            RefreshMacPermissions();
         }
         else
         {
             ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
+            Height = 530;
         }
 
         try
@@ -210,4 +256,79 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
             }
         });
     }
+
+    #region macOS TCC Permissions Check & Settings Links
+    [DllImport("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")]
+    private static extern bool AXIsProcessTrusted();
+
+    [DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static extern bool CGPreflightScreenCaptureAccess();
+
+    private void RefreshPermissions_Click(object? sender, RoutedEventArgs e) => RefreshMacPermissions();
+
+    private void OpenFullDiskSettings_Click(object? sender, RoutedEventArgs e) =>
+        OpenMacPrivacyPane("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles");
+
+    private void OpenAccessibilitySettings_Click(object? sender, RoutedEventArgs e) =>
+        OpenMacPrivacyPane("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+
+    private void OpenScreenRecordingSettings_Click(object? sender, RoutedEventArgs e) =>
+        OpenMacPrivacyPane("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+
+    private static void OpenMacPrivacyPane(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "/usr/bin/open",
+                ArgumentList = { url },
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+        }
+        catch { }
+    }
+
+    private void RefreshMacPermissions()
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+
+        bool hasFullDisk = false;
+        try
+        {
+            var userTcc = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Library", "Application Support", "com.apple.TCC", "TCC.db");
+            var sysTcc = "/Library/Application Support/com.apple.TCC/TCC.db";
+            if (File.Exists(userTcc))
+            {
+                using var fs = File.Open(userTcc, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                hasFullDisk = true;
+            }
+            else if (File.Exists(sysTcc))
+            {
+                using var fs = File.Open(sysTcc, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                hasFullDisk = true;
+            }
+        }
+        catch
+        {
+            hasFullDisk = false;
+        }
+
+        FullDiskStatusText = hasFullDisk ? "Granted" : "Not Granted";
+        FullDiskStatusBrush = Brush.Parse(hasFullDisk ? "#34C759" : "#FF9F0A");
+
+        bool hasAccessibility = false;
+        try { hasAccessibility = AXIsProcessTrusted(); } catch { }
+        AccessibilityStatusText = hasAccessibility ? "Granted" : "Not Granted";
+        AccessibilityStatusBrush = Brush.Parse(hasAccessibility ? "#34C759" : "#FF9F0A");
+
+        bool hasScreenRecording = false;
+        try { hasScreenRecording = CGPreflightScreenCaptureAccess(); } catch { }
+        ScreenRecordingStatusText = hasScreenRecording ? "Granted" : "Not Granted";
+        ScreenRecordingStatusBrush = Brush.Parse(hasScreenRecording ? "#34C759" : "#FF9F0A");
+    }
+    #endregion
 }

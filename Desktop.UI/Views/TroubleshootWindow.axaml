@@ -4,7 +4,7 @@
         x:Class="Zepwire.Desktop.UI.Views.TroubleshootWindow"
         x:DataType="views:TroubleshootWindow"
         Title="Diagnostics &amp; Support"
-        Width="480" Height="530"
+        Width="480" Height="640"
         CanResize="False"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource MacWindowBackgroundBrush}"
@@ -100,6 +100,47 @@
                 <Button Grid.Column="1" Content="Test Connection" Click="TestConnection_Click" 
                         Classes="MacSecondaryBtn" VerticalAlignment="Center" Height="28" Padding="12, 0" VerticalContentAlignment="Center"/>
               </Grid>
+            </Border>
+          </StackPanel>
+
+          <!-- Group 2.5: MACOS PERMISSIONS -->
+          <StackPanel Spacing="5" IsVisible="{Binding IsMacOS}">
+            <Grid ColumnDefinitions="*, Auto" Margin="2,0,2,0">
+              <TextBlock Grid.Column="0" Text="MACOS PRIVACY PERMISSIONS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" VerticalAlignment="Center"/>
+              <Button Grid.Column="1" Content="Refresh" Click="RefreshPermissions_Click" Classes="MacSecondaryBtn" Height="22" Padding="8, 0" FontSize="10" VerticalContentAlignment="Center"/>
+            </Grid>
+
+            <Border Background="{DynamicResource MacCardBackgroundBrush}" 
+                    BorderBrush="{DynamicResource MacCardBorderBrush}" 
+                    BorderThickness="1" 
+                    CornerRadius="12" 
+                    ClipToBounds="True">
+              <StackPanel>
+                <!-- Full Disk Access -->
+                <Grid ColumnDefinitions="*, Auto, Auto" Margin="16, 9">
+                  <TextBlock Grid.Column="0" Text="Full Disk Access" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding FullDiskStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding FullDiskStatusBrush}" VerticalAlignment="Center" Margin="0, 0, 10, 0"/>
+                  <Button Grid.Column="2" Content="Open" Click="OpenFullDiskSettings_Click" Classes="MacSecondaryBtn" Height="24" Padding="10, 0" FontSize="11" VerticalContentAlignment="Center"/>
+                </Grid>
+
+                <Rectangle Height="1" Fill="{DynamicResource MacDividerBrush}"/>
+
+                <!-- Accessibility -->
+                <Grid ColumnDefinitions="*, Auto, Auto" Margin="16, 9">
+                  <TextBlock Grid.Column="0" Text="Accessibility" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding AccessibilityStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding AccessibilityStatusBrush}" VerticalAlignment="Center" Margin="0, 0, 10, 0"/>
+                  <Button Grid.Column="2" Content="Open" Click="OpenAccessibilitySettings_Click" Classes="MacSecondaryBtn" Height="24" Padding="10, 0" FontSize="11" VerticalContentAlignment="Center"/>
+                </Grid>
+
+                <Rectangle Height="1" Fill="{DynamicResource MacDividerBrush}"/>
+
+                <!-- Screen Recording -->
+                <Grid ColumnDefinitions="*, Auto, Auto" Margin="16, 9">
+                  <TextBlock Grid.Column="0" Text="Screen Recording" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding ScreenRecordingStatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding ScreenRecordingStatusBrush}" VerticalAlignment="Center" Margin="0, 0, 10, 0"/>
+                  <Button Grid.Column="2" Content="Open" Click="OpenScreenRecordingSettings_Click" Classes="MacSecondaryBtn" Height="24" Padding="10, 0" FontSize="11" VerticalContentAlignment="Center"/>
+                </Grid>
+              </StackPanel>
             </Border>
           </StackPanel>
 

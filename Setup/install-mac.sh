@@ -142,14 +142,15 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
       || launchctl asuser "$ACTIVE_UID" launchctl load -w /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
 fi
 
-# Request macOS permissions (Accessibility & Screen Recording)
+# Request macOS permissions (Accessibility, Screen Recording & Full Disk Access)
 echo "-------------------------------------------------"
-echo "IMPORTANT: Zepwire requires Accessibility and Screen Recording permissions"
-echo "to allow remote control and screen casting. System Settings will now open."
-echo "Please toggle/enable 'Zepwire_Agent' in the settings windows."
+echo "IMPORTANT: Zepwire requires Accessibility, Screen Recording, and"
+echo "Full Disk Access permissions for remote control and file management."
+echo "System Settings will now open. Please enable 'Zepwire_Agent'."
 echo "-------------------------------------------------"
 
 open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 
 echo "Installation complete!"

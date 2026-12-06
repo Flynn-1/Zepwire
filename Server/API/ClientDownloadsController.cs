@@ -277,6 +277,124 @@ public class ClientDownloadsController : ControllerBase
         return File(fileBytes, "application/x-sh", "uninstall-mac.sh");
     }
 
+    [HttpGet("MacOSPppcProfile/{organizationId?}")]
+    public async Task<IActionResult> GetMacOSPppcProfile(string? organizationId = null)
+    {
+        await LogRequest(nameof(GetMacOSPppcProfile));
+        var profileXml = BuildMacOSPppcProfile();
+        var fileBytes = Encoding.UTF8.GetBytes(profileXml);
+        return File(fileBytes, "application/x-apple-aspen-config", "Zepwire-Permissions.mobileconfig");
+    }
+
+    private static string BuildMacOSPppcProfile()
+    {
+        return """
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadDescription</key>
+            <string>Grants Full Disk Access, Accessibility, and Screen Recording authorization for Zepwire Agent.</string>
+            <key>PayloadDisplayName</key>
+            <string>Zepwire Agent Privacy Preferences</string>
+            <key>PayloadIdentifier</key>
+            <string>com.zepwire.agent.pppc</string>
+            <key>PayloadOrganization</key>
+            <string>Zepwire</string>
+            <key>PayloadType</key>
+            <string>com.apple.TCC.configuration-profile-policy</string>
+            <key>PayloadUUID</key>
+            <string>7A3B2C1D-8E4F-4A5B-9C6D-1E2F3A4B5C6D</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>Services</key>
+            <dict>
+                <key>SystemPolicyAllFiles</key>
+                <array>
+                    <dict>
+                        <key>Allowed</key>
+                        <true/>
+                        <key>Comment</key>
+                        <string>Full Disk Access for Zepwire Agent</string>
+                        <key>Identifier</key>
+                        <string>com.zepwire.agent</string>
+                        <key>IdentifierType</key>
+                        <string>bundleID</string>
+                        <key>StaticCode</key>
+                        <false/>
+                    </dict>
+                    <dict>
+                        <key>Allowed</key>
+                        <true/>
+                        <key>Comment</key>
+                        <string>Full Disk Access for Zepwire Agent executable</string>
+                        <key>Identifier</key>
+                        <string>/Applications/Zepwire Agent.app/Contents/MacOS/Zepwire_Agent</string>
+                        <key>IdentifierType</key>
+                        <string>path</string>
+                        <key>StaticCode</key>
+                        <false/>
+                    </dict>
+                </array>
+                <key>Accessibility</key>
+                <array>
+                    <dict>
+                        <key>Allowed</key>
+                        <true/>
+                        <key>Comment</key>
+                        <string>Accessibility control for Zepwire Agent</string>
+                        <key>Identifier</key>
+                        <string>com.zepwire.agent</string>
+                        <key>IdentifierType</key>
+                        <string>bundleID</string>
+                        <key>StaticCode</key>
+                        <false/>
+                    </dict>
+                </array>
+                <key>ScreenCapture</key>
+                <array>
+                    <dict>
+                        <key>Authorization</key>
+                        <string>AllowStandardUserToSetSystemService</string>
+                        <key>Comment</key>
+                        <string>Allow standard users to enable Screen Recording for Zepwire Agent</string>
+                        <key>Identifier</key>
+                        <string>com.zepwire.agent</string>
+                        <key>IdentifierType</key>
+                        <string>bundleID</string>
+                        <key>StaticCode</key>
+                        <false/>
+                    </dict>
+                </array>
+            </dict>
+        </dict>
+    </array>
+    <key>PayloadDescription</key>
+    <string>Deploy via MDM (Jamf, Intune, Kandji, Mosyle) to pre-approve Full Disk Access and Accessibility for Zepwire Agent on supervised Macs.</string>
+    <key>PayloadDisplayName</key>
+    <string>Zepwire Agent Permissions (PPPC)</string>
+    <key>PayloadIdentifier</key>
+    <string>com.zepwire.agent.permissions</string>
+    <key>PayloadOrganization</key>
+    <string>Zepwire</string>
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+    <key>PayloadScope</key>
+    <string>System</string>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>9E8D7C6B-5A4F-4E3D-2C1B-0A9F8E7D6C5B</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>
+""";
+    }
+
     private async Task<byte[]> GetPatchedExeBytes(string baseExePath, string serverUrl, string organizationId)
     {
         var fileBytes = await FileIO.ReadAllBytesAsync(baseExePath);
@@ -513,6 +631,11 @@ public class ClientDownloadsController : ControllerBase
                             return File(fileBytes, "application/x-sh", "uninstall-mac.sh");
                         }
                         return NotFound();
+                    }
+                case "MacOSPppcProfile":
+                    {
+                        var fileBytes = Encoding.UTF8.GetBytes(BuildMacOSPppcProfile());
+                        return File(fileBytes, "application/x-apple-aspen-config", "Zepwire-Permissions.mobileconfig");
                     }
                 default:
                     return BadRequest();

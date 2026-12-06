@@ -1032,7 +1032,7 @@ export default function HardwareDetailsView({
 
                 {/* Custom Group Dropdown Popover */}
                 {isGroupSelectOpen && (
-                  <div className="absolute right-0 mt-1.5 min-w-full w-48 bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg shadow-lg z-50 py-1 text-xs text-[var(--text-primary)] animate-in fade-in duration-100">
+                  <div className="popover-origin-top-right absolute right-0 mt-1.5 min-w-full w-48 bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-lg z-50 py-1 text-xs text-[var(--text-primary)]">
                     <button
                       onClick={async () => {
                         setIsGroupSelectOpen(false);
@@ -1586,7 +1586,7 @@ export default function HardwareDetailsView({
                   </button>
 
                   {isQuickScriptsOpen && (
-                    <div className="absolute left-0 right-0 top-full mt-1.5 w-full bg-[#1e1e1e] border border-[#3e3e42] rounded-lg shadow-2xl z-50 overflow-hidden text-xs text-slate-200 animate-in fade-in duration-100">
+                    <div className="popover-origin-top-left absolute left-0 right-0 top-full mt-1.5 w-full bg-[#1e1e1e] border border-[#3e3e42] rounded-xl shadow-2xl z-50 overflow-hidden text-xs text-slate-200">
                       <div className="px-2.5 py-2 border-b border-[#3e3e42] flex items-center justify-between gap-1.5 bg-[#252526]">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <FileCode size={12} className="text-sky-400 shrink-0" />

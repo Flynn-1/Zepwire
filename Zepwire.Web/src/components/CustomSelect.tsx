@@ -3,7 +3,7 @@
 /* eslint-disable react-hooks/purity */
 /* eslint-disable react-hooks/refs */
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search } from 'lucide-react';
 
@@ -53,18 +53,15 @@ export default function CustomSelect({
     left: number;
     width: number;
     maxHeight: number;
-  }>({
-    left: 0,
-    width: 0,
-    maxHeight: 288
-  });
+    isFlipped: boolean;
+  } | null>(null);
 
   const shouldShowSearch = useMemo(() => {
     if (typeof searchable === 'boolean') return searchable;
     return options.length >= 5;
   }, [searchable, options.length]);
 
-  const updateCoords = () => {
+  const updateCoords = useCallback(() => {
     if (buttonRef.current) {
       const rect = buttonRef.current.getBoundingClientRect();
       const spaceBelow = window.innerHeight - rect.bottom;
@@ -89,20 +86,22 @@ export default function CustomSelect({
           bottom: window.innerHeight - rect.top + 4,
           left,
           width,
-          maxHeight: Math.max(100, Math.min(spaceAbove - 12, 288))
+          maxHeight: Math.max(100, Math.min(spaceAbove - 12, 288)),
+          isFlipped: true
         });
       } else {
         setMenuCoords({
           top: rect.bottom + 4,
           left,
           width,
-          maxHeight: Math.max(100, Math.min(spaceBelow - 12, 288))
+          maxHeight: Math.max(100, Math.min(spaceBelow - 12, 288)),
+          isFlipped: false
         });
       }
     }
-  };
+  }, [options.length, shouldShowSearch]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isOpen) {
       setSearchTerm('');
       updateCoords();
@@ -111,18 +110,21 @@ export default function CustomSelect({
       window.addEventListener('resize', handleScrollOrResize);
 
       // Auto focus search input when opened
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (searchInputRef.current) {
           searchInputRef.current.focus();
         }
       }, 50);
 
       return () => {
+        clearTimeout(timer);
         window.removeEventListener('scroll', handleScrollOrResize, true);
         window.removeEventListener('resize', handleScrollOrResize);
       };
+    } else {
+      setMenuCoords(null);
     }
-  }, [isOpen]);
+  }, [isOpen, updateCoords]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -179,8 +181,15 @@ export default function CustomSelect({
         ref={buttonRef}
         type="button"
         disabled={disabled}
-        onClick={() => setIsOpen(!isOpen)}
-        className={`w-full flex items-center justify-between rounded-lg h-9 px-3 transition-colors shadow-none text-xs font-sans cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] focus:border-[var(--input-focus-border)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none ${buttonClassName}`}
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
+        onClick={() => {
+          if (!isOpen) {
+            updateCoords();
+          }
+          setIsOpen(!isOpen);
+        }}
+        className={`squircle w-full flex items-center justify-between rounded-[10px] h-9 px-3 transition-[background-color,border-color,transform] duration-100 active:scale-[0.99] shadow-none text-xs font-sans cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] focus:border-[var(--input-focus-border)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none ${buttonClassName}`}
       >
         <span className="truncate flex items-center gap-2">
           {selectedOption?.icon}
@@ -188,16 +197,17 @@ export default function CustomSelect({
         </span>
         <ChevronDown
           size={14}
-          className={`text-[var(--text-muted)] shrink-0 ml-2 transition-transform duration-150 ${
+          className={`text-[var(--text-muted)] shrink-0 ml-2 transition-transform duration-150 ease-[var(--ease-out)] ${
             isOpen ? 'rotate-180' : ''
           }`}
         />
       </button>
 
-      {isOpen &&
+      {isOpen && menuCoords && menuCoords.width > 0 &&
         createPortal(
           <div
             id={portalIdRef.current!}
+            role="listbox"
             style={{
               position: 'fixed',
               ...(menuCoords.top !== undefined ? { top: `${menuCoords.top}px` } : {}),
@@ -207,7 +217,9 @@ export default function CustomSelect({
               maxHeight: `${menuCoords.maxHeight}px`,
               zIndex: 99999
             }}
-            className={`rounded-xl shadow-xl text-xs animate-in fade-in duration-100 overflow-hidden flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] ${menuClassName}`}
+            className={`rounded-xl shadow-xl text-xs overflow-hidden flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] ${
+              menuCoords.isFlipped ? 'popover-origin-bottom' : 'popover-origin-top'
+            } ${menuClassName}`}
           >
             {/* Search Bar inside Dropdown Menu */}
             {shouldShowSearch && (

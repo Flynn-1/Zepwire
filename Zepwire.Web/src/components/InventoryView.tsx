@@ -1283,7 +1283,7 @@ export default function InventoryView({
                                   maxHeight: 'calc(100vh - 20px)',
                                   zIndex: 99999
                                 }}
- className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-2xl py-1.5 text-left text-xs text-[var(--text-primary)] animate-in fade-in duration-100 overflow-y-auto custom-scrollbar"
+ className="popover-origin-top-right bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-2xl py-1.5 text-left text-xs text-[var(--text-primary)] overflow-y-auto overscroll-contain custom-scrollbar"
                               >
                                 {/* Section: Remote Actions */}
  <div className="px-3.5 py-1.5 mb-0.5">

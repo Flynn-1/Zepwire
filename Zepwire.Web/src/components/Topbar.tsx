@@ -739,7 +739,7 @@ export default function Topbar({
             {/* Dropdown Menu */}
             {showOrgPicker && (
               <div
-                className="absolute right-0 top-full mt-2 w-72 rounded-xl border shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150 font-sans"
+                className="popover-origin-top-right absolute right-0 top-full mt-2 w-72 rounded-xl border shadow-xl p-2 z-50 font-sans"
                 style={{
                   backgroundColor: 'var(--bg-surface)',
                   borderColor: 'var(--border)'
@@ -848,7 +848,7 @@ export default function Topbar({
             {/* User Menu Dropdown */}
             {showUserMenu && (
               <div
-                className="absolute right-0 top-full mt-2 w-56 rounded-xl border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 font-sans"
+                className="popover-origin-top-right absolute right-0 top-full mt-2 w-56 rounded-xl border shadow-xl p-1.5 z-50 font-sans"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border)' }}
               >
                 <div className="px-3 py-2 border-b" style={{ borderColor: 'var(--border)' }}>

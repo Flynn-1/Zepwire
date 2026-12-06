@@ -519,3 +519,63 @@ select:focus-visible {
   outline: 2px solid var(--ring, #3470E4);
   outline-offset: 2px;
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   FLUID ORIGIN-AWARE POPOVER & DROPDOWN MOTION
+   GPU-only (transform + opacity), sub-200ms ease-out, reduced-motion safe
+   ═══════════════════════════════════════════════════════════════════ */
+@keyframes zep-popover-in-down {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes zep-popover-in-up {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes zep-popover-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.popover-origin-top {
+  transform-origin: top center;
+  animation: zep-popover-in-down 150ms var(--ease-out) both;
+}
+
+.popover-origin-bottom {
+  transform-origin: bottom center;
+  animation: zep-popover-in-up 150ms var(--ease-out) both;
+}
+
+.popover-origin-top-right {
+  transform-origin: top right;
+  animation: zep-popover-in-down 150ms var(--ease-out) both;
+}
+
+.popover-origin-top-left {
+  transform-origin: top left;
+  animation: zep-popover-in-down 150ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popover-origin-top,
+  .popover-origin-bottom,
+  .popover-origin-top-right,
+  .popover-origin-top-left {
+    animation: zep-popover-fade 100ms ease-out both;
+  }
+}

@@ -87,14 +87,15 @@
                     BorderBrush="{DynamicResource MacCardBorderBrush}" 
                     BorderThickness="1" 
                     CornerRadius="12" 
+                    ClipToBounds="True"
                     Padding="16, 11">
               <Grid ColumnDefinitions="*, Auto">
                 <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center" Margin="0, 0, 12, 0">
                   <TextBlock Text="SignalR Agent Hub" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MacPrimaryTextBrush}"/>
-                  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                    <Ellipse Width="6" Height="6" Fill="{Binding DiagnosticColor}" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding DiagnosticResult}" FontSize="11" Foreground="{Binding DiagnosticColor}" FontWeight="Medium" VerticalAlignment="Center"/>
-                  </StackPanel>
+                  <Grid ColumnDefinitions="Auto, *">
+                    <Ellipse Grid.Column="0" Width="6" Height="6" Fill="{Binding DiagnosticColor}" VerticalAlignment="Top" Margin="0, 4, 6, 0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding DiagnosticResult}" FontSize="11" Foreground="{Binding DiagnosticColor}" FontWeight="Medium" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
                 </StackPanel>
 
                 <Button Grid.Column="1" Content="Test Connection" Click="TestConnection_Click" 

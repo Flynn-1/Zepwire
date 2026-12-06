@@ -942,7 +942,7 @@ public class MdmController : ControllerBase
         static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
         var adminFlag = request!.IsAdmin ? " -admin" : string.Empty;
         var display = string.IsNullOrWhiteSpace(fullName) ? userName : fullName;
-        var bashCmd = $"sysadminctl -addUser {ShQuote(userName)} -fullName {ShQuote(display)} -password {ShQuote(password)}{adminFlag}";
+        var bashCmd = $"sysadminctl -addUser {ShQuote(userName)} -fullName {ShQuote(display)} -password {ShQuote(password)}{adminFlag} 2>&1";
 
         var (ok, output, err) = await RunBashOnLinkedAgentAsync(udid, bashCmd);
         if (!ok)
@@ -977,11 +977,11 @@ public class MdmController : ControllerBase
         string bashCmd;
         if (!string.IsNullOrWhiteSpace(adminUser) && !string.IsNullOrEmpty(adminPassword))
         {
-            bashCmd = $"sysadminctl -resetPasswordFor {ShQuote(userName)} -newPassword {ShQuote(newPassword)} -adminUser {ShQuote(adminUser)} -adminPassword {ShQuote(adminPassword)}";
+            bashCmd = $"sysadminctl -resetPasswordFor {ShQuote(userName)} -newPassword {ShQuote(newPassword)} -adminUser {ShQuote(adminUser)} -adminPassword {ShQuote(adminPassword)} 2>&1";
         }
         else
         {
-            bashCmd = $"dscl . -passwd /Users/{ShQuote(userName)} {ShQuote(newPassword)}";
+            bashCmd = $"dscl . -passwd /Users/{ShQuote(userName)} {ShQuote(newPassword)} 2>&1";
         }
 
         var (ok, output, err) = await RunBashOnLinkedAgentAsync(udid, bashCmd);
@@ -1099,7 +1099,7 @@ public class MdmController : ControllerBase
         }
 
         static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
-        var bashCmd = $"if who | grep -q \"^{userName} \"; then echo 'Cannot delete a currently logged-in user.' >&2; exit 1; fi && sysadminctl -deleteUser {ShQuote(userName)}";
+        var bashCmd = $"if who | grep -q \"^{userName} \"; then echo 'Cannot delete a currently logged-in user.' >&2; exit 1; fi && sysadminctl -deleteUser {ShQuote(userName)} 2>&1";
 
         var (ok, output, err) = await RunBashOnLinkedAgentAsync(udid, bashCmd);
         if (ok)
@@ -1111,6 +1111,15 @@ public class MdmController : ControllerBase
         if (err != null && err.Contains("logged-in", StringComparison.OrdinalIgnoreCase))
         {
             return BadRequest(err);
+        }
+
+        // Only fall back to native Apple MDM DeleteUser when no Zepwire Agent is linked/online
+        var agentUnavailable = err != null && (
+            err.Contains("No Zepwire Agent", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("currently offline", StringComparison.OrdinalIgnoreCase));
+        if (!agentUnavailable)
+        {
+            return BadRequest(err ?? "Failed to delete user via Zepwire Agent.");
         }
 
         // Fallback to native Apple MDM DeleteUser (works without Zepwire Agent)

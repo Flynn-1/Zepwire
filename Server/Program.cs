@@ -703,6 +703,29 @@ try
     try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmConfigs ADD COLUMN AutoPushPppcOnEnroll INTEGER NOT NULL DEFAULT 1;"); } catch { }
     try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN InstalledProfilesJson TEXT NULL;"); } catch { }
     try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN AvailableUpdatesJson TEXT NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN SipEnabled INTEGER NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN IsSupervised INTEGER NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN ActivationLockManageable INTEGER NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN AvailableDeviceCapacityGb REAL NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN TotalDeviceCapacityGb REAL NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN UsersJson TEXT NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN InstalledAppsJson TEXT NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN InstalledCertsJson TEXT NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN ActivationLockBypassCode TEXT NULL;"); } catch { }
+    try
+    {
+        db.Database.ExecuteSqlRaw(@"CREATE TABLE IF NOT EXISTS MdmPolicyTemplates (
+            ID TEXT PRIMARY KEY,
+            OrganizationID TEXT NULL,
+            Name TEXT NOT NULL,
+            PolicyType TEXT NOT NULL,
+            PayloadJson TEXT NOT NULL DEFAULT '{}',
+            AutoApplyOnEnroll INTEGER NOT NULL DEFAULT 0,
+            CreatedAt TEXT NOT NULL,
+            UpdatedAt TEXT NOT NULL
+        );");
+    }
+    catch { }
 }
 catch (Exception ex)
 {

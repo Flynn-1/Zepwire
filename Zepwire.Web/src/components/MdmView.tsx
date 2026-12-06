@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ShieldCheck,
   Download,
@@ -20,16 +20,26 @@ import {
   Wifi,
   Shield,
   ArrowUpCircle,
-  MoreHorizontal,
   Copy,
   Check,
   X,
   ChevronRight,
+  Package,
+  Layers,
+  Send,
+  FileCode2,
+  CloudCog,
+  Award,
+  Plus,
+  Users,
+  UserPlus,
+  Unlock,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { AdminUser } from '../types';
-import { Button, Modal, Drawer, Input, Badge } from './ui';
+import { Button, Modal, Input, Badge } from './ui';
 import CustomSelect from './CustomSelect';
+import TablePagination from './TablePagination';
 
 interface MdmConfigSummary {
   hasPushCert: boolean;
@@ -53,6 +63,12 @@ interface MdmDeviceRecord {
   fileVaultRecoveryKey?: string | null;
   installedProfilesJson?: string | null;
   availableUpdatesJson?: string | null;
+  sipEnabled?: boolean | null;
+  isSupervised?: boolean | null;
+  activationLockManageable?: boolean | null;
+  availableDeviceCapacityGb?: number | null;
+  totalDeviceCapacityGb?: number | null;
+  usersJson?: string | null;
   status: string;
   enrolledAt: string;
   lastCheckIn: string;
@@ -66,7 +82,31 @@ interface MdmCommandRecord {
   errorMessage?: string | null;
   createdAt: string;
   completedAt?: string | null;
+  deviceName?: string;
 }
+
+interface MdmPolicyTemplateRecord {
+  id: string;
+  organizationID?: string | null;
+  name: string;
+  policyType: string;
+  payloadJson: string;
+  autoApplyOnEnroll: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+type MdmRailSection =
+  | 'devices'
+  | 'enrollment'
+  | 'profiles'
+  | 'apps'
+  | 'updates'
+  | 'security'
+  | 'certs'
+  | 'logs';
+
+type DeviceDetailTab = 'policies' | 'profiles' | 'updates' | 'users' | 'deploy' | 'commands';
 
 function MacSwitch({
   checked,
@@ -116,9 +156,10 @@ function MacSwitch({
   );
 }
 
-function formatCompactDateTime(iso: string) {
+function formatDateTime(iso?: string | null) {
+  if (!iso) return 'N/A';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
+  if (Number.isNaN(date.getTime())) return 'N/A';
   return date.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -138,197 +179,40 @@ function formatShortDate(iso?: string | null) {
   });
 }
 
-function DeviceActionMenu({
-  device,
-  onPushPppc,
-  onEnforceFileVault,
-  onRestart,
-  onLock,
-  onDisenroll,
-  onErase,
-}: {
-  device: MdmDeviceRecord;
-  onPushPppc: () => void;
-  onEnforceFileVault: () => void;
-  onRestart: () => void;
-  onLock: () => void;
-  onDisenroll: () => void;
-  onErase: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [flipUp, setFlipUp] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const closeMenu = useCallback((restoreFocus = false) => {
-    setOpen(false);
-    if (restoreFocus) {
-      requestAnimationFrame(() => triggerRef.current?.focus());
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-
-    if (triggerRef.current) {
-      const rect = triggerRef.current.getBoundingClientRect();
-      setFlipUp(window.innerHeight - rect.bottom < 280);
-    }
-
-    const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        closeMenu(false);
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeMenu(true);
-        return;
-      }
-      if (!menuRef.current) return;
-      const items = Array.from(
-        menuRef.current.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')
-      );
-      if (items.length === 0) return;
-      const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        items[(currentIdx + 1) % items.length]?.focus();
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        items[(currentIdx - 1 + items.length) % items.length]?.focus();
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        items[0]?.focus();
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        items[items.length - 1]?.focus();
-      } else if (e.key === 'Tab') {
-        closeMenu(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open, closeMenu]);
-
-  const handleToggle = () => {
-    setOpen(prev => {
-      const next = !prev;
-      if (next) {
-        requestAnimationFrame(() => {
-          const first = menuRef.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]');
-          first?.focus();
-        });
-      }
-      return next;
-    });
-  };
-
-  const runItem = (fn: () => void) => {
-    closeMenu(false);
-    fn();
-  };
-
-  return (
-    <div ref={containerRef} className="relative inline-block">
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`More actions for ${device.deviceName || 'Mac'}`}
-        onClick={handleToggle}
-        className={`squircle inline-flex items-center justify-center h-8 w-8 rounded-[10px] border transition-[background-color,border-color,color,transform] duration-150 ease-out cursor-pointer active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-          open
-            ? 'bg-[var(--bg-hover)] border-[var(--input-focus-border)] text-[var(--text-primary)]'
-            : 'bg-[var(--input-bg)] border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-        }`}
-      >
-        <MoreHorizontal size={15} />
-      </button>
-
-      {open && (
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label={`Actions for ${device.deviceName || 'Mac'}`}
-          className={`absolute right-0 z-40 w-56 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-xl p-1.5 text-left animate-in fade-in duration-100 motion-reduce:animate-none ${
-            flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-          }`}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => runItem(onPushPppc)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-hover)] focus:outline-none cursor-pointer transition-colors duration-100"
-          >
-            <ShieldCheck size={14} className="text-[var(--text-muted)] shrink-0" />
-            <span>Push PPPC Permissions</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => runItem(onEnforceFileVault)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-hover)] focus:outline-none cursor-pointer transition-colors duration-100"
-          >
-            <KeyRound size={14} className="text-[var(--text-muted)] shrink-0" />
-            <span>Enforce FileVault</span>
-          </button>
-
-          <hr className="my-1 border-[var(--border)]" />
-
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => runItem(onRestart)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-hover)] focus:outline-none cursor-pointer transition-colors duration-100"
-          >
-            <RotateCcw size={14} className="text-[var(--text-muted)] shrink-0" />
-            <span>Restart Mac…</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => runItem(onLock)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-hover)] focus:outline-none cursor-pointer transition-colors duration-100"
-          >
-            <Lock size={14} className="text-[var(--text-muted)] shrink-0" />
-            <span>Lock Mac…</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => runItem(onDisenroll)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-hover)] focus:outline-none cursor-pointer transition-colors duration-100"
-          >
-            <UserMinus size={14} className="text-[var(--text-muted)] shrink-0" />
-            <span>Disenroll Device…</span>
-          </button>
-
-          <hr className="my-1 border-[var(--border)]" />
-
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => runItem(onErase)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none cursor-pointer transition-colors duration-100"
-          >
-            <Trash2 size={14} className="shrink-0" />
-            <span>Erase Mac…</span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
+const sectionMeta: Record<MdmRailSection, { title: string; subtitle: string }> = {
+  devices: {
+    title: 'Enrolled Devices',
+    subtitle: 'Manage supervised and enrolled Apple endpoints in Zepwire MDM',
+  },
+  enrollment: {
+    title: 'Enrollment & Profiles',
+    subtitle: 'Download enrollment profiles and configure automatic zero-touch onboarding',
+  },
+  profiles: {
+    title: 'Profiles & Policies',
+    subtitle: 'Author and deploy .mobileconfig payloads, PPPC permissions, Security, Restrictions, and Wi-Fi',
+  },
+  apps: {
+    title: 'Apps & PKG Deploy',
+    subtitle: 'Distribute signed macOS .pkg installers via MDM InstallApplication',
+  },
+  updates: {
+    title: 'OS Updates',
+    subtitle: 'Scan and schedule macOS software updates across your enrolled fleet',
+  },
+  security: {
+    title: 'Security & Compliance',
+    subtitle: 'Monitor FileVault 2 key escrow, System Integrity Protection, and supervision posture',
+  },
+  certs: {
+    title: 'Certificates & SCEP',
+    subtitle: 'Manage Apple APNs Push Certificates and per-organization SCEP identity authorities',
+  },
+  logs: {
+    title: 'MDM Audit & Logs',
+    subtitle: 'Inspect APNs deliveries, MDM command acknowledgements, and enrollment events',
+  },
+};
 
 export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [activeOrgId, setActiveOrgId] = useState<string>(
@@ -336,39 +220,50 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   );
   const [config, setConfig] = useState<MdmConfigSummary | null>(null);
   const [devices, setDevices] = useState<MdmDeviceRecord[]>([]);
+  const [templates, setTemplates] = useState<MdmPolicyTemplateRecord[]>([]);
+  const [commands, setCommands] = useState<MdmCommandRecord[]>([]);
+  const [allLogs, setAllLogs] = useState<MdmCommandRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [searchText, setSearchText] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [isLoadingCommands, setIsLoadingCommands] = useState(false);
+
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPageSize, setAuditPageSize] = useState(10);
+  const [deviceCmdPage, setDeviceCmdPage] = useState(1);
+  const [deviceCmdPageSize, setDeviceCmdPageSize] = useState(10);
+
+  const [railSection, setRailSection] = useState<MdmRailSection>('devices');
+  const [selectedUdid, setSelectedUdid] = useState<string | null>(null);
+  const [deviceTab, setDeviceTab] = useState<DeviceDetailTab>('policies');
+  const [policySubTab, setPolicySubTab] = useState<'security' | 'restrictions' | 'wifi' | 'custom'>('security');
   const [banner, setBanner] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Push Cert Upload Modal
+  // Filters & bulk selection
+  const [searchText, setSearchText] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Enrolled' | 'Disenrolled'>('All');
+  const [bulkSelectedUdids, setBulkSelectedUdids] = useState<string[]>([]);
+  const [targetUdidForGlobalPush, setTargetUdidForGlobalPush] = useState<string>('');
+
+  // Modals
   const [showCertModal, setShowCertModal] = useState(false);
   const [certFile, setCertFile] = useState<File | null>(null);
   const [certPassword, setCertPassword] = useState('');
   const [isUploadingCert, setIsUploadingCert] = useState(false);
 
-  // Confirm Restart / Disenroll Modals
   const [confirmAction, setConfirmAction] = useState<{
     type: 'restart' | 'disenroll';
     device: MdmDeviceRecord;
   } | null>(null);
 
-  // Lock Device Modal
   const [lockTarget, setLockTarget] = useState<MdmDeviceRecord | null>(null);
   const [lockPin, setLockPin] = useState('');
   const [lockMessage, setLockMessage] = useState('This Mac has been locked by IT.');
 
-  // Erase Device Modal
   const [eraseTarget, setEraseTarget] = useState<MdmDeviceRecord | null>(null);
   const [erasePin, setErasePin] = useState('');
 
-  // Custom Profile & Policy Builder Modal
-  const [profileTarget, setProfileTarget] = useState<MdmDeviceRecord | null>(null);
-  const [policyTab, setPolicyTab] = useState<'security' | 'restrictions' | 'wifi' | 'custom'>('security');
+  // Policy Builder States
   const [customProfileFile, setCustomProfileFile] = useState<File | null>(null);
-
-  // Security Policy Builder States
   const [enableFirewall, setEnableFirewall] = useState(true);
   const [enableStealthMode, setEnableStealthMode] = useState(true);
   const [enforceGatekeeper, setEnforceGatekeeper] = useState(true);
@@ -376,24 +271,36 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [minPasscodeLength, setMinPasscodeLength] = useState(8);
   const [maxInactivityMinutes, setMaxInactivityMinutes] = useState(15);
 
-  // Restrictions Builder States
   const [allowAirDrop, setAllowAirDrop] = useState(true);
   const [allowCloudDocumentSync, setAllowCloudDocumentSync] = useState(true);
   const [allowCamera, setAllowCamera] = useState(true);
   const [allowSafariAutoFill, setAllowSafariAutoFill] = useState(true);
   const [osUpdateDeferralDays, setOsUpdateDeferralDays] = useState(0);
 
-  // Wi-Fi Builder States
   const [wifiSsid, setWifiSsid] = useState('');
   const [wifiEncryption, setWifiEncryption] = useState('WPA2');
   const [wifiPassword, setWifiPassword] = useState('');
   const [wifiAutoJoin, setWifiAutoJoin] = useState(true);
   const [wifiHidden, setWifiHidden] = useState(false);
 
-  // Command History & Device Inspector Drawer
-  const [historyDevice, setHistoryDevice] = useState<MdmDeviceRecord | null>(null);
-  const [commands, setCommands] = useState<MdmCommandRecord[]>([]);
-  const [isLoadingCommands, setIsLoadingCommands] = useState(false);
+  const [saveTemplateName, setSaveTemplateName] = useState('');
+  const [pkgUrl, setPkgUrl] = useState('');
+  const [pkgTitle, setPkgTitle] = useState('');
+  const [pkgBundleId, setPkgBundleId] = useState('');
+  const [pkgVersion, setPkgVersion] = useState('1.0');
+  const [pkgSha256, setPkgSha256] = useState('');
+
+  // Local User Account Management
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserFullName, setNewUserFullName] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserIsAdmin, setNewUserIsAdmin] = useState(false);
+
+  const [unlockUserName, setUnlockUserName] = useState('');
+  const [resetPwdTarget, setResetPwdTarget] = useState<string | null>(null);
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetAdminUser, setResetAdminUser] = useState('');
+  const [resetAdminPassword, setResetAdminPassword] = useState('');
 
   useEffect(() => {
     const handleOrgSwitch = (e: any) => {
@@ -404,27 +311,88 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     return () => window.removeEventListener('zepwire_org_switched', handleOrgSwitch);
   }, [adminUser?.organizationId]);
 
+  const activeDevice = useMemo(() => {
+    if (!selectedUdid) return null;
+    return devices.find(d => d.udid === selectedUdid) || null;
+  }, [devices, selectedUdid]);
+
+  const loadCommands = useCallback(async (udid: string) => {
+    try {
+      setIsLoadingCommands(true);
+      const cmds = await api.getMdmDeviceCommands(udid);
+      setCommands(cmds);
+    } catch {
+      setCommands([]);
+    } finally {
+      setIsLoadingCommands(false);
+    }
+  }, []);
+
   const loadData = useCallback(async () => {
     try {
       setIsLoading(true);
       const org = activeOrgId || adminUser?.organizationId;
-      const [cfg, devs] = await Promise.all([
+      const [cfg, devs, tpls] = await Promise.all([
         api.getMdmConfig(org),
         api.getMdmDevices(org),
+        api.getMdmTemplates(org).catch(() => []),
       ]);
       setConfig(cfg);
       setDevices(devs);
-      setHistoryDevice(prev => (prev ? devs.find(d => d.udid === prev.udid) || prev : null));
+      setTemplates(tpls);
+
+      if (devs.length > 0 && !targetUdidForGlobalPush) {
+        const firstEnrolled = devs.find(d => d.status === 'Enrolled') || devs[0];
+        setTargetUdidForGlobalPush(firstEnrolled.udid);
+      }
+
+      if (selectedUdid) {
+        const stillExists = devs.find(d => d.udid === selectedUdid);
+        if (stillExists) {
+          loadCommands(stillExists.udid);
+        } else {
+          setSelectedUdid(null);
+          setCommands([]);
+        }
+      }
+
+      // Load combined logs for Audit section
+      if (devs.length > 0) {
+        const logsArrays = await Promise.all(
+          devs.slice(0, 10).map(async d => {
+            try {
+              const list = await api.getMdmDeviceCommands(d.udid);
+              return list.map((c: any) => ({ ...c, deviceName: d.deviceName || d.modelName || d.serialNumber || d.udid }));
+            } catch {
+              return [];
+            }
+          })
+        );
+        const merged = logsArrays
+          .flat()
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          .slice(0, 50);
+        setAllLogs(merged);
+      } else {
+        setAllLogs([]);
+      }
     } catch (err: any) {
       setBanner({ text: err.message || 'Failed to load MDM state', type: 'error' });
     } finally {
       setIsLoading(false);
     }
-  }, [activeOrgId, adminUser?.organizationId]);
+  }, [activeOrgId, adminUser?.organizationId, selectedUdid, targetUdidForGlobalPush, loadCommands]);
 
   useEffect(() => {
     loadData();
-  }, [loadData]);
+  }, [activeOrgId, adminUser?.organizationId]);
+
+  useEffect(() => {
+    if (activeDevice?.udid) {
+      setDeviceCmdPage(1);
+      loadCommands(activeDevice.udid);
+    }
+  }, [activeDevice?.udid, loadCommands]);
 
   const handleCopy = (key: string, value: string) => {
     navigator.clipboard?.writeText(value);
@@ -461,26 +429,9 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     try {
       const res = await fn();
       setBanner({ text: res?.message || 'MDM command queued.', type: res?.pushed === false ? 'error' : 'success' });
-      loadData();
-      if (historyDevice) {
-        const cmds = await api.getMdmDeviceCommands(historyDevice.udid);
-        setCommands(cmds);
-      }
+      await loadData();
     } catch (err: any) {
       setBanner({ text: err.message || 'MDM action failed', type: 'error' });
-    }
-  };
-
-  const openHistoryDrawer = async (device: MdmDeviceRecord) => {
-    setHistoryDevice(device);
-    setIsLoadingCommands(true);
-    try {
-      const cmds = await api.getMdmDeviceCommands(device.udid);
-      setCommands(cmds);
-    } catch (err: any) {
-      setBanner({ text: err.message || 'Failed to load command history', type: 'error' });
-    } finally {
-      setIsLoadingCommands(false);
     }
   };
 
@@ -497,379 +448,1517 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     });
   }, [devices, searchText, statusFilter]);
 
-  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const enrolledDevices = useMemo(() => devices.filter(d => d.status === 'Enrolled'), [devices]);
 
-  const policyTabs: Array<{ id: 'security' | 'restrictions' | 'wifi' | 'custom'; label: string; icon: React.ComponentType<any> }> = [
-    { id: 'security', label: 'Security & Firewall', icon: Shield },
-    { id: 'restrictions', label: 'Restrictions', icon: Sliders },
-    { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
-    { id: 'custom', label: 'Custom Profile', icon: FilePlus2 },
+  const securityAlertCount = useMemo(() => {
+    return enrolledDevices.filter(d => !d.fileVaultEnabled || d.sipEnabled === false).length;
+  }, [enrolledDevices]);
+
+  const installedProfiles = useMemo(() => {
+    if (!activeDevice?.installedProfilesJson) return [];
+    try {
+      return JSON.parse(activeDevice.installedProfilesJson) as any[];
+    } catch {
+      return [];
+    }
+  }, [activeDevice?.installedProfilesJson]);
+
+  const availableUpdates = useMemo(() => {
+    if (!activeDevice?.availableUpdatesJson) return [];
+    try {
+      return JSON.parse(activeDevice.availableUpdatesJson) as any[];
+    } catch {
+      return [];
+    }
+  }, [activeDevice?.availableUpdatesJson]);
+
+  const localUsers = useMemo(() => {
+    if (!activeDevice?.usersJson) return [];
+    try {
+      return JSON.parse(activeDevice.usersJson) as any[];
+    } catch {
+      return [];
+    }
+  }, [activeDevice?.usersJson]);
+
+  const paginatedDeviceCommands = useMemo(() => {
+    const start = (deviceCmdPage - 1) * deviceCmdPageSize;
+    return commands.slice(start, start + deviceCmdPageSize);
+  }, [commands, deviceCmdPage, deviceCmdPageSize]);
+
+  const paginatedAllLogs = useMemo(() => {
+    const start = (auditPage - 1) * auditPageSize;
+    return allLogs.slice(start, start + auditPageSize);
+  }, [allLogs, auditPage, auditPageSize]);
+
+  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const isEnrolled = activeDevice?.status === 'Enrolled';
+
+  const railItems: Array<{
+    id: MdmRailSection;
+    label: string;
+    icon: React.ComponentType<any>;
+    badge?: string | number;
+    badgeTone?: 'neutral' | 'amber';
+  }> = [
+    { id: 'devices', label: 'Enrolled Devices', icon: Laptop, badge: devices.length, badgeTone: 'neutral' },
+    { id: 'enrollment', label: 'Enrollment & ABM', icon: CloudCog },
+    { id: 'profiles', label: 'Profiles & Policies', icon: Sliders, badge: templates.length || undefined, badgeTone: 'neutral' },
+    { id: 'apps', label: 'Apps & PKG Deploy', icon: Package },
+    { id: 'updates', label: 'OS Updates', icon: ArrowUpCircle },
+    { id: 'security', label: 'Security & Compliance', icon: ShieldCheck, badge: securityAlertCount || undefined, badgeTone: 'amber' },
+    { id: 'certs', label: 'Certificates & SCEP', icon: Award },
+    { id: 'logs', label: 'MDM Audit & Logs', icon: History },
   ];
 
+  const deviceDetailTabs: Array<{ id: DeviceDetailTab; label: string; icon: React.ComponentType<any>; count?: number }> = [
+    { id: 'policies', label: 'Policies & Profiles', icon: Sliders },
+    { id: 'profiles', label: 'Installed Profiles', icon: FileCode2, count: installedProfiles.length || undefined },
+    { id: 'updates', label: 'Software Updates', icon: ArrowUpCircle, count: availableUpdates.length || undefined },
+    { id: 'users', label: 'Users & Accounts', icon: Users, count: localUsers.length || undefined },
+    { id: 'deploy', label: 'Deploy PKG', icon: Package },
+    { id: 'commands', label: 'Command Log', icon: History, count: commands.length || undefined },
+  ];
+
+  const pushTargetUdid = activeDevice?.udid || targetUdidForGlobalPush;
+
   return (
-    <div className="w-full space-y-5">
-      {/* Header & Primary Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-sans text-2xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
-            Apple MDM
-          </h2>
-          <p className="font-sans text-xs mt-1 text-[var(--text-muted)]">
-            Enroll Macs, push zero-touch Full Disk Access and FileVault policies, and manage remote device actions
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="secondary"
-            icon={Upload}
-            onClick={() => setShowCertModal(true)}
-          >
-            {config?.hasPushCert ? 'Update Push Cert…' : 'Upload Push Cert…'}
-          </Button>
-          <Button
-            variant="primary"
-            icon={Download}
-            disabled={!config?.hasPushCert}
-            onClick={handleDownloadEnrollProfile}
-          >
-            Download Enrollment Profile
-          </Button>
-        </div>
-      </div>
-
-      {/* HTTPS Requirement Banner */}
-      {!isHttps && (
-        <div className="p-3.5 rounded-xl border border-amber-500/25 bg-amber-500/8 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2.5">
-          <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+    <div className="w-full flex flex-col lg:flex-row lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden -my-5 md:-my-6 -mx-2 sm:-mx-4">
+      {/* MDM Secondary Side Panel ("Ladder" Global Configuration Rail) */}
+      <nav
+        aria-label="Apple MDM Global Configuration"
+        className="w-full lg:w-60 shrink-0 lg:h-full lg:overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden lg:border-r border-b lg:border-b-0 border-[var(--border)] p-4 pb-10 flex flex-col gap-3"
+      >
+        <div className="px-2 pt-0.5 pb-2.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
           <div>
-            <span className="font-semibold">HTTPS required for macOS enrollment:</span> Viewing over{' '}
-            <code className="font-mono">{window.location.protocol}</code>. macOS requires a trusted HTTPS endpoint (such as{' '}
-            <code className="font-mono">https://api.zepwire.com</code> or a Cloudflare Tunnel) to enroll MDM profiles.
+            <div className="text-xs font-semibold text-[var(--text-primary)]">Apple MDM</div>
+            <div className="text-[11px] text-[var(--text-muted)]">Global Configuration</div>
           </div>
-        </div>
-      )}
-
-      {/* Feedback Banner */}
-      {banner && (
-        <div
-          role="alert"
-          className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-3 ${
-            banner.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400'
-              : 'bg-rose-500/10 border-rose-500/25 text-rose-700 dark:text-rose-400'
-          }`}
-        >
-          <span>{banner.text}</span>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => setBanner(null)}
-            className="p-1 rounded-md opacity-70 hover:opacity-100 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
-      {/* APNs Status Summary Card */}
-      <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div
-            className={`squircle w-10 h-10 rounded-[11px] flex items-center justify-center shrink-0 ${
-              config?.hasPushCert ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-medium ${
+              config?.hasPushCert
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                : 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400'
             }`}
           >
-            {config?.hasPushCert ? <CheckCircle2 size={20} /> : <ShieldCheck size={20} />}
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-[var(--text-primary)] flex flex-wrap items-center gap-2">
-              <span>Apple Push Notification Service (APNs)</span>
-              <Badge variant={config?.hasPushCert ? 'success' : 'warning'} dot>
-                {config?.hasPushCert ? 'Configured' : 'Setup Required'}
-              </Badge>
-            </div>
-            {config?.hasPushCert ? (
-              <div className="text-[11px] text-[var(--text-muted)] mt-1 font-mono tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="truncate max-w-[360px]" title={config.pushTopic || ''}>
-                  {config.pushTopic}
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${config?.hasPushCert ? 'bg-emerald-500' : 'bg-amber-500'}`}
+              aria-hidden="true"
+            />
+            <span>APNs</span>
+          </span>
+        </div>
+
+        {/* Stacked Ladder Navigation Container */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] divide-y divide-[var(--border)] overflow-hidden shadow-xs">
+          {railItems.map(item => {
+            const Icon = item.icon;
+            const active = railSection === item.id && !activeDevice;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => {
+                  setRailSection(item.id);
+                  setSelectedUdid(null);
+                }}
+                className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${
+                  active
+                    ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/60'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    size={15}
+                    className={`shrink-0 ${active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}
+                  />
+                  <span className="text-xs font-medium truncate">{item.label}</span>
                 </span>
-                {config.pushTopic && (
+                {item.badge !== undefined ? (
+                  <span
+                    className={`font-mono text-[11px] px-1.5 py-0.5 rounded tabular-nums ${
+                      item.badgeTone === 'amber'
+                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                        : 'bg-[var(--input-bg)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                ) : (
+                  <ChevronRight size={14} className="text-[var(--text-muted)]/70 shrink-0" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Right Workspace */}
+      <main
+        className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden p-5 sm:p-6 pb-14 flex flex-col gap-5 lg:[mask-image:linear-gradient(to_bottom,transparent_0px,black_12px,black_calc(100%-32px),transparent_100%)]"
+      >
+        {/* HTTPS Requirement Notice */}
+        {!isHttps && (
+          <div className="p-3.5 rounded-xl border border-amber-500/25 bg-amber-500/8 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2.5">
+            <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold">HTTPS required for macOS enrollment:</span> Viewing over{' '}
+              <code className="font-mono">{window.location.protocol}</code>. macOS requires a trusted HTTPS endpoint (such as{' '}
+              <code className="font-mono">https://api.zepwire.com</code> or a Cloudflare Tunnel) to enroll MDM profiles.
+            </div>
+          </div>
+        )}
+
+        {/* Feedback Banner */}
+        {banner && (
+          <div
+            role="alert"
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-3 ${
+              banner.type === 'success'
+                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400'
+                : 'bg-rose-500/10 border-rose-500/25 text-rose-700 dark:text-rose-400'
+            }`}
+          >
+            <span>{banner.text}</span>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setBanner(null)}
+              className="p-1 rounded-md opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {/* Top Header Bar with Horizontal Divider */}
+        <header className="pb-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            {activeDevice ? (
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs font-semibold select-none text-[var(--text-muted)]">
                   <button
                     type="button"
-                    aria-label="Copy APNs topic"
-                    onClick={() => handleCopy('apns-topic', config.pushTopic!)}
-                    className="inline-flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                    onClick={() => setSelectedUdid(null)}
+                    className="hover:underline cursor-pointer text-sky-600 dark:text-sky-400 font-bold"
                   >
-                    {copiedId === 'apns-topic' ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                    Enrolled Devices
                   </button>
-                )}
-                <span aria-hidden="true">·</span>
-                <span>Expires {formatShortDate(config.pushCertExpiresAt)}</span>
+                  <span className="font-mono text-[11px]">\</span>
+                  <span className="text-[var(--text-primary)] font-bold">
+                    {activeDevice.deviceName || activeDevice.modelName || activeDevice.udid}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h1 className="text-lg font-semibold text-[var(--text-primary)] tracking-tight m-0">
+                    {activeDevice.deviceName || activeDevice.modelName || 'Managed Mac'}
+                  </h1>
+                  <Badge variant={isEnrolled ? 'success' : 'danger'} size="sm" dot>
+                    {activeDevice.status}
+                  </Badge>
+                  <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+                    {activeDevice.serialNumber || 'Pending sync'} · macOS {activeDevice.osVersion || '—'}
+                  </span>
+                </div>
               </div>
             ) : (
-              <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                Upload your Apple MDM Push Certificate (.p12) issued from the Apple Push Certificates Portal to enable enrollment
+              <div>
+                <h1 className="text-[18px] font-semibold text-[var(--text-primary)] tracking-tight m-0">
+                  {sectionMeta[railSection].title}
+                </h1>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5 m-0">
+                  {sectionMeta[railSection].subtitle}
+                </p>
               </div>
             )}
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {config?.hasPushCert && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={config.autoPushPppcOnEnroll ?? true}
-              onClick={async () => {
-                const nextVal = !(config.autoPushPppcOnEnroll ?? true);
-                try {
-                  const org = activeOrgId || adminUser?.organizationId;
-                  await api.updateMdmSettings(nextVal, org);
-                  setConfig(prev => (prev ? { ...prev, autoPushPppcOnEnroll: nextVal } : prev));
-                  setBanner({ text: `Auto-push PPPC on enroll ${nextVal ? 'enabled' : 'disabled'}.`, type: 'success' });
-                } catch (err: any) {
-                  setBanner({ text: err.message || 'Failed to update setting', type: 'error' });
-                }
-              }}
-              className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--input-bg)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-primary)] transition-colors duration-150 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-            >
-              <span>Auto-push PPPC on Enroll</span>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors duration-150 ease-out motion-reduce:transition-none ${
-                  (config.autoPushPppcOnEnroll ?? true)
-                    ? 'bg-[var(--accent)]'
-                    : 'bg-[var(--border)]'
-                }`}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {activeDevice ? (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => setSelectedUdid(null)}>
+                  Back to Devices
+                </Button>
+                {isEnrolled && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon={RefreshCw}
+                    onClick={() => runDeviceAction(() => api.syncMdmDevice(activeDevice.udid))}
+                  >
+                    Sync Mac
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                <Button variant="secondary" size="sm" icon={RefreshCw} onClick={loadData}>
+                  Refresh
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={Plus}
+                  disabled={!config?.hasPushCert}
+                  onClick={handleDownloadEnrollProfile}
+                >
+                  Enroll Device
+                </Button>
+              </>
+            )}
+          </div>
+        </header>
+
+        {/* LEVEL 2: Selected Device Hardware-Details-Style Workspace */}
+        {activeDevice ? (
+          <div className="space-y-5">
+            {/* Two-Column Posture Card */}
+            <section className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-6 shadow-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-6">
+                <div className="space-y-3">
+                  <h4 className="text-[11px] font-semibold text-[var(--text-muted)] border-b border-[var(--border)] pb-2">
+                    Device &amp; Enrollment
+                  </h4>
+                  <div className="flex justify-between items-center text-xs border-b border-[var(--border)]/45 pb-2">
+                    <span className="text-[var(--text-muted)]">Model</span>
+                    <span className="font-semibold text-[var(--text-primary)]">{activeDevice.modelName || activeDevice.model || 'Apple Mac'}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs border-b border-[var(--border)]/45 pb-2">
+                    <span className="text-[var(--text-muted)]">macOS Version</span>
+                    <span className="font-mono font-semibold tabular-nums">
+                      {activeDevice.osVersion || '—'} {activeDevice.buildVersion ? `(${activeDevice.buildVersion})` : ''}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center gap-3 text-xs border-b border-[var(--border)]/45 pb-2">
+                    <span className="text-[var(--text-muted)] shrink-0">Hardware UDID</span>
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <code className="font-mono text-[11px] truncate max-w-[210px]" title={activeDevice.udid}>{activeDevice.udid}</code>
+                      <button type="button" aria-label="Copy UDID" onClick={() => handleCopy(activeDevice.udid, activeDevice.udid)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
+                        {copiedId === activeDevice.udid ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs pb-1">
+                    <span className="text-[var(--text-muted)]">Storage (Free / Total)</span>
+                    <span className="font-mono tabular-nums">
+                      {activeDevice.availableDeviceCapacityGb != null && activeDevice.totalDeviceCapacityGb != null
+                        ? `${activeDevice.availableDeviceCapacityGb} GB / ${activeDevice.totalDeviceCapacityGb} GB`
+                        : 'Pending sync'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="text-[11px] font-semibold text-[var(--text-muted)] border-b border-[var(--border)] pb-2">
+                    Security &amp; MDM Posture
+                  </h4>
+                  <div className="flex justify-between items-center text-xs border-b border-[var(--border)]/45 pb-2">
+                    <span className="text-[var(--text-muted)]">FileVault 2</span>
+                    <Badge variant={activeDevice.fileVaultEnabled ? 'success' : 'neutral'} size="sm" dot>
+                      {activeDevice.fileVaultEnabled ? 'Enabled' : 'Unknown'}
+                    </Badge>
+                  </div>
+                  <div className="flex justify-between items-center gap-3 text-xs border-b border-[var(--border)]/45 pb-2">
+                    <span className="text-[var(--text-muted)] shrink-0">Recovery Key</span>
+                    {activeDevice.fileVaultRecoveryKey ? (
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <code className="font-mono text-[11px] select-all truncate max-w-[190px]">{activeDevice.fileVaultRecoveryKey}</code>
+                        <button type="button" aria-label="Copy recovery key" onClick={() => handleCopy('fv-key', activeDevice.fileVaultRecoveryKey!)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
+                          {copiedId === 'fv-key' ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                        </button>
+                      </span>
+                    ) : (
+                      <span className="text-[var(--text-muted)]">Not escrowed</span>
+                    )}
+                  </div>
+                  <div className="flex justify-between items-center text-xs border-b border-[var(--border)]/45 pb-2">
+                    <span className="text-[var(--text-muted)]">System Integrity Protection (SIP)</span>
+                    {typeof activeDevice.sipEnabled === 'boolean' ? (
+                      <Badge variant={activeDevice.sipEnabled ? 'success' : 'warning'} size="sm">
+                        {activeDevice.sipEnabled ? 'Enabled' : 'Disabled'}
+                      </Badge>
+                    ) : (
+                      <span className="text-[var(--text-muted)]">Pending sync</span>
+                    )}
+                  </div>
+                  <div className="flex justify-between items-center text-xs pb-1">
+                    <span className="text-[var(--text-muted)]">Last Check-In</span>
+                    <span className="font-mono tabular-nums">{formatDateTime(activeDevice.lastCheckIn)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Remote Actions */}
+              {isEnrolled ? (
+                <div className="mt-5 pt-4 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="secondary" icon={ShieldCheck} onClick={() => runDeviceAction(() => api.pushMdmPppc(activeDevice.udid))}>
+                      Push PPPC
+                    </Button>
+                    <Button size="sm" variant="secondary" icon={KeyRound} onClick={() => runDeviceAction(() => api.pushMdmFileVault(activeDevice.udid))}>
+                      Enforce FileVault
+                    </Button>
+                    <Button size="sm" variant="secondary" icon={RotateCcw} onClick={() => setConfirmAction({ type: 'restart', device: activeDevice })}>
+                      Restart…
+                    </Button>
+                    <Button size="sm" variant="secondary" icon={Lock} onClick={() => { setLockTarget(activeDevice); setLockPin(''); }}>
+                      Lock…
+                    </Button>
+                    <Button size="sm" variant="outline" icon={UserMinus} onClick={() => setConfirmAction({ type: 'disenroll', device: activeDevice })}>
+                      Disenroll…
+                    </Button>
+                  </div>
+                  <Button size="sm" variant="danger" icon={Trash2} onClick={() => { setEraseTarget(activeDevice); setErasePin(''); }}>
+                    Erase Mac…
+                  </Button>
+                </div>
+              ) : (
+                <div className="mt-5 pt-4 border-t border-[var(--border)] flex items-center justify-between">
+                  <span className="text-xs text-[var(--text-muted)]">Device is disenrolled from MDM.</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={Trash2}
+                    onClick={() => runDeviceAction(async () => { await api.deleteMdmDevice(activeDevice.udid); return { message: 'Removed disenrolled device record.' }; })}
+                  >
+                    Remove Record
+                  </Button>
+                </div>
+              )}
+            </section>
+
+            {/* Device Detail Tabs */}
+            <section className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl shadow-xs overflow-hidden">
+              <div
+                role="tablist"
+                aria-label="Device MDM tabs"
+                className="flex items-center gap-1 overflow-x-auto px-4 border-b border-[var(--border)] bg-[var(--input-bg)]"
               >
-                <span
-                  className={`inline-block h-3 w-3 rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none ${
-                    (config.autoPushPppcOnEnroll ?? true)
-                      ? 'translate-x-3.5 bg-[var(--accent-fg)]'
-                      : 'translate-x-0.5 bg-[var(--bg-surface)]'
-                  }`}
-                />
-              </span>
-            </button>
-          )}
-          <Button variant="secondary" size="sm" icon={RefreshCw} onClick={loadData}>
-            Refresh
-          </Button>
-        </div>
-      </div>
-
-      {/* Enrolled Devices Table */}
-      <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-[var(--border)] bg-[var(--input-bg)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Laptop size={15} className="text-[var(--text-muted)]" />
-            <h3 id="mdm-devices-heading" className="text-xs font-semibold text-[var(--text-primary)]">
-              Enrolled Macs
-            </h3>
-            <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-              ({filteredDevices.length})
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <div className="w-36 shrink-0">
-              <CustomSelect
-                value={statusFilter}
-                options={[
-                  { value: 'All', label: 'All Statuses' },
-                  { value: 'Enrolled', label: 'Enrolled' },
-                  { value: 'Disenrolled', label: 'Disenrolled' },
-                ]}
-                onChange={setStatusFilter}
-              />
-            </div>
-            <div className="relative flex-1 sm:w-56">
-              <Search className="absolute left-2.5 top-2.5 text-[var(--text-muted)]" size={13} />
-              <input
-                type="search"
-                placeholder="Search name, serial, UDID"
-                aria-label="Search enrolled Macs"
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                className="w-full h-9 pl-8 pr-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[10px] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--input-focus-border)]"
-              />
-            </div>
-          </div>
-        </div>
-
-        {isLoading ? (
-          <div className="p-12 text-center text-xs text-[var(--text-muted)]">Loading MDM devices…</div>
-        ) : filteredDevices.length === 0 ? (
-          <div className="p-12 text-center space-y-2">
-            <p className="text-xs font-medium text-[var(--text-primary)]">No MDM-enrolled Macs yet</p>
-            <p className="text-[11px] text-[var(--text-muted)] max-w-md mx-auto">
-              Upload your APNs Push Certificate (.p12), then click <strong>Download Enrollment Profile</strong> and install{' '}
-              <code className="font-mono">Zepwire-MDM-Enroll.mobileconfig</code> in macOS System Settings.
-            </p>
-          </div>
-        ) : (
-          <div
-            tabIndex={0}
-            role="region"
-            aria-labelledby="mdm-devices-heading"
-            className="overflow-x-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-          >
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] text-[11px]">
-                  <th scope="col" className="py-2.5 px-4 font-medium">Device</th>
-                  <th scope="col" className="py-2.5 px-4 font-medium">macOS &amp; Security</th>
-                  <th scope="col" className="py-2.5 px-4 font-medium">Status &amp; Check-In</th>
-                  <th scope="col" className="py-2.5 px-4 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
-                {filteredDevices.map(dev => {
-                  const isEnrolled = dev.status === 'Enrolled';
+                {deviceDetailTabs.map(tab => {
+                  const Icon = tab.icon;
+                  const active = deviceTab === tab.id;
                   return (
-                    <tr
-                      key={dev.udid}
-                      className="hover:bg-[var(--bg-hover)] transition-colors duration-150"
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      type="button"
+                      aria-selected={active}
+                      onClick={() => setDeviceTab(tab.id)}
+                      className={`relative shrink-0 h-11 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        active
+                          ? 'text-[var(--text-primary)] after:content-[""] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--accent)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
                     >
-                      <td className="py-3.5 px-4 align-middle">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openHistoryDrawer(dev)}
-                            className="font-medium text-xs text-[var(--text-primary)] hover:text-[var(--accent)] transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:underline"
-                          >
-                            {dev.deviceName || dev.modelName || 'Mac'}
-                          </button>
-                        </div>
-                        <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5 flex flex-wrap items-center gap-x-1.5">
-                          <span>{dev.serialNumber || 'Pending sync'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{dev.modelName || dev.model || 'Apple Mac'}</span>
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5 inline-flex items-center gap-1.5">
-                          <span className="truncate max-w-[220px]" title={dev.udid}>
-                            {dev.udid}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Copy UDID for ${dev.deviceName || 'Mac'}`}
-                            onClick={() => handleCopy(dev.udid, dev.udid)}
-                            className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-                          >
-                            {copiedId === dev.udid ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
-                          </button>
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 align-middle">
-                        <div className="text-xs font-mono tabular-nums text-[var(--text-primary)] whitespace-nowrap">
-                          macOS {dev.osVersion || '—'} {dev.buildVersion ? `(${dev.buildVersion})` : ''}
-                        </div>
-                        <div className="flex items-center gap-2 mt-1">
-                          <Badge variant={dev.fileVaultEnabled ? 'success' : 'neutral'} size="sm" dot>
-                            {dev.fileVaultEnabled ? 'FileVault On' : 'FileVault Unknown'}
-                          </Badge>
-                          {dev.fileVaultRecoveryKey && (
-                            <button
-                              type="button"
-                              onClick={() => openHistoryDrawer(dev)}
-                              className="text-[11px] font-medium text-[var(--accent)] hover:underline cursor-pointer inline-flex items-center gap-1"
-                            >
-                              <KeyRound size={11} /> Key Escrowed
-                            </button>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 align-middle">
-                        <div>
-                          <Badge variant={isEnrolled ? 'success' : 'danger'} size="sm" dot>
-                            {dev.status}
-                          </Badge>
-                        </div>
-                        <div
-                          className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-1 whitespace-nowrap"
-                          title={new Date(dev.lastCheckIn).toLocaleString()}
-                        >
-                          {formatCompactDateTime(dev.lastCheckIn)}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 align-middle text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-                          {isEnrolled && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                icon={RefreshCw}
-                                onClick={() => runDeviceAction(() => api.syncMdmDevice(dev.udid))}
-                              >
-                                Sync
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                icon={Sliders}
-                                onClick={() => {
-                                  setProfileTarget(dev);
-                                  setPolicyTab('security');
-                                }}
-                              >
-                                Policies…
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon={History}
-                            onClick={() => openHistoryDrawer(dev)}
-                          >
-                            Inspect
-                          </Button>
-                          {isEnrolled ? (
-                            <DeviceActionMenu
-                              device={dev}
-                              onPushPppc={() => runDeviceAction(() => api.pushMdmPppc(dev.udid))}
-                              onEnforceFileVault={() => runDeviceAction(() => api.pushMdmFileVault(dev.udid))}
-                              onRestart={() => setConfirmAction({ type: 'restart', device: dev })}
-                              onLock={() => {
-                                setLockTarget(dev);
-                                setLockPin('');
-                              }}
-                              onDisenroll={() => setConfirmAction({ type: 'disenroll', device: dev })}
-                              onErase={() => {
-                                setEraseTarget(dev);
-                                setErasePin('');
-                              }}
-                            />
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={Trash2}
-                              onClick={() =>
-                                runDeviceAction(async () => {
-                                  await api.deleteMdmDevice(dev.udid);
-                                  return { message: 'Removed disenrolled device record.' };
-                                })
-                              }
-                            >
-                              Remove
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                      <Icon size={14} />
+                      <span>{tab.label}</span>
+                      {tab.count !== undefined && (
+                        <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-muted)]">
+                          {tab.count}
+                        </span>
+                      )}
+                    </button>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+
+              <div className="p-6">
+                {deviceTab === 'policies' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 overflow-x-auto">
+                      {[
+                        { id: 'security', label: 'Security & Firewall', icon: Shield },
+                        { id: 'restrictions', label: 'Restrictions', icon: Sliders },
+                        { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
+                        { id: 'custom', label: 'Custom .mobileconfig', icon: FilePlus2 },
+                      ].map(sub => {
+                        const SubIcon = sub.icon;
+                        const active = policySubTab === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => setPolicySubTab(sub.id as any)}
+                            className={`squircle shrink-0 h-8 px-3 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[var(--accent)] text-[var(--accent-fg)] border-transparent'
+                                : 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            <SubIcon size={13} />
+                            <span>{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {policySubTab === 'security' && (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <MacSwitch label="macOS Firewall" description="Block incoming unauthorized connections" checked={enableFirewall} onChange={setEnableFirewall} />
+                          <MacSwitch label="Firewall Stealth Mode" description="Ignore unauthenticated ICMP & port scans" checked={enableStealthMode} onChange={setEnableStealthMode} />
+                          <MacSwitch label="Enforce Gatekeeper" description="Allow App Store & identified developers" checked={enforceGatekeeper} onChange={setEnforceGatekeeper} />
+                          <MacSwitch label="Lock Zepwire Login Item" description="Prevent disabling background agent" checked={lockAgentLoginItem} onChange={setLockAgentLoginItem} />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg">
+                          <Input label="Min Passcode Length" type="number" min={0} max={32} value={String(minPasscodeLength)} onChange={e => setMinPasscodeLength(Number(e.target.value) || 0)} />
+                          <Input label="Auto-Lock Idle (minutes)" type="number" min={0} max={120} value={String(maxInactivityMinutes)} onChange={e => setMaxInactivityMinutes(Number(e.target.value) || 0)} />
+                        </div>
+                        <Button
+                          variant="primary"
+                          disabled={!isEnrolled}
+                          onClick={() =>
+                            runDeviceAction(() =>
+                              api.pushMdmSecurityPolicy(activeDevice.udid, {
+                                enableFirewall,
+                                enableStealthMode,
+                                enforceGatekeeper,
+                                minPasscodeLength,
+                                maxInactivityMinutes,
+                                lockAgentLoginItem,
+                              })
+                            )
+                          }
+                        >
+                          Push Security Policy
+                        </Button>
+                      </div>
+                    )}
+
+                    {policySubTab === 'restrictions' && (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <MacSwitch label="Allow AirDrop" checked={allowAirDrop} onChange={setAllowAirDrop} />
+                          <MacSwitch label="Allow iCloud Drive Sync" checked={allowCloudDocumentSync} onChange={setAllowCloudDocumentSync} />
+                          <MacSwitch label="Allow Camera" checked={allowCamera} onChange={setAllowCamera} />
+                          <MacSwitch label="Allow Safari AutoFill" checked={allowSafariAutoFill} onChange={setAllowSafariAutoFill} />
+                        </div>
+                        <div className="max-w-xs">
+                          <Input label="Defer macOS Updates (Days)" type="number" min={0} max={90} value={String(osUpdateDeferralDays)} onChange={e => setOsUpdateDeferralDays(Number(e.target.value) || 0)} />
+                        </div>
+                        <Button
+                          variant="primary"
+                          disabled={!isEnrolled}
+                          onClick={() =>
+                            runDeviceAction(() =>
+                              api.pushMdmRestrictions(activeDevice.udid, {
+                                allowAirDrop,
+                                allowCloudDocumentSync,
+                                allowCamera,
+                                allowSafariAutoFill,
+                                osUpdateDeferralDays,
+                              })
+                            )
+                          }
+                        >
+                          Push Restrictions
+                        </Button>
+                      </div>
+                    )}
+
+                    {policySubTab === 'wifi' && (
+                      <div className="space-y-4 max-w-2xl">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <Input label="Network Name (SSID)" placeholder="Corp-WiFi" value={wifiSsid} onChange={e => setWifiSsid(e.target.value)} />
+                          <div className="space-y-1.5">
+                            <label className="block text-xs font-semibold text-[var(--text-primary)]">Security</label>
+                            <CustomSelect
+                              value={wifiEncryption}
+                              options={[
+                                { value: 'WPA2', label: 'WPA2 Personal' },
+                                { value: 'WPA3', label: 'WPA3 Personal' },
+                                { value: 'Any', label: 'WPA / WPA2 / WPA3' },
+                                { value: 'None', label: 'Open (None)' },
+                              ]}
+                              onChange={setWifiEncryption}
+                            />
+                          </div>
+                        </div>
+                        {wifiEncryption !== 'None' && (
+                          <Input label="Wi-Fi Password" type="password" value={wifiPassword} onChange={e => setWifiPassword(e.target.value)} />
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <MacSwitch label="Auto-Join" checked={wifiAutoJoin} onChange={setWifiAutoJoin} />
+                          <MacSwitch label="Hidden Network" checked={wifiHidden} onChange={setWifiHidden} />
+                        </div>
+                        <Button
+                          variant="primary"
+                          disabled={!isEnrolled || !wifiSsid.trim()}
+                          onClick={() =>
+                            runDeviceAction(() =>
+                              api.pushMdmWifi(activeDevice.udid, {
+                                ssid: wifiSsid.trim(),
+                                encryptionType: wifiEncryption,
+                                password: wifiPassword,
+                                autoJoin: wifiAutoJoin,
+                                isHidden: wifiHidden,
+                              })
+                            )
+                          }
+                        >
+                          Push Wi-Fi Profile
+                        </Button>
+                      </div>
+                    )}
+
+                    {policySubTab === 'custom' && (
+                      <div className="space-y-4 max-w-lg">
+                        <input
+                          type="file"
+                          accept=".mobileconfig"
+                          onChange={(e) => setCustomProfileFile(e.target.files?.[0] || null)}
+                          className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-[10px] px-3 py-2 text-xs text-[var(--text-primary)]"
+                        />
+                        <Button
+                          variant="primary"
+                          disabled={!isEnrolled || !customProfileFile}
+                          onClick={() => {
+                            if (!customProfileFile) return;
+                            const file = customProfileFile;
+                            setCustomProfileFile(null);
+                            runDeviceAction(() => api.pushMdmCustomProfile(activeDevice.udid, file));
+                          }}
+                        >
+                          Push Custom Profile
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {deviceTab === 'profiles' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">Installed Configuration Profiles</span>
+                      <Button size="sm" variant="secondary" icon={RefreshCw} disabled={!isEnrolled} onClick={() => runDeviceAction(() => api.refreshMdmProfiles(activeDevice.udid))}>
+                        Refresh List
+                      </Button>
+                    </div>
+                    {installedProfiles.length === 0 ? (
+                      <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] text-center text-xs text-[var(--text-muted)]">
+                        No profile inventory synced yet. Click Refresh List.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
+                        {installedProfiles.map((p: any, idx: number) => (
+                          <div key={p.identifier || idx} className="p-3.5 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate">{p.displayName || p.identifier}</div>
+                              <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">{p.identifier}</div>
+                            </div>
+                            {p.identifier && p.identifier !== 'com.zepwire.mdm.profile' ? (
+                              <Button size="sm" variant="ghost" disabled={!isEnrolled} onClick={() => runDeviceAction(() => api.removeMdmProfile(activeDevice.udid, p.identifier))}>
+                                Remove
+                              </Button>
+                            ) : (
+                              <Badge variant="accent" size="sm">MDM Root</Badge>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {deviceTab === 'updates' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">macOS Software Updates</span>
+                      <div className="flex items-center gap-2">
+                        <Button size="sm" variant="secondary" icon={RefreshCw} disabled={!isEnrolled} onClick={() => runDeviceAction(() => api.checkMdmUpdates(activeDevice.udid))}>
+                          Check Updates
+                        </Button>
+                        <Button size="sm" variant="primary" icon={ArrowUpCircle} disabled={!isEnrolled} onClick={() => runDeviceAction(() => api.installMdmUpdates(activeDevice.udid))}>
+                          Update All
+                        </Button>
+                      </div>
+                    </div>
+                    {availableUpdates.length === 0 ? (
+                      <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] text-center text-xs text-[var(--text-muted)]">
+                        No pending updates reported. Click Check Updates to scan.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
+                        {availableUpdates.map((u: any, idx: number) => (
+                          <div key={u.productKey || idx} className="p-3.5 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium truncate">{u.humanReadableName || `macOS ${u.version}`}</div>
+                              <div className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                                {u.version} ({u.build}) · {u.productKey}
+                              </div>
+                            </div>
+                            <Button size="sm" variant="secondary" disabled={!isEnrolled} onClick={() => runDeviceAction(() => api.installMdmUpdates(activeDevice.udid, u.productKey))}>
+                              Install
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {deviceTab === 'users' && (
+                  <div className="space-y-6">
+                    {/* Local Users Inventory & MDM Unlock */}
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-xs font-semibold text-[var(--text-primary)]">Local macOS User Accounts</h3>
+                          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                            Unlock locked accounts natively via MDM, or reset passwords via Zepwire Agent.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              placeholder="Username to unlock"
+                              value={unlockUserName}
+                              onChange={e => setUnlockUserName(e.target.value)}
+                              className="h-8 px-2.5 bg-[var(--input-bg)] border border-[var(--border)] rounded-[8px] text-xs w-40 focus:outline-none focus:border-[var(--input-focus-border)]"
+                            />
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              icon={Unlock}
+                              disabled={!isEnrolled || !unlockUserName.trim()}
+                              onClick={() => {
+                                const u = unlockUserName.trim();
+                                setUnlockUserName('');
+                                runDeviceAction(() => api.unlockMdmUser(activeDevice.udid, u));
+                              }}
+                            >
+                              Unlock
+                            </Button>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={RefreshCw}
+                            disabled={!isEnrolled}
+                            onClick={() => runDeviceAction(() => api.refreshMdmUsers(activeDevice.udid))}
+                          >
+                            Refresh Users
+                          </Button>
+                        </div>
+                      </div>
+
+                      {localUsers.length === 0 ? (
+                        <div className="p-6 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] text-center text-xs text-[var(--text-muted)]">
+                          No user inventory synced yet. Click <strong>Refresh Users</strong> to query local accounts via MDM.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
+                          {localUsers.map((u: any, idx: number) => (
+                            <div key={u.userName || idx} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-2">
+                                  <span>{u.fullName || u.userName}</span>
+                                  <code className="text-[11px] font-mono text-[var(--text-muted)]">@{u.userName}</code>
+                                  {u.isLoggedIn && <Badge variant="success" size="sm">Logged In</Badge>}
+                                  {u.hasSecureToken && <Badge variant="accent" size="sm">Secure Token</Badge>}
+                                </div>
+                                <div className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] mt-0.5">
+                                  UID {u.uid || '—'}{u.mobileAccount ? ' · Mobile Account' : ' · Local Account'}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  icon={Unlock}
+                                  disabled={!isEnrolled}
+                                  onClick={() => runDeviceAction(() => api.unlockMdmUser(activeDevice.udid, u.userName))}
+                                >
+                                  Unlock
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  icon={KeyRound}
+                                  onClick={() => {
+                                    setResetPwdTarget(u.userName);
+                                    setResetNewPassword('');
+                                    setResetAdminUser('');
+                                    setResetAdminPassword('');
+                                  }}
+                                >
+                                  Reset Password…
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Create New Local User (Zepwire Agent) */}
+                    <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] space-y-3.5">
+                      <div className="flex items-center gap-2">
+                        <UserPlus size={15} className="text-[var(--text-muted)]" />
+                        <div>
+                          <div className="text-xs font-semibold text-[var(--text-primary)]">Create New Local Account</div>
+                          <div className="text-[11px] text-[var(--text-muted)]">
+                            Creates a local macOS user via the online Zepwire Agent (<code className="font-mono">sysadminctl</code>).
+                          </div>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <Input label="Short Username" placeholder="jdoe" value={newUserName} onChange={e => setNewUserName(e.target.value)} />
+                        <Input label="Full Name" placeholder="Jane Doe" value={newUserFullName} onChange={e => setNewUserFullName(e.target.value)} />
+                        <Input label="Password" type="password" value={newUserPassword} onChange={e => setNewUserPassword(e.target.value)} />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="w-64">
+                          <MacSwitch label="Administrator Privileges" checked={newUserIsAdmin} onChange={setNewUserIsAdmin} />
+                        </div>
+                        <Button
+                          variant="primary"
+                          icon={UserPlus}
+                          disabled={!newUserName.trim() || !newUserPassword}
+                          onClick={() => {
+                            const payload = {
+                              userName: newUserName.trim(),
+                              fullName: newUserFullName.trim() || newUserName.trim(),
+                              password: newUserPassword,
+                              isAdmin: newUserIsAdmin,
+                            };
+                            setNewUserName('');
+                            setNewUserFullName('');
+                            setNewUserPassword('');
+                            runDeviceAction(() => api.createMdmLocalUser(activeDevice.udid, payload));
+                          }}
+                        >
+                          Create Account
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {deviceTab === 'deploy' && (
+                  <div className="space-y-4 max-w-2xl">
+                    <Input label="HTTPS Package URL (.pkg)" placeholder="https://zoom.us/client/latest/ZoomInstallerIT.pkg" value={pkgUrl} onChange={e => setPkgUrl(e.target.value)} />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Input label="Package Title (Optional)" placeholder="Zoom" value={pkgTitle} onChange={e => setPkgTitle(e.target.value)} />
+                      <Input label="Bundle Identifier (Optional)" placeholder="Auto-detected from .pkg if blank" value={pkgBundleId} onChange={e => setPkgBundleId(e.target.value)} />
+                    </div>
+                    <Button
+                      variant="primary"
+                      icon={Package}
+                      disabled={!isEnrolled || !pkgUrl.trim().startsWith('https://')}
+                      onClick={() =>
+                        runDeviceAction(() =>
+                          api.installMdmApp({
+                            udids: [activeDevice.udid],
+                            pkgUrl: pkgUrl.trim(),
+                            title: pkgTitle.trim() || undefined,
+                            bundleId: pkgBundleId.trim() || undefined,
+                            bundleVersion: pkgVersion.trim() || undefined,
+                            sha256: pkgSha256.trim() || undefined,
+                          })
+                        )
+                      }
+                    >
+                      Deploy Package to {activeDevice.deviceName || 'Mac'}
+                    </Button>
+                  </div>
+                )}
+
+                {deviceTab === 'commands' && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">Command Queue &amp; History</span>
+                      <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => loadCommands(activeDevice.udid)}>
+                        Refresh Log
+                      </Button>
+                    </div>
+                    {isLoadingCommands ? (
+                      <p className="text-xs text-[var(--text-muted)]">Loading commands…</p>
+                    ) : commands.length === 0 ? (
+                      <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] text-center text-xs text-[var(--text-muted)]">
+                        No commands sent yet.
+                      </div>
+                    ) : (
+                      <div className="border border-[var(--border)] rounded-xl overflow-hidden">
+                        <div className="max-h-[420px] overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden divide-y divide-[var(--border)]">
+                          {paginatedDeviceCommands.map(cmd => (
+                            <div key={cmd.id} className="p-3.5 flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium">{cmd.displayLabel}</div>
+                                <div className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] mt-0.5">
+                                  {cmd.requestType} · {formatDateTime(cmd.createdAt)}
+                                </div>
+                                {cmd.errorMessage && <div className="text-[11px] text-rose-500 mt-1">{cmd.errorMessage}</div>}
+                              </div>
+                              <Badge size="sm" dot variant={cmd.status === 'Acknowledged' ? 'success' : cmd.status === 'Error' ? 'danger' : 'warning'}>
+                                {cmd.status}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                        <TablePagination
+                          currentPage={deviceCmdPage}
+                          totalItems={commands.length}
+                          pageSize={deviceCmdPageSize}
+                          onPageChange={setDeviceCmdPage}
+                          onPageSizeChange={setDeviceCmdPageSize}
+                          itemLabel="commands"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
           </div>
+        ) : (
+          /* LEVEL 1: Rail Section Views */
+          <>
+            {railSection === 'devices' && (
+              <section className="flex flex-col gap-4">
+                {/* Filter, Inline Bulk Actions & Search Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div
+                    role="group"
+                    aria-label="Filter devices by enrollment status"
+                    className="h-9 p-[3px] inline-flex items-center gap-0.5 rounded-[10px] bg-[var(--bg-surface)] border border-[var(--border)] shrink-0"
+                  >
+                    {[
+                      { id: 'All', label: `All (${devices.length})` },
+                      { id: 'Enrolled', label: `Enrolled (${enrolledDevices.length})` },
+                      { id: 'Disenrolled', label: `Disenrolled (${devices.length - enrolledDevices.length})` },
+                    ].map(f => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        aria-pressed={statusFilter === f.id}
+                        onClick={() => setStatusFilter(f.id as any)}
+                        className={`h-7 px-2.5 rounded-[7px] text-[11px] font-medium transition-colors cursor-pointer ${
+                          statusFilter === f.id
+                            ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] shadow-2xs'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {bulkSelectedUdids.length > 0 && (
+                    <div
+                      role="toolbar"
+                      aria-label="Bulk device actions"
+                      className="h-9 p-[3px] inline-flex items-center gap-0.5 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] animate-in fade-in duration-150 motion-reduce:animate-none"
+                    >
+                      <span className="h-7 px-2.5 rounded-[7px] bg-[var(--accent-bg)] text-[var(--accent)] text-[11px] font-semibold font-mono tabular-nums inline-flex items-center">
+                        {bulkSelectedUdids.length} selected
+                      </span>
+                      <span className="h-4 w-px bg-[var(--border)] mx-0.5" aria-hidden="true" />
+                      <button
+                        type="button"
+                        onClick={() => runDeviceAction(() => api.bulkMdmAction(bulkSelectedUdids, 'sync'))}
+                        className="h-7 px-2.5 rounded-[7px] text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] motion-reduce:active:scale-100"
+                      >
+                        <RefreshCw size={12} className="text-[var(--text-muted)]" />
+                        <span>Sync</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runDeviceAction(() => api.bulkMdmAction(bulkSelectedUdids, 'push-pppc'))}
+                        className="h-7 px-2.5 rounded-[7px] text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] motion-reduce:active:scale-100"
+                      >
+                        <ShieldCheck size={12} className="text-[var(--text-muted)]" />
+                        <span>Push PPPC</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runDeviceAction(() => api.bulkMdmAction(bulkSelectedUdids, 'push-filevault'))}
+                        className="h-7 px-2.5 rounded-[7px] text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] motion-reduce:active:scale-100"
+                      >
+                        <KeyRound size={12} className="text-[var(--text-muted)]" />
+                        <span>FileVault</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runDeviceAction(() => api.bulkMdmAction(bulkSelectedUdids, 'check-updates'))}
+                        className="h-7 px-2.5 rounded-[7px] text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors inline-flex items-center gap-1.5 cursor-pointer active:scale-[0.98] motion-reduce:active:scale-100"
+                      >
+                        <ArrowUpCircle size={12} className="text-[var(--text-muted)]" />
+                        <span>Check Updates</span>
+                      </button>
+                      <span className="h-4 w-px bg-[var(--border)] mx-0.5" aria-hidden="true" />
+                      <button
+                        type="button"
+                        onClick={() => setBulkSelectedUdids([])}
+                        className="h-7 px-2.5 rounded-[7px] text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="relative shrink-0">
+                    <Search size={14} className="text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      placeholder="Filter hostname, serial, UDID…"
+                      aria-label="Filter enrolled devices"
+                      value={searchText}
+                      onChange={e => setSearchText(e.target.value)}
+                      className="w-60 h-9 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] pl-8 pr-3 focus:outline-none focus:border-[var(--input-focus-border)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden shadow-xs">
+                  {isLoading ? (
+                    <div className="p-12 text-center text-xs text-[var(--text-muted)]">Loading enrolled devices…</div>
+                  ) : filteredDevices.length === 0 ? (
+                    <div className="p-12 text-center space-y-2">
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">No MDM-enrolled Macs yet</p>
+                      <p className="text-[11px] text-[var(--text-muted)] max-w-md mx-auto">
+                        {config?.hasPushCert
+                          ? 'Click Enroll Device above to download Zepwire-MDM-Enroll.mobileconfig and install it in macOS System Settings.'
+                          : 'Go to Certificates & SCEP in the left rail to upload your Apple APNs Push Certificate (.p12) first.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div tabIndex={0} role="region" aria-label="Enrolled Apple MDM devices" className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[11px] font-medium text-[var(--text-muted)]">
+                          <tr>
+                            <th scope="col" className="py-2.5 pl-4 pr-2 w-8">
+                              <input
+                                type="checkbox"
+                                aria-label="Select all enrolled Macs"
+                                className="accent-[var(--accent)] cursor-pointer"
+                                checked={
+                                  filteredDevices.some(d => d.status === 'Enrolled') &&
+                                  filteredDevices.filter(d => d.status === 'Enrolled').every(d => bulkSelectedUdids.includes(d.udid))
+                                }
+                                onChange={e => {
+                                  const enrolled = filteredDevices.filter(d => d.status === 'Enrolled').map(d => d.udid);
+                                  setBulkSelectedUdids(e.target.checked ? enrolled : []);
+                                }}
+                              />
+                            </th>
+                            <th scope="col" className="px-4 py-2.5 font-medium">Device</th>
+                            <th scope="col" className="px-3 py-2.5 font-medium">OS Version</th>
+                            <th scope="col" className="px-3 py-2.5 font-medium">Security Posture</th>
+                            <th scope="col" className="px-3 py-2.5 font-medium">Status</th>
+                            <th scope="col" className="px-3 py-2.5 font-medium">Last Check-In</th>
+                            <th scope="col" className="px-4 py-2.5 text-right font-medium">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border)]">
+                          {filteredDevices.map(dev => {
+                            const devEnrolled = dev.status === 'Enrolled';
+                            const compliant = dev.fileVaultEnabled && dev.sipEnabled !== false;
+                            return (
+                              <tr
+                                key={dev.udid}
+                                onClick={() => {
+                                  setSelectedUdid(dev.udid);
+                                  setDeviceTab('policies');
+                                }}
+                                className="hover:bg-[var(--bg-hover)] transition-colors duration-150 cursor-pointer"
+                              >
+                                <td className="py-3 pl-4 pr-2 align-middle" onClick={e => e.stopPropagation()}>
+                                  {devEnrolled && (
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Select ${dev.deviceName || 'Mac'}`}
+                                      className="accent-[var(--accent)] cursor-pointer"
+                                      checked={bulkSelectedUdids.includes(dev.udid)}
+                                      onChange={e =>
+                                        setBulkSelectedUdids(prev =>
+                                          e.target.checked ? [...prev, dev.udid] : prev.filter(id => id !== dev.udid)
+                                        )
+                                      }
+                                    />
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 align-middle">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-8 h-8 rounded-lg bg-[var(--input-bg)] border border-[var(--border)] flex items-center justify-center shrink-0">
+                                      <Laptop size={15} className="text-[var(--text-muted)]" />
+                                    </div>
+                                    <div>
+                                      <div className="font-medium text-[var(--text-primary)]">{dev.deviceName || dev.modelName || 'Mac'}</div>
+                                      <div className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                                        {dev.serialNumber || 'Pending sync'} · {dev.modelName || dev.model || 'Apple Mac'}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3 font-mono text-[11px] tabular-nums whitespace-nowrap align-middle">
+                                  macOS {dev.osVersion || '—'}
+                                </td>
+                                <td className="px-3 py-3 whitespace-nowrap align-middle">
+                                  <Badge variant={compliant ? 'success' : 'warning'} size="sm" dot>
+                                    {compliant ? 'Compliant' : 'Needs Review'}
+                                  </Badge>
+                                </td>
+                                <td className="px-3 py-3 whitespace-nowrap align-middle">
+                                  <Badge variant={devEnrolled ? 'success' : 'danger'} size="sm" dot>
+                                    {dev.status}
+                                  </Badge>
+                                </td>
+                                <td className="px-3 py-3 font-mono text-[11px] text-[var(--text-muted)] tabular-nums whitespace-nowrap align-middle">
+                                  {formatDateTime(dev.lastCheckIn)}
+                                </td>
+                                <td className="px-4 py-3 text-right whitespace-nowrap align-middle">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--input-bg)] border border-[var(--border)] text-[11px] font-medium text-[var(--text-primary)]">
+                                    <span>Manage</span>
+                                    <ChevronRight size={13} />
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {railSection === 'enrollment' && (
+              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">macOS Profile Enrollment</h3>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Download <code className="font-mono">Zepwire-MDM-Enroll.mobileconfig</code> and install it in System Settings → Device Management.
+                    </p>
+                  </div>
+                  <Button variant="primary" size="sm" icon={Download} disabled={!config?.hasPushCert} onClick={handleDownloadEnrollProfile}>
+                    Download Enrollment Profile
+                  </Button>
+                </div>
+
+                {config?.hasPushCert && (
+                  <MacSwitch
+                    label="Auto-push Full Disk Access & Accessibility (PPPC) on Enroll"
+                    description="Automatically pushes Zepwire-Permissions.mobileconfig and any Auto-enroll templates when a Mac enrolls"
+                    checked={config.autoPushPppcOnEnroll ?? true}
+                    onChange={async nextVal => {
+                      try {
+                        const org = activeOrgId || adminUser?.organizationId;
+                        await api.updateMdmSettings(nextVal, org);
+                        setConfig(prev => (prev ? { ...prev, autoPushPppcOnEnroll: nextVal } : prev));
+                        setBanner({ text: `Auto-push PPPC on enroll ${nextVal ? 'enabled' : 'disabled'}.`, type: 'success' });
+                      } catch (err: any) {
+                        setBanner({ text: err.message || 'Failed to update setting', type: 'error' });
+                      }
+                    }}
+                  />
+                )}
+              </section>
+            )}
+
+            {railSection === 'profiles' && (
+              <section className="space-y-5">
+                {templates.length > 0 && (
+                  <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">Saved Policy Templates ({templates.length})</h3>
+                      <span className="text-[11px] text-[var(--text-muted)]">Deploy applies to all enrolled Macs</span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {templates.map(tpl => (
+                        <div key={tpl.id} className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] flex flex-col justify-between gap-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate">{tpl.name}</div>
+                              <div className="flex items-center gap-1.5 mt-1">
+                                <Badge variant="neutral" size="sm">{tpl.policyType}</Badge>
+                                {tpl.autoApplyOnEnroll && <Badge variant="accent" size="sm">Auto-Enroll</Badge>}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => runDeviceAction(async () => { await api.deleteMdmTemplate(tpl.id); return { message: `Deleted template '${tpl.name}'.` }; })}
+                              className="p-1 text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={tpl.autoApplyOnEnroll}
+                              onClick={() => runDeviceAction(async () => { await api.updateMdmTemplate(tpl.id, { autoApplyOnEnroll: !tpl.autoApplyOnEnroll }); return { message: 'Updated template.' }; })}
+                              className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              Auto-enroll: {tpl.autoApplyOnEnroll ? 'On' : 'Off'}
+                            </button>
+                            <Button size="sm" variant="secondary" icon={Send} onClick={() => runDeviceAction(() => api.deployMdmTemplate(tpl.id, []))}>
+                              Deploy All
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="text-xs font-semibold text-[var(--text-primary)]">Policy Builder</h3>
+                    {enrolledDevices.length > 0 && (
+                      <div className="w-60">
+                        <CustomSelect
+                          value={pushTargetUdid}
+                          options={enrolledDevices.map(d => ({ value: d.udid, label: d.deviceName || d.serialNumber || d.udid }))}
+                          onChange={setTargetUdidForGlobalPush}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto">
+                    {[
+                      { id: 'security', label: 'Security & Firewall', icon: Shield },
+                      { id: 'restrictions', label: 'Restrictions', icon: Sliders },
+                      { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
+                    ].map(sub => {
+                      const SubIcon = sub.icon;
+                      const active = policySubTab === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => setPolicySubTab(sub.id as any)}
+                          className={`squircle h-8 px-3 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
+                            active ? 'bg-[var(--accent)] text-[var(--accent-fg)] border-transparent' : 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]'
+                          }`}
+                        >
+                          <SubIcon size={13} />
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {policySubTab === 'security' && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <MacSwitch label="macOS Firewall" checked={enableFirewall} onChange={setEnableFirewall} />
+                        <MacSwitch label="Firewall Stealth Mode" checked={enableStealthMode} onChange={setEnableStealthMode} />
+                        <MacSwitch label="Enforce Gatekeeper" checked={enforceGatekeeper} onChange={setEnforceGatekeeper} />
+                        <MacSwitch label="Lock Zepwire Login Item" checked={lockAgentLoginItem} onChange={setLockAgentLoginItem} />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Save as template…"
+                            value={saveTemplateName}
+                            onChange={e => setSaveTemplateName(e.target.value)}
+                            className="h-8 px-2.5 bg-[var(--input-bg)] border border-[var(--border)] rounded-[8px] text-xs w-48"
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!saveTemplateName.trim()}
+                            onClick={() => {
+                              const name = saveTemplateName.trim();
+                              setSaveTemplateName('');
+                              runDeviceAction(async () => {
+                                await api.createMdmTemplate({
+                                  name,
+                                  policyType: 'security',
+                                  payloadJson: JSON.stringify({ enableFirewall, enableStealthMode, enforceGatekeeper, minPasscodeLength, maxInactivityMinutes, lockAgentLoginItem }),
+                                  autoApplyOnEnroll: false,
+                                  organizationId: activeOrgId || adminUser?.organizationId,
+                                });
+                                return { message: `Saved template '${name}'.` };
+                              });
+                            }}
+                          >
+                            Save Template
+                          </Button>
+                        </div>
+                        <Button
+                          variant="primary"
+                          disabled={!pushTargetUdid}
+                          onClick={() =>
+                            runDeviceAction(() =>
+                              api.pushMdmSecurityPolicy(pushTargetUdid, {
+                                enableFirewall,
+                                enableStealthMode,
+                                enforceGatekeeper,
+                                minPasscodeLength,
+                                maxInactivityMinutes,
+                                lockAgentLoginItem,
+                              })
+                            )
+                          }
+                        >
+                          Push to Selected Mac
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {policySubTab === 'restrictions' && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <MacSwitch label="Allow AirDrop" checked={allowAirDrop} onChange={setAllowAirDrop} />
+                        <MacSwitch label="Allow iCloud Drive Sync" checked={allowCloudDocumentSync} onChange={setAllowCloudDocumentSync} />
+                        <MacSwitch label="Allow Camera" checked={allowCamera} onChange={setAllowCamera} />
+                        <MacSwitch label="Allow Safari AutoFill" checked={allowSafariAutoFill} onChange={setAllowSafariAutoFill} />
+                      </div>
+                      <Button
+                        variant="primary"
+                        disabled={!pushTargetUdid}
+                        onClick={() =>
+                          runDeviceAction(() =>
+                            api.pushMdmRestrictions(pushTargetUdid, {
+                              allowAirDrop,
+                              allowCloudDocumentSync,
+                              allowCamera,
+                              allowSafariAutoFill,
+                              osUpdateDeferralDays,
+                            })
+                          )
+                        }
+                      >
+                        Push Restrictions
+                      </Button>
+                    </div>
+                  )}
+
+                  {policySubTab === 'wifi' && (
+                    <div className="space-y-4 max-w-xl">
+                      <Input label="Network Name (SSID)" placeholder="Corp-WiFi" value={wifiSsid} onChange={e => setWifiSsid(e.target.value)} />
+                      <Input label="Wi-Fi Password" type="password" value={wifiPassword} onChange={e => setWifiPassword(e.target.value)} />
+                      <Button
+                        variant="primary"
+                        disabled={!pushTargetUdid || !wifiSsid.trim()}
+                        onClick={() =>
+                          runDeviceAction(() =>
+                            api.pushMdmWifi(pushTargetUdid, {
+                              ssid: wifiSsid.trim(),
+                              encryptionType: wifiEncryption,
+                              password: wifiPassword,
+                              autoJoin: wifiAutoJoin,
+                              isHidden: wifiHidden,
+                            })
+                          )
+                        }
+                      >
+                        Push Wi-Fi Profile
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {railSection === 'apps' && (
+              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-4 max-w-2xl">
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">Deploy Signed macOS Package (.pkg)</h3>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Silently install any HTTPS-hosted signed .pkg via MDM InstallApplication across your enrolled Macs.
+                  </p>
+                </div>
+                <Input label="HTTPS Package URL (.pkg)" placeholder="https://zoom.us/client/latest/ZoomInstallerIT.pkg" value={pkgUrl} onChange={e => setPkgUrl(e.target.value)} />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input label="Package Title (Optional)" placeholder="Zoom" value={pkgTitle} onChange={e => setPkgTitle(e.target.value)} />
+                  <Input label="Bundle Identifier (Optional)" placeholder="Auto-detected from .pkg if blank" value={pkgBundleId} onChange={e => setPkgBundleId(e.target.value)} />
+                </div>
+                <Button
+                  variant="primary"
+                  icon={Package}
+                  disabled={enrolledDevices.length === 0 || !pkgUrl.trim().startsWith('https://')}
+                  onClick={() =>
+                    runDeviceAction(() =>
+                      api.installMdmApp({
+                        udids: enrolledDevices.map(d => d.udid),
+                        pkgUrl: pkgUrl.trim(),
+                        title: pkgTitle.trim() || undefined,
+                        bundleId: pkgBundleId.trim() || undefined,
+                        bundleVersion: pkgVersion.trim() || undefined,
+                        sha256: pkgSha256.trim() || undefined,
+                      })
+                    )
+                  }
+                >
+                  Deploy to All Enrolled Macs ({enrolledDevices.length})
+                </Button>
+              </section>
+            )}
+
+            {railSection === 'updates' && (
+              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold">Fleet OS Updates</h3>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">Scan or install available macOS updates across enrolled Macs.</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={RefreshCw}
+                      disabled={enrolledDevices.length === 0}
+                      onClick={() => runDeviceAction(() => api.bulkMdmAction(enrolledDevices.map(d => d.udid), 'check-updates'))}
+                    >
+                      Check All Macs
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={ArrowUpCircle}
+                      disabled={enrolledDevices.length === 0}
+                      onClick={() => runDeviceAction(() => api.bulkMdmAction(enrolledDevices.map(d => d.udid), 'install-updates'))}
+                    >
+                      Update All
+                    </Button>
+                  </div>
+                </div>
+                <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
+                  {enrolledDevices.map(dev => {
+                    let updates: any[] = [];
+                    try { updates = dev.availableUpdatesJson ? JSON.parse(dev.availableUpdatesJson) : []; } catch {}
+                    return (
+                      <div key={dev.udid} className="p-3.5 flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-medium">{dev.deviceName || dev.modelName || 'Mac'}</div>
+                          <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                            macOS {dev.osVersion || '—'} · {updates.length} pending update(s)
+                          </div>
+                        </div>
+                        <Button size="sm" variant="secondary" onClick={() => { setSelectedUdid(dev.udid); setDeviceTab('updates'); }}>
+                          Inspect
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {railSection === 'security' && (
+              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
+                <div className="p-4 border-b border-[var(--border)] bg-[var(--input-bg)] flex items-center justify-between">
+                  <span className="text-xs font-semibold">Security &amp; Compliance Posture</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={KeyRound}
+                    disabled={enrolledDevices.length === 0}
+                    onClick={() => runDeviceAction(() => api.bulkMdmAction(enrolledDevices.map(d => d.udid), 'push-filevault'))}
+                  >
+                    Enforce FileVault All
+                  </Button>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {enrolledDevices.map(dev => (
+                    <div key={dev.udid} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-medium">{dev.deviceName || dev.modelName || 'Mac'}</div>
+                        <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                          Recovery Key: {dev.fileVaultRecoveryKey ? 'Escrowed' : 'Not escrowed'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={dev.fileVaultEnabled ? 'success' : 'warning'} size="sm" dot>
+                          {dev.fileVaultEnabled ? 'FileVault On' : 'FileVault Unknown'}
+                        </Badge>
+                        {typeof dev.sipEnabled === 'boolean' && (
+                          <Badge variant={dev.sipEnabled ? 'success' : 'warning'} size="sm">
+                            {dev.sipEnabled ? 'SIP On' : 'SIP Off'}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {railSection === 'certs' && (
+              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${config?.hasPushCert ? 'bg-emerald-500/10 text-emerald-500' : 'bg-amber-500/10 text-amber-500'}`}>
+                      {config?.hasPushCert ? <CheckCircle2 size={20} /> : <ShieldCheck size={20} />}
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold flex items-center gap-2">
+                        <span>Apple Push Notification Service (APNs)</span>
+                        <Badge variant={config?.hasPushCert ? 'success' : 'warning'} size="sm" dot>
+                          {config?.hasPushCert ? 'Configured' : 'Setup Required'}
+                        </Badge>
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--text-muted)] mt-0.5">
+                        {config?.hasPushCert
+                          ? `Topic: ${config.pushTopic} · Expires: ${formatShortDate(config.pushCertExpiresAt)}`
+                          : 'Upload your Apple MDM Push Certificate (.p12) to enable enrollment.'}
+                      </div>
+                    </div>
+                  </div>
+                  <Button variant="primary" size="sm" icon={Upload} onClick={() => setShowCertModal(true)}>
+                    {config?.hasPushCert ? 'Update Push Cert…' : 'Upload Push Cert…'}
+                  </Button>
+                </div>
+              </section>
+            )}
+
+            {railSection === 'logs' && (
+              <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
+                <div className="p-4 border-b border-[var(--border)] bg-[var(--input-bg)] flex items-center justify-between">
+                  <span className="text-xs font-semibold">Recent MDM Commands ({allLogs.length})</span>
+                  <Button size="sm" variant="secondary" icon={RefreshCw} onClick={loadData}>Refresh</Button>
+                </div>
+                {allLogs.length === 0 ? (
+                  <div className="p-10 text-center text-xs text-[var(--text-muted)]">No MDM commands recorded yet.</div>
+                ) : (
+                  <>
+                    <div
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Recent MDM Commands"
+                      className="max-h-[calc(100dvh-21rem)] overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden divide-y divide-[var(--border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
+                    >
+                      {paginatedAllLogs.map(cmd => (
+                        <div key={cmd.id} className="p-3.5 flex items-start justify-between gap-3 hover:bg-[var(--bg-hover)]/50 transition-colors duration-150">
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-[var(--text-primary)]">{cmd.displayLabel}</div>
+                            <div className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] mt-0.5">
+                              {cmd.deviceName ? `${cmd.deviceName} · ` : ''}{cmd.requestType} · {formatDateTime(cmd.createdAt)}
+                            </div>
+                            {cmd.errorMessage && <div className="text-[11px] text-rose-500 mt-1">{cmd.errorMessage}</div>}
+                          </div>
+                          <Badge size="sm" dot variant={cmd.status === 'Acknowledged' ? 'success' : cmd.status === 'Error' ? 'danger' : 'warning'}>
+                            {cmd.status}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                    <TablePagination
+                      currentPage={auditPage}
+                      totalItems={allLogs.length}
+                      pageSize={auditPageSize}
+                      onPageChange={setAuditPage}
+                      onPageSizeChange={setAuditPageSize}
+                      itemLabel="commands"
+                    />
+                  </>
+                )}
+              </section>
+            )}
+          </>
         )}
-      </div>
+      </main>
 
       {/* Upload APNs Push Cert Modal */}
       <Modal
@@ -959,11 +2048,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
             value={lockPin}
             onChange={(e) => setLockPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
           />
-          <Input
-            label="Lock Screen Message (Optional)"
-            value={lockMessage}
-            onChange={(e) => setLockMessage(e.target.value)}
-          />
+          <Input label="Lock Screen Message (Optional)" value={lockMessage} onChange={(e) => setLockMessage(e.target.value)} />
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setLockTarget(null)}>Cancel</Button>
             <Button
@@ -1016,550 +2101,58 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
           </div>
         </div>
       </Modal>
-
-      {/* Policy & Profile Builder Modal */}
+      {/* Reset Local User Password Modal */}
       <Modal
-        isOpen={Boolean(profileTarget)}
-        onClose={() => {
-          setProfileTarget(null);
-          setCustomProfileFile(null);
-        }}
-        title={`Push Policy & Profiles — ${profileTarget?.deviceName || 'Mac'}`}
-        description="Configure built-in macOS security, restrictions, Wi-Fi, or upload a custom .mobileconfig."
-        maxWidth="lg"
+        isOpen={Boolean(resetPwdTarget)}
+        onClose={() => setResetPwdTarget(null)}
+        title={`Reset Password — @${resetPwdTarget || ''}`}
+        description="Updates the local macOS user password via Zepwire Agent. Provide a Secure Token admin if FileVault is enabled."
+        maxWidth="md"
       >
-        <div className="space-y-4">
-          {/* Single-row scrollable tablist */}
-          <div
-            role="tablist"
-            aria-label="Policy profile categories"
-            className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border)]"
-            onKeyDown={(e) => {
-              if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-              const idx = policyTabs.findIndex(t => t.id === policyTab);
-              const nextIdx =
-                e.key === 'ArrowRight'
-                  ? (idx + 1) % policyTabs.length
-                  : (idx - 1 + policyTabs.length) % policyTabs.length;
-              setPolicyTab(policyTabs[nextIdx].id);
-            }}
-          >
-            {policyTabs.map(tab => {
-              const TabIcon = tab.icon;
-              const active = policyTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  id={`mdm-tab-${tab.id}`}
-                  role="tab"
-                  type="button"
-                  aria-selected={active}
-                  tabIndex={active ? 0 : -1}
-                  onClick={() => setPolicyTab(tab.id)}
-                  className={`relative shrink-0 h-9 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
-                    active
-                      ? 'text-[var(--text-primary)] after:content-[""] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--accent)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <TabIcon size={14} />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
+        <div className="space-y-3.5">
+          <Input
+            label="New Password"
+            type="password"
+            value={resetNewPassword}
+            onChange={e => setResetNewPassword(e.target.value)}
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Secure Token Admin (Optional)"
+              placeholder="admin"
+              value={resetAdminUser}
+              onChange={e => setResetAdminUser(e.target.value)}
+            />
+            <Input
+              label="Admin Password (Optional)"
+              type="password"
+              value={resetAdminPassword}
+              onChange={e => setResetAdminPassword(e.target.value)}
+            />
           </div>
-
-          {policyTab === 'security' && (
-            <div role="tabpanel" aria-labelledby="mdm-tab-security" className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <MacSwitch
-                  label="macOS Firewall"
-                  description="Block incoming unauthorized connections"
-                  checked={enableFirewall}
-                  onChange={setEnableFirewall}
-                />
-                <MacSwitch
-                  label="Firewall Stealth Mode"
-                  description="Ignore unauthenticated ICMP & port scans"
-                  checked={enableStealthMode}
-                  onChange={setEnableStealthMode}
-                />
-                <MacSwitch
-                  label="Enforce Gatekeeper"
-                  description="Allow App Store & identified developers"
-                  checked={enforceGatekeeper}
-                  onChange={setEnforceGatekeeper}
-                />
-                <MacSwitch
-                  label="Lock Zepwire Login Item"
-                  description="Prevent users from disabling background agent"
-                  checked={lockAgentLoginItem}
-                  onChange={setLockAgentLoginItem}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Input
-                  label="Min Passcode Length"
-                  type="number"
-                  min={0}
-                  max={32}
-                  value={String(minPasscodeLength)}
-                  onChange={e => setMinPasscodeLength(Number(e.target.value) || 0)}
-                />
-                <Input
-                  label="Auto-Lock Idle (minutes)"
-                  type="number"
-                  min={0}
-                  max={120}
-                  value={String(maxInactivityMinutes)}
-                  onChange={e => setMaxInactivityMinutes(Number(e.target.value) || 0)}
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="secondary" onClick={() => setProfileTarget(null)}>Cancel</Button>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    if (!profileTarget) return;
-                    const target = profileTarget;
-                    setProfileTarget(null);
-                    runDeviceAction(() =>
-                      api.pushMdmSecurityPolicy(target.udid, {
-                        enableFirewall,
-                        enableStealthMode,
-                        enforceGatekeeper,
-                        minPasscodeLength,
-                        maxInactivityMinutes,
-                        lockAgentLoginItem,
-                      })
-                    );
-                  }}
-                >
-                  Push Security Policy
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {policyTab === 'restrictions' && (
-            <div role="tabpanel" aria-labelledby="mdm-tab-restrictions" className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <MacSwitch
-                  label="Allow AirDrop"
-                  description="Permit local peer-to-peer file sharing"
-                  checked={allowAirDrop}
-                  onChange={setAllowAirDrop}
-                />
-                <MacSwitch
-                  label="Allow iCloud Drive Sync"
-                  description="Sync Desktop & Documents to iCloud"
-                  checked={allowCloudDocumentSync}
-                  onChange={setAllowCloudDocumentSync}
-                />
-                <MacSwitch
-                  label="Allow Camera"
-                  description="Permit built-in FaceTime & continuity cameras"
-                  checked={allowCamera}
-                  onChange={setAllowCamera}
-                />
-                <MacSwitch
-                  label="Allow Safari AutoFill"
-                  description="Permit credential & form autofill in Safari"
-                  checked={allowSafariAutoFill}
-                  onChange={setAllowSafariAutoFill}
-                />
-              </div>
-              <Input
-                label="Defer macOS Software Updates (Days, 0 = No Delay)"
-                type="number"
-                min={0}
-                max={90}
-                value={String(osUpdateDeferralDays)}
-                onChange={e => setOsUpdateDeferralDays(Number(e.target.value) || 0)}
-              />
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="secondary" onClick={() => setProfileTarget(null)}>Cancel</Button>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    if (!profileTarget) return;
-                    const target = profileTarget;
-                    setProfileTarget(null);
-                    runDeviceAction(() =>
-                      api.pushMdmRestrictions(target.udid, {
-                        allowAirDrop,
-                        allowCloudDocumentSync,
-                        allowCamera,
-                        allowSafariAutoFill,
-                        osUpdateDeferralDays,
-                      })
-                    );
-                  }}
-                >
-                  Push Restrictions
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {policyTab === 'wifi' && (
-            <div role="tabpanel" aria-labelledby="mdm-tab-wifi" className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input
-                  label="Network Name (SSID)"
-                  placeholder="Corp-WiFi"
-                  value={wifiSsid}
-                  onChange={e => setWifiSsid(e.target.value)}
-                />
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-[var(--text-primary)]">Security</label>
-                  <CustomSelect
-                    value={wifiEncryption}
-                    options={[
-                      { value: 'WPA2', label: 'WPA2 Personal' },
-                      { value: 'WPA3', label: 'WPA3 Personal' },
-                      { value: 'Any', label: 'WPA / WPA2 / WPA3' },
-                      { value: 'None', label: 'Open (None)' },
-                    ]}
-                    onChange={setWifiEncryption}
-                  />
-                </div>
-              </div>
-              {wifiEncryption !== 'None' && (
-                <Input
-                  label="Wi-Fi Password"
-                  type="password"
-                  value={wifiPassword}
-                  onChange={e => setWifiPassword(e.target.value)}
-                />
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <MacSwitch label="Auto-Join" checked={wifiAutoJoin} onChange={setWifiAutoJoin} />
-                <MacSwitch label="Hidden Network" checked={wifiHidden} onChange={setWifiHidden} />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="secondary" onClick={() => setProfileTarget(null)}>Cancel</Button>
-                <Button
-                  variant="primary"
-                  disabled={!wifiSsid.trim()}
-                  onClick={() => {
-                    if (!profileTarget || !wifiSsid.trim()) return;
-                    const target = profileTarget;
-                    setProfileTarget(null);
-                    runDeviceAction(() =>
-                      api.pushMdmWifi(target.udid, {
-                        ssid: wifiSsid.trim(),
-                        encryptionType: wifiEncryption,
-                        password: wifiPassword,
-                        autoJoin: wifiAutoJoin,
-                        isHidden: wifiHidden,
-                      })
-                    );
-                  }}
-                >
-                  Push Wi-Fi Profile
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {policyTab === 'custom' && (
-            <div role="tabpanel" aria-labelledby="mdm-tab-custom" className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[var(--text-primary)]">
-                  Configuration Profile (.mobileconfig)
-                </label>
-                <input
-                  type="file"
-                  accept=".mobileconfig"
-                  onChange={(e) => setCustomProfileFile(e.target.files?.[0] || null)}
-                  className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-[10px] px-3 py-2 text-xs text-[var(--text-primary)]"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setProfileTarget(null);
-                    setCustomProfileFile(null);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={!customProfileFile}
-                  onClick={() => {
-                    if (!profileTarget || !customProfileFile) return;
-                    const target = profileTarget;
-                    const file = customProfileFile;
-                    setProfileTarget(null);
-                    setCustomProfileFile(null);
-                    runDeviceAction(() => api.pushMdmCustomProfile(target.udid, file));
-                  }}
-                >
-                  Push Custom Profile
-                </Button>
-              </div>
-            </div>
-          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setResetPwdTarget(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              disabled={!resetNewPassword}
+              onClick={() => {
+                if (!activeDevice || !resetPwdTarget) return;
+                const userName = resetPwdTarget;
+                const payload = {
+                  userName,
+                  newPassword: resetNewPassword,
+                  adminUser: resetAdminUser.trim() || undefined,
+                  adminPassword: resetAdminPassword || undefined,
+                };
+                setResetPwdTarget(null);
+                runDeviceAction(() => api.resetMdmUserPassword(activeDevice.udid, payload));
+              }}
+            >
+              Update Password
+            </Button>
+          </div>
         </div>
       </Modal>
-
-      {/* Device Inspector Drawer */}
-      <Drawer
-        isOpen={Boolean(historyDevice)}
-        onClose={() => setHistoryDevice(null)}
-        title={historyDevice?.deviceName || 'Mac Inspector'}
-        subtitle={
-          historyDevice
-            ? `${historyDevice.serialNumber || 'Pending sync'} · macOS ${historyDevice.osVersion || '—'}`
-            : undefined
-        }
-        size="lg"
-      >
-        {historyDevice && (
-          <div className="space-y-5">
-            {/* Device Overview */}
-            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <div className="text-[11px] text-[var(--text-muted)]">Model</div>
-                <div className="font-medium text-[var(--text-primary)] mt-0.5">
-                  {historyDevice.modelName || historyDevice.model || 'Apple Mac'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[var(--text-muted)]">Last Check-In</div>
-                <div className="font-mono tabular-nums text-[var(--text-primary)] mt-0.5">
-                  {formatCompactDateTime(historyDevice.lastCheckIn)}
-                </div>
-              </div>
-              <div className="col-span-2">
-                <div className="text-[11px] text-[var(--text-muted)]">Hardware UDID</div>
-                <div className="flex items-center justify-between gap-2 mt-0.5">
-                  <code className="text-[11px] font-mono tabular-nums text-[var(--text-primary)] truncate">
-                    {historyDevice.udid}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(`drawer-${historyDevice.udid}`, historyDevice.udid)}
-                    className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
-                  >
-                    {copiedId === `drawer-${historyDevice.udid}` ? (
-                      <>
-                        <Check size={12} className="text-emerald-500" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={12} />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* FileVault & Recovery Key */}
-            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">FileVault &amp; Encryption</span>
-                  <Badge variant={historyDevice.fileVaultEnabled ? 'success' : 'neutral'} size="sm" dot>
-                    {historyDevice.fileVaultEnabled ? 'Enabled' : 'Unknown'}
-                  </Badge>
-                </div>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={KeyRound}
-                  onClick={() => runDeviceAction(() => api.pushMdmFileVault(historyDevice.udid))}
-                >
-                  Enforce FileVault
-                </Button>
-              </div>
-              <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]">
-                <code className="text-[11px] font-mono tabular-nums text-[var(--text-primary)] select-all truncate">
-                  {historyDevice.fileVaultRecoveryKey || 'Not escrowed yet (click Enforce FileVault + Sync)'}
-                </code>
-                {historyDevice.fileVaultRecoveryKey && (
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('fv-key', historyDevice.fileVaultRecoveryKey!)}
-                    className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
-                  >
-                    {copiedId === 'fv-key' ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Installed Profiles Section */}
-            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[var(--text-primary)]">Installed Profiles</span>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={RefreshCw}
-                  onClick={() => runDeviceAction(() => api.refreshMdmProfiles(historyDevice.udid))}
-                >
-                  Refresh List
-                </Button>
-              </div>
-              {(() => {
-                let profiles: any[] = [];
-                try {
-                  profiles = historyDevice.installedProfilesJson ? JSON.parse(historyDevice.installedProfilesJson) : [];
-                } catch {
-                  profiles = [];
-                }
-                if (profiles.length === 0) {
-                  return (
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      No profile inventory synced yet. Click Refresh List.
-                    </div>
-                  );
-                }
-                return (
-                  <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-lg overflow-hidden bg-[var(--bg-surface)]">
-                    {profiles.map((p: any, idx: number) => (
-                      <div key={p.identifier || idx} className="p-2.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-[var(--text-primary)] truncate">
-                            {p.displayName || p.identifier}
-                          </div>
-                          <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">{p.identifier}</div>
-                        </div>
-                        {p.identifier && p.identifier !== 'com.zepwire.mdm.profile' && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => runDeviceAction(() => api.removeMdmProfile(historyDevice.udid, p.identifier))}
-                          >
-                            Remove
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* macOS Software Updates Section */}
-            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[var(--text-primary)]">macOS Software Updates</span>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    icon={RefreshCw}
-                    onClick={() => runDeviceAction(() => api.checkMdmUpdates(historyDevice.udid))}
-                  >
-                    Check Updates
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon={ArrowUpCircle}
-                    onClick={() => runDeviceAction(() => api.installMdmUpdates(historyDevice.udid))}
-                  >
-                    Update All
-                  </Button>
-                </div>
-              </div>
-              {(() => {
-                let updates: any[] = [];
-                try {
-                  updates = historyDevice.availableUpdatesJson ? JSON.parse(historyDevice.availableUpdatesJson) : [];
-                } catch {
-                  updates = [];
-                }
-                if (updates.length === 0) {
-                  return (
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      No pending updates reported (click Check Updates to scan).
-                    </div>
-                  );
-                }
-                return (
-                  <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-lg overflow-hidden bg-[var(--bg-surface)]">
-                    {updates.map((u: any, idx: number) => (
-                      <div key={u.productKey || idx} className="p-2.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-[var(--text-primary)] truncate">
-                            {u.humanReadableName || `macOS ${u.version}`}
-                          </div>
-                          <div className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
-                            {u.version} ({u.build}) · {u.productKey}
-                          </div>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => runDeviceAction(() => api.installMdmUpdates(historyDevice.udid, u.productKey))}
-                        >
-                          Install
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Command Queue & History */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-semibold text-[var(--text-primary)]">Command Queue &amp; History</h4>
-                <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-                  {commands.length} {commands.length === 1 ? 'command' : 'commands'}
-                </span>
-              </div>
-              {isLoadingCommands ? (
-                <p className="text-xs text-[var(--text-muted)]">Loading commands…</p>
-              ) : commands.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">No MDM commands sent to this device yet.</p>
-              ) : (
-                <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
-                  {commands.map(cmd => (
-                    <div key={cmd.id} className="p-3 bg-[var(--bg-surface)] flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">
-                          <ChevronRight size={12} className="text-[var(--text-muted)] shrink-0" />
-                          <span className="truncate">{cmd.displayLabel}</span>
-                        </div>
-                        <div className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] mt-0.5 pl-4">
-                          {cmd.requestType} · {formatCompactDateTime(cmd.createdAt)}
-                        </div>
-                        {cmd.errorMessage && (
-                          <div className="text-[11px] text-rose-500 mt-1 pl-4">{cmd.errorMessage}</div>
-                        )}
-                      </div>
-                      <Badge
-                        size="sm"
-                        dot
-                        variant={
-                          cmd.status === 'Acknowledged'
-                            ? 'success'
-                            : cmd.status === 'Error'
-                              ? 'danger'
-                              : 'warning'
-                        }
-                      >
-                        {cmd.status}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </Drawer>
     </div>
   );
 }

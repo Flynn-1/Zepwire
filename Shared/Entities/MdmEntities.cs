@@ -79,6 +79,25 @@ public class MdmDevice
 
     public string? AvailableUpdatesJson { get; set; }
 
+    public bool? SipEnabled { get; set; }
+
+    public bool? IsSupervised { get; set; }
+
+    public bool? ActivationLockManageable { get; set; }
+
+    public double? AvailableDeviceCapacityGb { get; set; }
+
+    public double? TotalDeviceCapacityGb { get; set; }
+
+    public string? UsersJson { get; set; }
+
+    public string? InstalledAppsJson { get; set; }
+
+    public string? InstalledCertsJson { get; set; }
+
+    [StringLength(200)]
+    public string? ActivationLockBypassCode { get; set; }
+
     [StringLength(50)]
     public string Status { get; set; } = "Enrolled";
 
@@ -118,4 +137,30 @@ public class MdmCommand
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public DateTimeOffset? CompletedAt { get; set; }
+}
+
+public class MdmPolicyTemplate
+{
+    [Key]
+    [StringLength(100)]
+    public string ID { get; set; } = Guid.NewGuid().ToString();
+
+    [StringLength(100)]
+    public string? OrganizationID { get; set; }
+
+    [Required]
+    [StringLength(150)]
+    public string Name { get; set; } = string.Empty;
+
+    [Required]
+    [StringLength(50)]
+    public string PolicyType { get; set; } = "security";
+
+    public string PayloadJson { get; set; } = "{}";
+
+    public bool AutoApplyOnEnroll { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

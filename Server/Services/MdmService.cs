@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -371,7 +373,6 @@ public class MdmService
     public static string BuildFileVaultProfileXml()
     {
         var fvUuid = Guid.NewGuid().ToString().ToUpperInvariant();
-        var escrowUuid = Guid.NewGuid().ToString().ToUpperInvariant();
         var topUuid = Guid.NewGuid().ToString().ToUpperInvariant();
 
         return $"""
@@ -400,20 +401,6 @@ public class MdmService
             <string>com.apple.MCX.FileVault2</string>
             <key>PayloadUUID</key>
             <string>{fvUuid}</string>
-            <key>PayloadVersion</key>
-            <integer>1</integer>
-        </dict>
-        <dict>
-            <key>Location</key>
-            <string>Zepwire MDM</string>
-            <key>PayloadDisplayName</key>
-            <string>FileVault Recovery Key Escrow</string>
-            <key>PayloadIdentifier</key>
-            <string>com.zepwire.mdm.filevault.escrow</string>
-            <key>PayloadType</key>
-            <string>com.apple.security.FDERecoveryKeyEscrow</string>
-            <key>PayloadUUID</key>
-            <string>{escrowUuid}</string>
             <key>PayloadVersion</key>
             <integer>1</integer>
         </dict>
@@ -698,6 +685,364 @@ public class MdmService
     <string>{Guid.NewGuid().ToString().ToUpperInvariant()}</string>
     <key>PayloadVersion</key>
     <integer>1</integer>
+</dict>
+</plist>
+""";
+    }
+
+    public static string BuildVpnProfileXml(
+        string name,
+        string serverAddress,
+        string remoteIdentifier,
+        string? localIdentifier,
+        string? sharedSecret)
+    {
+        var outerUuid = Guid.NewGuid().ToString().ToUpperInvariant();
+        var innerUuid = Guid.NewGuid().ToString().ToUpperInvariant();
+        var safeName = System.Security.SecurityElement.Escape(string.IsNullOrWhiteSpace(name) ? "Zepwire VPN" : name.Trim()) ?? "Zepwire VPN";
+        var safeServer = System.Security.SecurityElement.Escape(serverAddress.Trim()) ?? "";
+        var safeRemoteId = System.Security.SecurityElement.Escape(string.IsNullOrWhiteSpace(remoteIdentifier) ? serverAddress.Trim() : remoteIdentifier.Trim()) ?? "";
+        var safeLocalId = System.Security.SecurityElement.Escape(string.IsNullOrWhiteSpace(localIdentifier) ? "zepwire-client" : localIdentifier.Trim()) ?? "zepwire-client";
+        var safeSecret = System.Security.SecurityElement.Escape(sharedSecret ?? "") ?? "";
+
+        return $"""
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>IKEv2</key>
+            <dict>
+                <key>AuthenticationMethod</key>
+                <string>SharedSecret</string>
+                <key>LocalIdentifier</key>
+                <string>{safeLocalId}</string>
+                <key>RemoteAddress</key>
+                <string>{safeServer}</string>
+                <key>RemoteIdentifier</key>
+                <string>{safeRemoteId}</string>
+                <key>SharedSecret</key>
+                <string>{safeSecret}</string>
+            </dict>
+            <key>PayloadDescription</key>
+            <string>Configures IKEv2 VPN settings</string>
+            <key>PayloadDisplayName</key>
+            <string>{safeName}</string>
+            <key>PayloadIdentifier</key>
+            <string>com.zepwire.mdm.vpn.{innerUuid}</string>
+            <key>PayloadType</key>
+            <string>com.apple.vpn.managed</string>
+            <key>PayloadUUID</key>
+            <string>{innerUuid}</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>UserDefinedName</key>
+            <string>{safeName}</string>
+            <key>VPNType</key>
+            <string>IKEv2</string>
+        </dict>
+    </array>
+    <key>PayloadDescription</key>
+    <string>Zepwire MDM IKEv2 VPN Configuration</string>
+    <key>PayloadDisplayName</key>
+    <string>Zepwire VPN ({safeName})</string>
+    <key>PayloadIdentifier</key>
+    <string>com.zepwire.mdm.vpn.profile.{outerUuid}</string>
+    <key>PayloadOrganization</key>
+    <string>Zepwire MDM</string>
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>{outerUuid}</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>
+""";
+    }
+
+    public static string BuildHttpProxyProfileXml(
+        string proxyType,
+        string? proxyServer,
+        int? proxyPort,
+        string? pacUrl)
+    {
+        var outerUuid = Guid.NewGuid().ToString().ToUpperInvariant();
+        var innerUuid = Guid.NewGuid().ToString().ToUpperInvariant();
+        var isAuto = string.Equals(proxyType?.Trim(), "Auto", StringComparison.OrdinalIgnoreCase);
+
+        string proxyBody;
+        if (isAuto)
+        {
+            var safePac = System.Security.SecurityElement.Escape(pacUrl?.Trim() ?? "") ?? "";
+            proxyBody = $"""
+            <key>ProxyAutoConfigURLString</key>
+            <string>{safePac}</string>
+            <key>ProxyType</key>
+            <string>Auto</string>
+""";
+        }
+        else
+        {
+            var safeServer = System.Security.SecurityElement.Escape(proxyServer?.Trim() ?? "") ?? "";
+            var port = proxyPort is > 0 and <= 65535 ? proxyPort.Value : 8080;
+            proxyBody = $"""
+            <key>ProxyServer</key>
+            <string>{safeServer}</string>
+            <key>ProxyServerPort</key>
+            <integer>{port}</integer>
+            <key>ProxyType</key>
+            <string>Manual</string>
+""";
+        }
+
+        return $"""
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+{proxyBody}
+            <key>PayloadDescription</key>
+            <string>Configures Global HTTP Proxy settings</string>
+            <key>PayloadDisplayName</key>
+            <string>Global HTTP Proxy</string>
+            <key>PayloadIdentifier</key>
+            <string>com.zepwire.mdm.proxy.{innerUuid}</string>
+            <key>PayloadType</key>
+            <string>com.apple.proxy.http.global</string>
+            <key>PayloadUUID</key>
+            <string>{innerUuid}</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+        </dict>
+    </array>
+    <key>PayloadDescription</key>
+    <string>Zepwire MDM Global HTTP Proxy Configuration</string>
+    <key>PayloadDisplayName</key>
+    <string>Zepwire Global HTTP Proxy</string>
+    <key>PayloadIdentifier</key>
+    <string>com.zepwire.mdm.proxy.profile.{outerUuid}</string>
+    <key>PayloadOrganization</key>
+    <string>Zepwire MDM</string>
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>{outerUuid}</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>
+""";
+    }
+
+    public static async Task<(string? BundleId, string? Version, string? Title)> TryExtractPkgMetadataAsync(string pkgUrl)
+    {
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            using var req = new HttpRequestMessage(HttpMethod.Get, pkgUrl);
+            req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 524287);
+            using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+            if (!resp.IsSuccessStatusCode) return (null, null, null);
+
+            await using var stream = await resp.Content.ReadAsStreamAsync();
+            using var ms = new MemoryStream();
+            var buffer = new byte[16384];
+            int totalRead = 0;
+            while (totalRead < 524288)
+            {
+                var read = await stream.ReadAsync(buffer, 0, Math.Min(buffer.Length, 524288 - totalRead));
+                if (read <= 0) break;
+                ms.Write(buffer, 0, read);
+                totalRead += read;
+            }
+
+            var bytes = ms.ToArray();
+            if (bytes.Length < 28 || bytes[0] != (byte)'x' || bytes[1] != (byte)'a' || bytes[2] != (byte)'r' || bytes[3] != (byte)'!')
+            {
+                return (null, null, null);
+            }
+
+            static ushort ReadU16(byte[] b, int o) => (ushort)((b[o] << 8) | b[o + 1]);
+            static ulong ReadU64(byte[] b, int o)
+            {
+                ulong v = 0;
+                for (int i = 0; i < 8; i++) v = (v << 8) | b[o + i];
+                return v;
+            }
+
+            var headerSize = ReadU16(bytes, 4);
+            var tocCompLen = (int)ReadU64(bytes, 8);
+            var heapStart = headerSize + tocCompLen;
+            if (heapStart > bytes.Length || tocCompLen <= 0) return (null, null, null);
+
+            string tocXml;
+            using (var tocSlice = new MemoryStream(bytes, headerSize, tocCompLen))
+            using (var z = new ZLibStream(tocSlice, CompressionMode.Decompress))
+            using (var sr = new StreamReader(z, Encoding.UTF8))
+            {
+                tocXml = await sr.ReadToEndAsync();
+            }
+
+            var tocDoc = XDocument.Parse(tocXml);
+            var files = tocDoc.Descendants("file").ToList();
+            string? foundBundleId = null;
+            string? foundVersion = null;
+            string? foundTitle = null;
+
+            foreach (var targetName in new[] { "Distribution", "PackageInfo" })
+            {
+                var fileEl = files.FirstOrDefault(f => string.Equals(f.Element("name")?.Value, targetName, StringComparison.OrdinalIgnoreCase));
+                var dataEl = fileEl?.Element("data");
+                if (dataEl == null) continue;
+
+                if (!int.TryParse(dataEl.Element("offset")?.Value, out var offset) ||
+                    !int.TryParse(dataEl.Element("length")?.Value, out var length))
+                {
+                    continue;
+                }
+
+                var absStart = heapStart + offset;
+                if (absStart < 0 || absStart + length > bytes.Length) continue;
+
+                var encodingStyle = dataEl.Element("encoding")?.Attribute("style")?.Value ?? string.Empty;
+                string xmlContent;
+                using (var slice = new MemoryStream(bytes, absStart, length))
+                {
+                    if (encodingStyle.Contains("gzip", StringComparison.OrdinalIgnoreCase) || encodingStyle.Contains("zlib", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (bytes[absStart] == 0x1f && bytes[absStart + 1] == 0x8b)
+                        {
+                            using var gz = new GZipStream(slice, CompressionMode.Decompress);
+                            using var sr = new StreamReader(gz, Encoding.UTF8);
+                            xmlContent = await sr.ReadToEndAsync();
+                        }
+                        else
+                        {
+                            using var zs = new ZLibStream(slice, CompressionMode.Decompress);
+                            using var sr = new StreamReader(zs, Encoding.UTF8);
+                            xmlContent = await sr.ReadToEndAsync();
+                        }
+                    }
+                    else
+                    {
+                        using var sr = new StreamReader(slice, Encoding.UTF8);
+                        xmlContent = await sr.ReadToEndAsync();
+                    }
+                }
+
+                var doc = XDocument.Parse(xmlContent);
+                if (targetName == "Distribution")
+                {
+                    foundTitle ??= doc.Descendants("title").FirstOrDefault()?.Value;
+                    var bundleEl = doc.Descendants("bundle").FirstOrDefault(b => b.Attribute("id") != null);
+                    if (bundleEl != null)
+                    {
+                        foundBundleId ??= bundleEl.Attribute("id")?.Value;
+                        foundVersion ??= bundleEl.Attribute("CFBundleShortVersionString")?.Value ?? bundleEl.Attribute("CFBundleVersion")?.Value;
+                    }
+                    var pkgRef = doc.Descendants("pkg-ref").FirstOrDefault(p => p.Attribute("id") != null && !string.IsNullOrWhiteSpace(p.Attribute("version")?.Value));
+                    if (pkgRef != null)
+                    {
+                        foundBundleId ??= pkgRef.Attribute("id")?.Value;
+                        foundVersion ??= pkgRef.Attribute("version")?.Value;
+                    }
+                }
+                else
+                {
+                    var pkgInfo = doc.Root;
+                    foundBundleId ??= pkgInfo?.Attribute("identifier")?.Value;
+                    foundVersion ??= pkgInfo?.Attribute("version")?.Value;
+                    var bundleEl = doc.Descendants("bundle").FirstOrDefault(b => b.Attribute("id") != null);
+                    if (bundleEl != null)
+                    {
+                        foundBundleId = bundleEl.Attribute("id")?.Value ?? foundBundleId;
+                        foundVersion = bundleEl.Attribute("CFBundleShortVersionString")?.Value ?? foundVersion;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(foundBundleId)) break;
+            }
+
+            return (foundBundleId, foundVersion, foundTitle);
+        }
+        catch
+        {
+            return (null, null, null);
+        }
+    }
+
+    public static string BuildInstallApplicationCommandExtraXml(string manifestUrl)
+    {
+        return $"""
+            <key>ManifestURL</key>
+            <string>{SecurityElement.Escape(manifestUrl.Trim())}</string>
+            <key>ManagementFlags</key>
+            <integer>0</integer>
+            """;
+    }
+
+    public static string BuildSoftwareManifestPlist(
+        string pkgUrl,
+        string title = "Managed Package",
+        string bundleId = "com.zepwire.pkg.managed",
+        string bundleVersion = "1.0",
+        string? sha256 = null)
+    {
+        var escapedUrl = SecurityElement.Escape(pkgUrl.Trim());
+        var escapedTitle = SecurityElement.Escape(string.IsNullOrWhiteSpace(title) ? "Managed Package" : title.Trim());
+        var escapedBundleId = SecurityElement.Escape(string.IsNullOrWhiteSpace(bundleId) ? "com.zepwire.pkg.managed" : bundleId.Trim());
+        var escapedVersion = SecurityElement.Escape(string.IsNullOrWhiteSpace(bundleVersion) ? "1.0" : bundleVersion.Trim());
+
+        var shaXml = string.IsNullOrWhiteSpace(sha256)
+            ? string.Empty
+            : $"""
+                                <key>sha256s</key>
+                                <array>
+                                    <string>{SecurityElement.Escape(sha256.Trim().ToLowerInvariant())}</string>
+                                </array>
+            """;
+
+        return $"""
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>items</key>
+    <array>
+        <dict>
+            <key>assets</key>
+            <array>
+                <dict>
+                    <key>kind</key>
+                    <string>software-package</string>
+                    <key>url</key>
+                    <string>{escapedUrl}</string>
+{shaXml}
+                </dict>
+            </array>
+            <key>metadata</key>
+            <dict>
+                <key>bundle-identifier</key>
+                <string>{escapedBundleId}</string>
+                <key>bundle-version</key>
+                <string>{escapedVersion}</string>
+                <key>kind</key>
+                <string>software</string>
+                <key>title</key>
+                <string>{escapedTitle}</string>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>
 """;

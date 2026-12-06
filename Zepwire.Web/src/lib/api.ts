@@ -1918,6 +1918,153 @@ export const api = {
     return await res.json();
   },
 
+  async getMdmTemplates(organizationId?: string): Promise<any[]> {
+    const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : '';
+    const res = await fetch(`${API_URL}/api/Mdm/templates${query}`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to fetch MDM policy templates');
+    return await res.json();
+  },
+
+  async createMdmTemplate(template: {
+    name: string;
+    policyType: string;
+    payloadJson: string;
+    autoApplyOnEnroll: boolean;
+    organizationId?: string;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/templates`, getFetchOptions('POST', template));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to create MDM policy template');
+    return await res.json();
+  },
+
+  async updateMdmTemplate(id: string, template: {
+    name?: string;
+    policyType?: string;
+    payloadJson?: string;
+    autoApplyOnEnroll: boolean;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/templates/${encodeURIComponent(id)}`, getFetchOptions('PUT', template));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to update MDM policy template');
+    return await res.json();
+  },
+
+  async deleteMdmTemplate(id: string): Promise<void> {
+    const res = await fetch(`${API_URL}/api/Mdm/templates/${encodeURIComponent(id)}`, getFetchOptions('DELETE'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to delete MDM policy template');
+  },
+
+  async deployMdmTemplate(id: string, udids: string[]): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/templates/${encodeURIComponent(id)}/deploy`, getFetchOptions('POST', { udids }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to deploy MDM policy template');
+    return await res.json();
+  },
+
+  async bulkMdmAction(udids: string[], action: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/bulk`, getFetchOptions('POST', { udids, action }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to run bulk MDM action');
+    return await res.json();
+  },
+
+  async installMdmApp(payload: {
+    udids: string[];
+    pkgUrl: string;
+    title?: string;
+    bundleId?: string;
+    bundleVersion?: string;
+    sha256?: string;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/install-app`, getFetchOptions('POST', payload));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to queue InstallApplication');
+    return await res.json();
+  },
+
+  async refreshMdmUsers(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/refresh-users`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to refresh local users');
+    return await res.json();
+  },
+
+  async unlockMdmUser(udid: string, userName: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/unlock-user`, getFetchOptions('POST', { userName }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to unlock user account');
+    return await res.json();
+  },
+
+  async createMdmLocalUser(udid: string, payload: {
+    userName: string;
+    fullName: string;
+    password: string;
+    isAdmin: boolean;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/create-user`, getFetchOptions('POST', payload));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to create local user');
+    return await res.json();
+  },
+
+  async resetMdmUserPassword(udid: string, payload: {
+    userName: string;
+    newPassword: string;
+    adminUser?: string;
+    adminPassword?: string;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/reset-password`, getFetchOptions('POST', payload));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to reset user password');
+    return await res.json();
+  },
+
+  async refreshMdmApps(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/refresh-apps`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to query installed applications');
+    return await res.json();
+  },
+
+  async removeMdmApp(udid: string, identifier: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/remove-app`, getFetchOptions('POST', { identifier }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to remove application');
+    return await res.json();
+  },
+
+  async refreshMdmCerts(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/refresh-certs`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to query installed certificates');
+    return await res.json();
+  },
+
+  async shutdownMdmDevice(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/shutdown`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to queue shutdown command');
+    return await res.json();
+  },
+
+  async getMdmActivationLockBypass(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/activation-lock-bypass`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to request activation lock bypass code');
+    return await res.json();
+  },
+
+  async pushMdmVpn(udid: string, payload: {
+    name: string;
+    serverAddress: string;
+    remoteIdentifier: string;
+    localIdentifier?: string;
+    sharedSecret?: string;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/push-vpn`, getFetchOptions('POST', payload));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to push VPN profile');
+    return await res.json();
+  },
+
+  async pushMdmProxy(udid: string, payload: {
+    proxyType: 'Manual' | 'Auto';
+    proxyServer?: string;
+    proxyPort?: number;
+    pacUrl?: string;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/push-proxy`, getFetchOptions('POST', payload));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to push HTTP proxy profile');
+    return await res.json();
+  },
+
   async getServices(deviceId: string, signal?: AbortSignal): Promise<any[]> {
     const options = { ...getFetchOptions('GET'), ...(signal ? { signal } : {}) };
     const res = await fetch(`${API_URL}/api/Services/${deviceId}`, options);

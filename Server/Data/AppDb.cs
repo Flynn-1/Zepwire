@@ -56,6 +56,7 @@ public class AppDb : IdentityDbContext
     public DbSet<MdmConfig> MdmConfigs { get; set; } = null!;
     public DbSet<MdmDevice> MdmDevices { get; set; } = null!;
     public DbSet<MdmCommand> MdmCommands { get; set; } = null!;
+    public DbSet<MdmPolicyTemplate> MdmPolicyTemplates { get; set; } = null!;
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {

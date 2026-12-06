@@ -8,13 +8,20 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 using Zepwire.Server.Auth;
 using Zepwire.Server.Data;
 using Zepwire.Server.Extensions;
+using Zepwire.Server.Hubs;
 using Zepwire.Server.Services;
+using Zepwire.Shared;
 using Zepwire.Shared.Entities;
+using Zepwire.Shared.Enums;
+using Zepwire.Shared.Interfaces;
+using Zepwire.Shared.Utilities;
 
 namespace Zepwire.Server.API;
 
@@ -72,6 +79,79 @@ public class MdmInstallUpdatesRequest
     public string? ProductKey { get; set; }
 }
 
+public class MdmPolicyTemplateRequest
+{
+    public string Name { get; set; } = string.Empty;
+    public string PolicyType { get; set; } = "security";
+    public string PayloadJson { get; set; } = "{}";
+    public bool AutoApplyOnEnroll { get; set; } = false;
+    public string? OrganizationId { get; set; }
+}
+
+public class MdmDeployTemplateRequest
+{
+    public List<string> Udids { get; set; } = new();
+}
+
+public class MdmBulkActionRequest
+{
+    public List<string> Udids { get; set; } = new();
+    public string Action { get; set; } = string.Empty;
+}
+
+public class MdmInstallAppRequest
+{
+    public List<string> Udids { get; set; } = new();
+    public string PkgUrl { get; set; } = string.Empty;
+    public string? Title { get; set; }
+    public string? BundleId { get; set; }
+    public string? BundleVersion { get; set; }
+    public string? Sha256 { get; set; }
+}
+
+public class MdmUnlockUserRequest
+{
+    public string UserName { get; set; } = string.Empty;
+}
+
+public class MdmCreateLocalUserRequest
+{
+    public string UserName { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    public bool IsAdmin { get; set; } = false;
+}
+
+public class MdmResetUserPasswordRequest
+{
+    public string UserName { get; set; } = string.Empty;
+    public string NewPassword { get; set; } = string.Empty;
+    public string? AdminUser { get; set; }
+    public string? AdminPassword { get; set; }
+}
+
+public class MdmRemoveAppRequest
+{
+    public string Identifier { get; set; } = string.Empty;
+}
+
+public class MdmVpnProfileRequest
+{
+    public string Name { get; set; } = "Zepwire VPN";
+    public string ServerAddress { get; set; } = string.Empty;
+    public string RemoteIdentifier { get; set; } = string.Empty;
+    public string? LocalIdentifier { get; set; }
+    public string? SharedSecret { get; set; }
+}
+
+public class MdmHttpProxyRequest
+{
+    public string ProxyType { get; set; } = "Manual";
+    public string? ProxyServer { get; set; }
+    public int? ProxyPort { get; set; }
+    public string? PacUrl { get; set; }
+}
+
 [ApiController]
 [Route("api/[controller]")]
 [IgnoreAntiforgeryToken]
@@ -81,17 +161,32 @@ public class MdmController : ControllerBase
     private readonly IAuthService _authService;
     private readonly MdmService _mdmService;
     private readonly ILogger<MdmController> _logger;
+    private readonly IHubContext<AgentHub, IAgentHubClient> _agentHubContext;
+    private readonly IAgentHubSessionCache _serviceSessionCache;
+    private readonly IExpiringTokenService _expiringTokenService;
+    private readonly IDistributedCache _distributedCache;
+    private readonly IDataService _dataService;
 
     public MdmController(
         IAppDbFactory appDbFactory,
         IAuthService authService,
         MdmService mdmService,
-        ILogger<MdmController> logger)
+        ILogger<MdmController> logger,
+        IHubContext<AgentHub, IAgentHubClient> agentHubContext,
+        IAgentHubSessionCache serviceSessionCache,
+        IExpiringTokenService expiringTokenService,
+        IDistributedCache distributedCache,
+        IDataService dataService)
     {
         _appDbFactory = appDbFactory;
         _authService = authService;
         _mdmService = mdmService;
         _logger = logger;
+        _agentHubContext = agentHubContext;
+        _serviceSessionCache = serviceSessionCache;
+        _expiringTokenService = expiringTokenService;
+        _distributedCache = distributedCache;
+        _dataService = dataService;
     }
 
     private async Task<string?> ResolveEffectiveOrgId(string? queryOrgId = null)
@@ -349,10 +444,384 @@ public class MdmController : ControllerBase
                 <string>ModelName</string>
                 <string>Model</string>
                 <string>SerialNumber</string>
+                <string>AvailableDeviceCapacity</string>
+                <string>DeviceCapacity</string>
+                <string>IsSupervised</string>
+                <string>IsActivationLockManageable</string>
             </array>
             """;
         await QueueCommandOnly(udid, "DeviceInformation", "Sync Hardware & OS Info", queriesXml);
         return await QueueAndWake(udid, "SecurityInfo", "Sync FileVault & Security Info", "");
+    }
+
+    [HttpGet("templates")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    public async Task<IActionResult> GetTemplates([FromQuery] string? organizationId = null)
+    {
+        var orgId = await ResolveEffectiveOrgId(organizationId);
+        using var db = _appDbFactory.GetContext();
+        var query = db.MdmPolicyTemplates.AsQueryable();
+        if (!string.IsNullOrEmpty(orgId))
+        {
+            query = query.Where(t => t.OrganizationID == orgId || t.OrganizationID == null);
+        }
+        var templates = await query.OrderByDescending(t => t.UpdatedAt).ToListAsync();
+        return Ok(templates);
+    }
+
+    [HttpPost("templates")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> CreateTemplate([FromBody] MdmPolicyTemplateRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            return BadRequest("Template name is required.");
+        }
+
+        var orgId = await ResolveEffectiveOrgId(request.OrganizationId);
+        using var db = _appDbFactory.GetContext();
+        var template = new MdmPolicyTemplate
+        {
+            ID = Guid.NewGuid().ToString(),
+            OrganizationID = orgId,
+            Name = request.Name.Trim(),
+            PolicyType = string.IsNullOrWhiteSpace(request.PolicyType) ? "security" : request.PolicyType.Trim().ToLowerInvariant(),
+            PayloadJson = string.IsNullOrWhiteSpace(request.PayloadJson) ? "{}" : request.PayloadJson,
+            AutoApplyOnEnroll = request.AutoApplyOnEnroll,
+            CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        db.MdmPolicyTemplates.Add(template);
+        await db.SaveChangesAsync();
+        return Ok(template);
+    }
+
+    [HttpPut("templates/{id}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> UpdateTemplate(string id, [FromBody] MdmPolicyTemplateRequest request)
+    {
+        using var db = _appDbFactory.GetContext();
+        var template = await db.MdmPolicyTemplates.FindAsync(id);
+        if (template == null) return NotFound("Template not found.");
+
+        if (!string.IsNullOrWhiteSpace(request.Name)) template.Name = request.Name.Trim();
+        if (!string.IsNullOrWhiteSpace(request.PolicyType)) template.PolicyType = request.PolicyType.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(request.PayloadJson)) template.PayloadJson = request.PayloadJson;
+        template.AutoApplyOnEnroll = request.AutoApplyOnEnroll;
+        template.UpdatedAt = DateTimeOffset.UtcNow;
+
+        await db.SaveChangesAsync();
+        return Ok(template);
+    }
+
+    [HttpDelete("templates/{id}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> DeleteTemplate(string id)
+    {
+        using var db = _appDbFactory.GetContext();
+        var template = await db.MdmPolicyTemplates.FindAsync(id);
+        if (template == null) return NotFound("Template not found.");
+        db.MdmPolicyTemplates.Remove(template);
+        await db.SaveChangesAsync();
+        return Ok(new { deleted = true });
+    }
+
+    [HttpPost("templates/{id}/deploy")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> DeployTemplate(string id, [FromBody] MdmDeployTemplateRequest request)
+    {
+        using var db = _appDbFactory.GetContext();
+        var template = await db.MdmPolicyTemplates.FindAsync(id);
+        if (template == null) return NotFound("Template not found.");
+
+        var extraXml = BuildTemplateExtraXml(template);
+        if (extraXml == null) return BadRequest("Invalid template payload.");
+
+        var targetQuery = db.MdmDevices.Where(d => d.Status == "Enrolled");
+        if (request?.Udids != null && request.Udids.Count > 0)
+        {
+            targetQuery = targetQuery.Where(d => request.Udids.Contains(d.UDID));
+        }
+        else if (!string.IsNullOrEmpty(template.OrganizationID))
+        {
+            targetQuery = targetQuery.Where(d => d.OrganizationID == template.OrganizationID);
+        }
+
+        var devices = await targetQuery.ToListAsync();
+        if (devices.Count == 0) return BadRequest("No enrolled Macs matched.");
+
+        int pushedCount = 0;
+        foreach (var dev in devices)
+        {
+            await QueueCommandOnly(dev.UDID, "InstallProfile", $"Deploy Template: {template.Name}", extraXml);
+            var cfg = await GetOrCreateConfig(db, dev.OrganizationID);
+            if (cfg != null)
+            {
+                var (ok, _) = await _mdmService.SendApnsWakeupAsync(cfg, dev);
+                if (ok) pushedCount++;
+            }
+        }
+
+        return Ok(new
+        {
+            queued = devices.Count,
+            pushed = pushedCount > 0,
+            message = $"Queued '{template.Name}' for {devices.Count} Mac(s) ({pushedCount} APNs push sent)."
+        });
+    }
+
+    [HttpPost("devices/bulk")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> BulkAction([FromBody] MdmBulkActionRequest request)
+    {
+        if (request?.Udids == null || request.Udids.Count == 0)
+        {
+            return BadRequest("Select at least one Mac.");
+        }
+
+        using var db = _appDbFactory.GetContext();
+        var devices = await db.MdmDevices
+            .Where(d => request.Udids.Contains(d.UDID) && d.Status == "Enrolled")
+            .ToListAsync();
+        if (devices.Count == 0) return BadRequest("No enrolled Macs selected.");
+
+        var action = (request.Action ?? string.Empty).Trim().ToLowerInvariant();
+        int pushedCount = 0;
+
+        foreach (var dev in devices)
+        {
+            switch (action)
+            {
+                case "sync":
+                    var queriesXml = """
+                        <key>Queries</key>
+                        <array>
+                            <string>UDID</string>
+                            <string>DeviceName</string>
+                            <string>OSVersion</string>
+                            <string>BuildVersion</string>
+                            <string>ModelName</string>
+                            <string>Model</string>
+                            <string>SerialNumber</string>
+                            <string>AvailableDeviceCapacity</string>
+                            <string>DeviceCapacity</string>
+                            <string>IsSupervised</string>
+                            <string>IsActivationLockManageable</string>
+                        </array>
+                        """;
+                    await QueueCommandOnly(dev.UDID, "DeviceInformation", "Bulk Sync Hardware & OS", queriesXml);
+                    await QueueCommandOnly(dev.UDID, "SecurityInfo", "Bulk Sync Security Info", "");
+                    break;
+                case "push-pppc":
+                    var pppcB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(MdmService.BuildPppcProfileXml()));
+                    await QueueCommandOnly(dev.UDID, "InstallProfile", "Bulk Push PPPC Permissions", $"<key>Payload</key><data>{pppcB64}</data>");
+                    break;
+                case "push-filevault":
+                    var fvB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(MdmService.BuildFileVaultProfileXml()));
+                    await QueueCommandOnly(dev.UDID, "InstallProfile", "Bulk Enforce FileVault", $"<key>Payload</key><data>{fvB64}</data>");
+                    break;
+                case "refresh-profiles":
+                    await QueueCommandOnly(dev.UDID, "ProfileList", "Bulk Refresh Installed Profiles", "");
+                    break;
+                case "check-updates":
+                    await QueueCommandOnly(dev.UDID, "AvailableOSUpdates", "Bulk Check macOS Updates", "");
+                    break;
+                case "install-updates":
+                    var updXml = "<key>Updates</key><array><dict><key>InstallAction</key><string>InstallASAP</string></dict></array>";
+                    await QueueCommandOnly(dev.UDID, "ScheduleOSUpdate", "Bulk Install macOS Updates", updXml);
+                    break;
+                default:
+                    return BadRequest($"Unsupported bulk action: {request.Action}");
+            }
+
+            var cfg = await GetOrCreateConfig(db, dev.OrganizationID);
+            if (cfg != null)
+            {
+                var (ok, _) = await _mdmService.SendApnsWakeupAsync(cfg, dev);
+                if (ok) pushedCount++;
+            }
+        }
+
+        return Ok(new
+        {
+            queued = devices.Count,
+            pushed = pushedCount > 0,
+            message = $"Queued bulk '{action}' for {devices.Count} Mac(s) ({pushedCount} APNs push sent)."
+        });
+    }
+
+    [HttpGet("manifest/{token}.plist")]
+    [AllowAnonymous]
+    public IActionResult GetSoftwareManifest(string token)
+    {
+        try
+        {
+            var padded = token.Replace('-', '+').Replace('_', '/');
+            switch (padded.Length % 4)
+            {
+                case 2: padded += "=="; break;
+                case 3: padded += "="; break;
+            }
+            var json = Encoding.UTF8.GetString(Convert.FromBase64String(padded));
+            var req = System.Text.Json.JsonSerializer.Deserialize<MdmInstallAppRequest>(
+                json,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (req == null || string.IsNullOrWhiteSpace(req.PkgUrl))
+            {
+                return NotFound();
+            }
+
+            var plistXml = MdmService.BuildSoftwareManifestPlist(
+                req.PkgUrl,
+                req.Title ?? "Managed Package",
+                req.BundleId ?? "com.zepwire.pkg.managed",
+                req.BundleVersion ?? "1.0",
+                req.Sha256);
+            return Content(plistXml, "application/xml", Encoding.UTF8);
+        }
+        catch
+        {
+            return NotFound();
+        }
+    }
+
+    [HttpPost("devices/install-app")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> InstallApplication([FromBody] MdmInstallAppRequest request)
+    {
+        if (request?.Udids == null || request.Udids.Count == 0)
+        {
+            return BadRequest("Select at least one Mac.");
+        }
+        if (string.IsNullOrWhiteSpace(request.PkgUrl) || !Uri.TryCreate(request.PkgUrl.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return BadRequest("A valid HTTPS URL to a signed .pkg installer is required.");
+        }
+
+        using var db = _appDbFactory.GetContext();
+        var devices = await db.MdmDevices
+            .Where(d => request.Udids.Contains(d.UDID) && d.Status == "Enrolled")
+            .ToListAsync();
+        if (devices.Count == 0) return BadRequest("No enrolled Macs selected.");
+
+        var bundleId = request.BundleId;
+        var bundleVersion = request.BundleVersion;
+        var title = request.Title;
+        if (string.IsNullOrWhiteSpace(bundleId))
+        {
+            var (detectedId, detectedVer, detectedTitle) = await MdmService.TryExtractPkgMetadataAsync(request.PkgUrl.Trim());
+            if (!string.IsNullOrWhiteSpace(detectedId)) bundleId = detectedId;
+            if (string.IsNullOrWhiteSpace(bundleVersion) && !string.IsNullOrWhiteSpace(detectedVer)) bundleVersion = detectedVer;
+            if (string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(detectedTitle)) title = detectedTitle;
+        }
+
+        var manifestPayload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            pkgUrl = request.PkgUrl.Trim(),
+            title,
+            bundleId,
+            bundleVersion,
+            sha256 = request.Sha256
+        });
+        var token = Convert.ToBase64String(Encoding.UTF8.GetBytes(manifestPayload))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+
+        var scheme = Request.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? Request.Scheme;
+        var host = Request.Headers["X-Forwarded-Host"].FirstOrDefault() ?? Request.Host.Value;
+        var manifestUrl = $"{scheme}://{host}/api/Mdm/manifest/{token}.plist";
+        var extraXml = MdmService.BuildInstallApplicationCommandExtraXml(manifestUrl);
+
+        var label = $"Install PKG: {(string.IsNullOrWhiteSpace(request.Title) ? uri.Segments.LastOrDefault() : request.Title!.Trim())}";
+        int pushedCount = 0;
+
+        foreach (var dev in devices)
+        {
+            await QueueCommandOnly(dev.UDID, "InstallApplication", label, extraXml);
+            var cfg = await GetOrCreateConfig(db, dev.OrganizationID);
+            if (cfg != null)
+            {
+                var (ok, _) = await _mdmService.SendApnsWakeupAsync(cfg, dev);
+                if (ok) pushedCount++;
+            }
+        }
+
+        return Ok(new
+        {
+            queued = devices.Count,
+            pushed = pushedCount > 0,
+            message = $"Queued InstallApplication for {devices.Count} Mac(s) ({pushedCount} APNs push sent)."
+        });
+    }
+
+    private static string? BuildTemplateExtraXml(MdmPolicyTemplate template)
+    {
+        try
+        {
+            var type = (template.PolicyType ?? "security").ToLowerInvariant();
+            string xml;
+            if (type == "security")
+            {
+                var req = System.Text.Json.JsonSerializer.Deserialize<MdmSecurityPolicyRequest>(
+                    template.PayloadJson,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new MdmSecurityPolicyRequest();
+                xml = MdmService.BuildSecurityProfileXml(
+                    req.EnableFirewall,
+                    req.EnableStealthMode,
+                    req.EnforceGatekeeper,
+                    req.MinPasscodeLength,
+                    req.MaxInactivityMinutes,
+                    req.LockAgentLoginItem);
+            }
+            else if (type == "restrictions")
+            {
+                var req = System.Text.Json.JsonSerializer.Deserialize<MdmRestrictionsRequest>(
+                    template.PayloadJson,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new MdmRestrictionsRequest();
+                xml = MdmService.BuildRestrictionsProfileXml(
+                    req.AllowAirDrop,
+                    req.AllowCloudDocumentSync,
+                    req.AllowCamera,
+                    req.AllowSafariAutoFill,
+                    req.OsUpdateDeferralDays);
+            }
+            else if (type == "wifi")
+            {
+                var req = System.Text.Json.JsonSerializer.Deserialize<MdmWifiProfileRequest>(
+                    template.PayloadJson,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new MdmWifiProfileRequest();
+                if (string.IsNullOrWhiteSpace(req.Ssid)) return null;
+                xml = MdmService.BuildWifiProfileXml(req.Ssid, req.EncryptionType, req.Password, req.AutoJoin, req.IsHidden);
+            }
+            else if (type == "custom")
+            {
+                var obj = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(template.PayloadJson);
+                if (obj != null && obj.TryGetValue("base64", out var b64) && !string.IsNullOrWhiteSpace(b64))
+                {
+                    return $"<key>Payload</key><data>{b64}</data>";
+                }
+                return null;
+            }
+            else
+            {
+                return null;
+            }
+
+            var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(xml));
+            return $"<key>Payload</key><data>{encoded}</data>";
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     [HttpPost("devices/{udid}/lock")]
@@ -410,6 +879,276 @@ public class MdmController : ControllerBase
             await db.SaveChangesAsync();
         }
         return res;
+    }
+
+    [HttpPost("devices/{udid}/refresh-users")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    public async Task<IActionResult> RefreshUsers(string udid)
+    {
+        return await QueueAndWake(udid, "UserList", "Refresh Local User Accounts", "");
+    }
+
+    [HttpPost("devices/{udid}/unlock-user")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> UnlockUserAccount(string udid, [FromBody] MdmUnlockUserRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request?.UserName))
+        {
+            return BadRequest("Username is required.");
+        }
+        var userName = request.UserName.Trim();
+        var extraXml = $"<key>UserName</key><string>{SecurityElement.Escape(userName)}</string>";
+        return await QueueAndWake(udid, "UnlockUserAccount", $"Unlock User Account: {userName}", extraXml);
+    }
+
+    [HttpPost("devices/{udid}/create-user")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> CreateLocalUser(string udid, [FromBody] MdmCreateLocalUserRequest request)
+    {
+        var userName = (request?.UserName ?? string.Empty).Trim();
+        var fullName = (request?.FullName ?? string.Empty).Trim();
+        var password = request?.Password ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(userName) || !System.Text.RegularExpressions.Regex.IsMatch(userName, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        {
+            return BadRequest("Username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
+        }
+        if (string.IsNullOrEmpty(password))
+        {
+            return BadRequest("Password is required.");
+        }
+
+        static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+        var adminFlag = request!.IsAdmin ? " -admin" : string.Empty;
+        var display = string.IsNullOrWhiteSpace(fullName) ? userName : fullName;
+        var bashCmd = $"sysadminctl -addUser {ShQuote(userName)} -fullName {ShQuote(display)} -password {ShQuote(password)}{adminFlag}";
+
+        var (ok, output, err) = await RunBashOnLinkedAgentAsync(udid, bashCmd);
+        if (!ok)
+        {
+            return BadRequest(err ?? "Failed to create user via Zepwire Agent.");
+        }
+
+        await QueueAndWake(udid, "UserList", "Refresh Local User Accounts", "");
+        return Ok(new { message = $"Created local {(request.IsAdmin ? "admin" : "standard")} account '{userName}'.", output });
+    }
+
+    [HttpPost("devices/{udid}/reset-password")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> ResetLocalUserPassword(string udid, [FromBody] MdmResetUserPasswordRequest request)
+    {
+        var userName = (request?.UserName ?? string.Empty).Trim();
+        var newPassword = request?.NewPassword ?? string.Empty;
+        var adminUser = (request?.AdminUser ?? string.Empty).Trim();
+        var adminPassword = request?.AdminPassword ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(userName) || !System.Text.RegularExpressions.Regex.IsMatch(userName, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        {
+            return BadRequest("Username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
+        }
+        if (string.IsNullOrEmpty(newPassword))
+        {
+            return BadRequest("New password is required.");
+        }
+
+        static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+        string bashCmd;
+        if (!string.IsNullOrWhiteSpace(adminUser) && !string.IsNullOrEmpty(adminPassword))
+        {
+            bashCmd = $"sysadminctl -resetPasswordFor {ShQuote(userName)} -newPassword {ShQuote(newPassword)} -adminUser {ShQuote(adminUser)} -adminPassword {ShQuote(adminPassword)}";
+        }
+        else
+        {
+            bashCmd = $"dscl . -passwd /Users/{ShQuote(userName)} {ShQuote(newPassword)}";
+        }
+
+        var (ok, output, err) = await RunBashOnLinkedAgentAsync(udid, bashCmd);
+        if (!ok)
+        {
+            return BadRequest(err ?? "Failed to reset password via Zepwire Agent.");
+        }
+
+        return Ok(new { message = $"Password updated for '{userName}'.", output });
+    }
+
+    [HttpPost("devices/{udid}/refresh-apps")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    public async Task<IActionResult> RefreshApps(string udid)
+    {
+        return await QueueAndWake(udid, "InstalledApplicationList", "Query Installed Applications");
+    }
+
+    [HttpPost("devices/{udid}/remove-app")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> RemoveApp(string udid, [FromBody] MdmRemoveAppRequest request)
+    {
+        var identifier = (request?.Identifier ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(identifier))
+        {
+            return BadRequest("Application bundle identifier is required.");
+        }
+
+        var safeId = System.Security.SecurityElement.Escape(identifier) ?? identifier;
+        var extraXml = $"<key>Identifier</key><string>{safeId}</string>";
+        return await QueueAndWake(udid, "RemoveApplication", $"Remove Application: {identifier}", extraXml);
+    }
+
+    [HttpPost("devices/{udid}/refresh-certs")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    public async Task<IActionResult> RefreshCerts(string udid)
+    {
+        return await QueueAndWake(udid, "CertificateList", "Query Installed Certificates");
+    }
+
+    [HttpPost("devices/{udid}/shutdown")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> ShutdownDevice(string udid)
+    {
+        return await QueueAndWake(udid, "ShutDownDevice", "Shut Down Device");
+    }
+
+    [HttpPost("devices/{udid}/activation-lock-bypass")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> RequestActivationLockBypass(string udid)
+    {
+        return await QueueAndWake(udid, "ActivationLockBypassCode", "Retrieve Activation Lock Bypass Code");
+    }
+
+    [HttpPost("devices/{udid}/push-vpn")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> PushVpnProfile(string udid, [FromBody] MdmVpnProfileRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request?.ServerAddress))
+        {
+            return BadRequest("VPN Server Address is required.");
+        }
+
+        var xml = MdmService.BuildVpnProfileXml(
+            request.Name,
+            request.ServerAddress,
+            request.RemoteIdentifier,
+            request.LocalIdentifier,
+            request.SharedSecret);
+        var profileB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(xml));
+        var extraXml = $"<key>Payload</key><data>{profileB64}</data>";
+        var label = string.IsNullOrWhiteSpace(request.Name) ? "Zepwire VPN" : request.Name.Trim();
+        return await QueueAndWake(udid, "InstallProfile", $"Push VPN Profile ({label})", extraXml);
+    }
+
+    [HttpPost("devices/{udid}/push-proxy")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> PushHttpProxyProfile(string udid, [FromBody] MdmHttpProxyRequest request)
+    {
+        var isAuto = string.Equals(request?.ProxyType?.Trim(), "Auto", StringComparison.OrdinalIgnoreCase);
+        if (isAuto && string.IsNullOrWhiteSpace(request?.PacUrl))
+        {
+            return BadRequest("PAC URL is required for Auto proxy mode.");
+        }
+        if (!isAuto && string.IsNullOrWhiteSpace(request?.ProxyServer))
+        {
+            return BadRequest("Proxy Server is required for Manual proxy mode.");
+        }
+
+        var xml = MdmService.BuildHttpProxyProfileXml(
+            request?.ProxyType ?? "Manual",
+            request?.ProxyServer,
+            request?.ProxyPort,
+            request?.PacUrl);
+        var profileB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(xml));
+        var extraXml = $"<key>Payload</key><data>{profileB64}</data>";
+        return await QueueAndWake(udid, "InstallProfile", $"Push Global HTTP Proxy ({(isAuto ? "Auto PAC" : "Manual")})", extraXml);
+    }
+
+    private async Task<(bool Ok, string? Output, string? Error)> RunBashOnLinkedAgentAsync(string mdmUdid, string command)
+    {
+        using var db = _appDbFactory.GetContext();
+        var mdmDevice = await db.MdmDevices.FindAsync(mdmUdid);
+        if (mdmDevice == null) return (false, null, "MDM device not found.");
+
+        var orgDevices = await db.Devices
+            .Where(d => d.OrganizationID == mdmDevice.OrganizationID)
+            .ToListAsync();
+
+        var linkedDevice = orgDevices.FirstOrDefault(d =>
+            (!string.IsNullOrWhiteSpace(mdmDevice.SerialNumber) &&
+             string.Equals(d.SerialNumber, mdmDevice.SerialNumber, StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(mdmDevice.DeviceName) &&
+             string.Equals(d.DeviceName, mdmDevice.DeviceName, StringComparison.OrdinalIgnoreCase)));
+
+        if (linkedDevice == null)
+        {
+            return (false, null, "No Zepwire Agent record matched this Mac. Install Zepwire Agent to run local user creation or password resets.");
+        }
+
+        if (!_serviceSessionCache.TryGetByDeviceId(linkedDevice.ID, out var onlineDev) ||
+            !_serviceSessionCache.TryGetConnectionId(onlineDev.ID, out var connectionId) ||
+            string.IsNullOrWhiteSpace(connectionId))
+        {
+            return (false, null, $"Zepwire Agent on '{linkedDevice.DeviceName ?? linkedDevice.ID}' is currently offline.");
+        }
+
+        var requestId = Guid.NewGuid().ToString();
+        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes));
+        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AgentHub.ApiScriptCompletions.TryAdd(requestId, tcs);
+
+        try
+        {
+            await _agentHubContext.Clients.Client(connectionId).ExecuteCommandFromApi(
+                ScriptingShell.Bash,
+                authToken,
+                requestId,
+                command,
+                User?.Identity?.Name ?? "Zepwire MDM");
+
+            string? commandId = null;
+            var timeout = DateTime.UtcNow.AddSeconds(25);
+            while (DateTime.UtcNow < timeout)
+            {
+                if (tcs.Task.IsCompleted)
+                {
+                    commandId = tcs.Task.Result;
+                    break;
+                }
+                commandId = await _distributedCache.GetStringAsync($"api_script_completion_{requestId}");
+                if (!string.IsNullOrEmpty(commandId)) break;
+                await Task.Delay(150);
+            }
+
+            if (string.IsNullOrEmpty(commandId))
+            {
+                return (false, null, "Timed out waiting for Zepwire Agent response.");
+            }
+
+            var res = await _dataService.GetScriptResult(commandId, mdmDevice.OrganizationID ?? string.Empty);
+            if (!res.IsSuccess)
+            {
+                return (true, "Command executed.", null);
+            }
+            var errOut = string.Join("\n", res.Value.ErrorOutput ?? Array.Empty<string>()).Trim();
+            var stdOut = string.Join("\n", res.Value.StandardOutput ?? Array.Empty<string>()).Trim();
+            if (!string.IsNullOrEmpty(errOut) && string.IsNullOrEmpty(stdOut) &&
+                (errOut.Contains("error", StringComparison.OrdinalIgnoreCase) || errOut.Contains("failed", StringComparison.OrdinalIgnoreCase)))
+            {
+                return (false, stdOut, errOut);
+            }
+            return (true, stdOut, null);
+        }
+        finally
+        {
+            AgentHub.ApiScriptCompletions.TryRemove(requestId, out _);
+        }
     }
 
     [HttpPost("devices/{udid}/refresh-profiles")]
@@ -684,6 +1423,19 @@ public class MdmController : ControllerBase
                         var profileB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(MdmService.BuildPppcProfileXml()));
                         await QueueCommandOnly(udid, "InstallProfile", "Auto-Push Full Disk Access & Accessibility (PPPC)", $"<key>Payload</key><data>{profileB64}</data>");
                         await QueueCommandOnly(udid, "ProfileList", "Refresh Installed Profiles", "");
+
+                        var autoTemplates = await db.MdmPolicyTemplates
+                            .Where(t => t.AutoApplyOnEnroll && (t.OrganizationID == device.OrganizationID || t.OrganizationID == null))
+                            .ToListAsync();
+                        foreach (var tpl in autoTemplates)
+                        {
+                            var extra = BuildTemplateExtraXml(tpl);
+                            if (extra != null)
+                            {
+                                await QueueCommandOnly(udid, "InstallProfile", $"Auto-Apply Template: {tpl.Name}", extra);
+                            }
+                        }
+
                         if (cfg != null)
                         {
                             _ = _mdmService.SendApnsWakeupAsync(cfg, device);
@@ -758,6 +1510,14 @@ public class MdmController : ControllerBase
                                 if (qr.TryGetValue("BuildVersion", out var bv)) device.BuildVersion = bv?.ToString();
                                 if (qr.TryGetValue("ModelName", out var mn)) device.ModelName = mn?.ToString();
                                 if (qr.TryGetValue("Model", out var m)) device.Model = m?.ToString();
+                                if (qr.TryGetValue("AvailableDeviceCapacity", out var adc) && double.TryParse(adc?.ToString(), out var adcVal))
+                                    device.AvailableDeviceCapacityGb = Math.Round(adcVal, 1);
+                                if (qr.TryGetValue("DeviceCapacity", out var dc) && double.TryParse(dc?.ToString(), out var dcVal))
+                                    device.TotalDeviceCapacityGb = Math.Round(dcVal, 1);
+                                if (qr.TryGetValue("IsSupervised", out var sup) && sup is bool bSup)
+                                    device.IsSupervised = bSup;
+                                if (qr.TryGetValue("IsActivationLockManageable", out var alm) && alm is bool bAlm)
+                                    device.ActivationLockManageable = bAlm;
                             }
 
                             if (dict.TryGetValue("SecurityInfo", out var siObj) && siObj is Dictionary<string, object?> si)
@@ -769,6 +1529,10 @@ public class MdmController : ControllerBase
                                 if (si.TryGetValue("FDE_PersonalRecoveryKey", out var prk) && prk != null)
                                 {
                                     device.FileVaultRecoveryKey = prk.ToString();
+                                }
+                                if (si.TryGetValue("SystemIntegrityProtectionEnabled", out var sip) && sip is bool bSip)
+                                {
+                                    device.SipEnabled = bSip;
                                 }
                             }
 
@@ -801,6 +1565,66 @@ public class MdmController : ControllerBase
                                     })
                                     .ToList();
                                 device.AvailableUpdatesJson = System.Text.Json.JsonSerializer.Serialize(updates);
+                            }
+
+                            if (dict.TryGetValue("Users", out var usersObj) && usersObj is List<object?> ul)
+                            {
+                                var users = ul
+                                    .OfType<Dictionary<string, object?>>()
+                                    .Select(u => new
+                                    {
+                                        userName = u.TryGetValue("UserName", out var un) ? un?.ToString() : "",
+                                        fullName = u.TryGetValue("FullName", out var fn) ? fn?.ToString() : "",
+                                        uid = u.TryGetValue("UID", out var uidObj) ? uidObj?.ToString() : "",
+                                        isLoggedIn = u.TryGetValue("IsLoggedIn", out var ili) && ili is bool bLi && bLi,
+                                        hasSecureToken = u.TryGetValue("HasSecureToken", out var hst) && hst is bool bSt && bSt,
+                                        mobileAccount = u.TryGetValue("MobileAccount", out var ma) && ma is bool bMa && bMa
+                                    })
+                                    .Where(u => !string.IsNullOrWhiteSpace(u.userName))
+                                    .ToList();
+                                device.UsersJson = System.Text.Json.JsonSerializer.Serialize(users);
+                            }
+
+                            if (dict.TryGetValue("InstalledApplicationList", out var ialObj) && ialObj is List<object?> ial)
+                            {
+                                var apps = ial
+                                    .OfType<Dictionary<string, object?>>()
+                                    .Select(a => new
+                                    {
+                                        identifier = a.TryGetValue("Identifier", out var idObj) ? idObj?.ToString() : "",
+                                        name = a.TryGetValue("Name", out var nObj) ? nObj?.ToString() : "",
+                                        shortVersion = a.TryGetValue("ShortVersion", out var svObj) ? svObj?.ToString() : "",
+                                        version = a.TryGetValue("Version", out var vObj) ? vObj?.ToString() : "",
+                                        bundleSize = a.TryGetValue("BundleSize", out var bsObj) && long.TryParse(bsObj?.ToString(), out var bsz) ? bsz : 0L,
+                                        isValidated = a.TryGetValue("IsValidated", out var ivObj) && ivObj is bool bIv && bIv,
+                                        installing = a.TryGetValue("Installing", out var insObj) && insObj is bool bIns && bIns
+                                    })
+                                    .Where(a => !string.IsNullOrWhiteSpace(a.identifier) || !string.IsNullOrWhiteSpace(a.name))
+                                    .ToList();
+                                device.InstalledAppsJson = System.Text.Json.JsonSerializer.Serialize(apps);
+                            }
+
+                            if (dict.TryGetValue("CertificateList", out var clObj) && clObj is List<object?> cl)
+                            {
+                                var certs = cl
+                                    .OfType<Dictionary<string, object?>>()
+                                    .Select(c => new
+                                    {
+                                        commonName = c.TryGetValue("CommonName", out var cnObj) ? cnObj?.ToString() : "",
+                                        isIdentity = c.TryGetValue("IsIdentity", out var iiObj) && iiObj is bool bIi && bIi
+                                    })
+                                    .Where(c => !string.IsNullOrWhiteSpace(c.commonName))
+                                    .ToList();
+                                device.InstalledCertsJson = System.Text.Json.JsonSerializer.Serialize(certs);
+                            }
+
+                            if (dict.TryGetValue("ActivationLockBypassCode", out var albcObj) && albcObj != null)
+                            {
+                                var code = albcObj.ToString();
+                                if (!string.IsNullOrWhiteSpace(code))
+                                {
+                                    device.ActivationLockBypassCode = code.Length > 200 ? code[..200] : code;
+                                }
                             }
                         }
                     }

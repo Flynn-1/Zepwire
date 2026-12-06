@@ -448,27 +448,37 @@ public class ClientDownloadsController : ControllerBase
         var allBytes = await FileIO.ReadAllBytesAsync(binPath);
         var serverUrl = await GetServerUrl();
 
-        // Convert the beginning of the file to string to search for marker
-        var textContent = Encoding.UTF8.GetString(allBytes);
-        var markerIndex = textContent.IndexOf("::tar::$");
+        // Find \n::tar::$\r\n or \n::tar::$\n directly in raw bytes so binary payload is untouched
+        var markerCrLf = Encoding.ASCII.GetBytes("\n::tar::$\r\n");
+        var markerLf = Encoding.ASCII.GetBytes("\n::tar::$\n");
+
+        static (int Index, int Length) FindMarker(byte[] bytes, byte[] crLf, byte[] lf)
+        {
+            var span = bytes.AsSpan();
+            var idx = span.IndexOf(crLf);
+            if (idx >= 0) return (idx, crLf.Length);
+            idx = span.IndexOf(lf);
+            return (idx, lf.Length);
+        }
+
+        var (markerIndex, markerLength) = FindMarker(allBytes, markerCrLf, markerLf);
 
         if (markerIndex < 0)
         {
-            // Fallback: return unpatched binary file
             return File(allBytes, "application/octet-stream", fileName);
         }
 
-        // Split text header and binary payload
-        var headerText = textContent.Substring(0, markerIndex);
-        var payloadMarkerBytes = Encoding.UTF8.GetBytes("::tar::$\n");
-        var headerByteCount = Encoding.UTF8.GetByteCount(headerText) + payloadMarkerBytes.Length;
+        var headerText = Encoding.UTF8.GetString(allBytes, 0, markerIndex)
+            .TrimStart('\uFEFF')
+            .Replace("\r\n", "\n")
+            .Replace("\r", "\n");
 
-        // Replace HostName and Organization in header
         headerText = headerText.Replace("HostName=\"\"", $"HostName=\"{serverUrl}\"");
         headerText = headerText.Replace("Organization=\"\"", $"Organization=\"{organizationId}\"");
 
-        var modifiedHeaderBytes = Encoding.UTF8.GetBytes(headerText + "::tar::$\n");
-        var payloadByteLength = allBytes.Length - headerByteCount;
+        var modifiedHeaderBytes = Encoding.UTF8.GetBytes(headerText + "\n::tar::$\n");
+        var payloadStart = markerIndex + markerLength;
+        var payloadByteLength = allBytes.Length - payloadStart;
 
         if (payloadByteLength <= 0)
         {
@@ -477,7 +487,7 @@ public class ClientDownloadsController : ControllerBase
 
         var resultBytes = new byte[modifiedHeaderBytes.Length + payloadByteLength];
         Buffer.BlockCopy(modifiedHeaderBytes, 0, resultBytes, 0, modifiedHeaderBytes.Length);
-        Buffer.BlockCopy(allBytes, headerByteCount, resultBytes, modifiedHeaderBytes.Length, payloadByteLength);
+        Buffer.BlockCopy(allBytes, payloadStart, resultBytes, modifiedHeaderBytes.Length, payloadByteLength);
 
         return File(resultBytes, "application/octet-stream", fileName);
     }

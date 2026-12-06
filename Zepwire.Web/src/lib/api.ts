@@ -1752,6 +1752,172 @@ export const api = {
     }
   },
 
+  // ── Apple MDM ───────────────────────────────────────────────────────────
+  async getMdmConfig(organizationId?: string): Promise<any> {
+    const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : '';
+    const res = await fetch(`${API_URL}/api/Mdm/config${query}`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to load MDM configuration');
+    return await res.json();
+  },
+
+  async uploadMdmPushCert(file: File, password: string, organizationId?: string): Promise<any> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('password', password);
+    const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : '';
+    const opts = getFetchOptions('POST');
+    delete (opts.headers as any)['Content-Type'];
+    const res = await fetch(`${API_URL}/api/Mdm/config/push-cert${query}`, {
+      ...opts,
+      body: formData,
+    });
+    if (!res.ok) throw new Error(await res.text() || 'Failed to upload APNs push certificate');
+    return await res.json();
+  },
+
+  async getMdmDevices(organizationId?: string): Promise<any[]> {
+    const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : '';
+    const res = await fetch(`${API_URL}/api/Mdm/devices${query}`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to load MDM devices');
+    const data = await res.json();
+    return Array.isArray(data) ? data : (data.$values || []);
+  },
+
+  async getMdmDeviceCommands(udid: string): Promise<any[]> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/commands`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to load MDM command history');
+    const data = await res.json();
+    return Array.isArray(data) ? data : (data.$values || []);
+  },
+
+  async pushMdmPppc(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/push-pppc`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to push PPPC permissions');
+    return await res.json();
+  },
+
+  async pushMdmFileVault(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/push-filevault`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to push FileVault policy');
+    return await res.json();
+  },
+
+  async pushMdmCustomProfile(udid: string, file: File): Promise<any> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const opts = getFetchOptions('POST');
+    delete (opts.headers as any)['Content-Type'];
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/push-custom-profile`, {
+      ...opts,
+      body: formData,
+    });
+    if (!res.ok) throw new Error(await res.text() || 'Failed to push custom profile');
+    return await res.json();
+  },
+
+  async syncMdmDevice(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/sync`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to sync MDM device');
+    return await res.json();
+  },
+
+  async lockMdmDevice(udid: string, pin: string, message?: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/lock`, getFetchOptions('POST', { Pin: pin, Message: message || '' }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to lock MDM device');
+    return await res.json();
+  },
+
+  async restartMdmDevice(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/restart`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to restart MDM device');
+    return await res.json();
+  },
+
+  async eraseMdmDevice(udid: string, pin: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/erase`, getFetchOptions('POST', { Pin: pin }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to erase MDM device');
+    return await res.json();
+  },
+
+  async disenrollMdmDevice(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/disenroll`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to disenroll MDM device');
+    return await res.json();
+  },
+
+  async deleteMdmDevice(udid: string): Promise<void> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}`, getFetchOptions('DELETE'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to delete MDM device record');
+  },
+
+  async updateMdmSettings(autoPushPppcOnEnroll: boolean, organizationId?: string): Promise<any> {
+    const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : '';
+    const res = await fetch(`${API_URL}/api/Mdm/config/settings${query}`, getFetchOptions('POST', { AutoPushPppcOnEnroll: autoPushPppcOnEnroll }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to update MDM settings');
+    return await res.json();
+  },
+
+  async refreshMdmProfiles(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/refresh-profiles`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to refresh installed profiles');
+    return await res.json();
+  },
+
+  async removeMdmProfile(udid: string, identifier: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/remove-profile`, getFetchOptions('POST', { Identifier: identifier }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to remove profile');
+    return await res.json();
+  },
+
+  async checkMdmUpdates(udid: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/check-updates`, getFetchOptions('POST', {}));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to check macOS updates');
+    return await res.json();
+  },
+
+  async installMdmUpdates(udid: string, productKey?: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/install-updates`, getFetchOptions('POST', { ProductKey: productKey || '' }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to schedule macOS updates');
+    return await res.json();
+  },
+
+  async pushMdmSecurityPolicy(udid: string, policy: {
+    enableFirewall: boolean;
+    enableStealthMode: boolean;
+    enforceGatekeeper: boolean;
+    minPasscodeLength: number;
+    maxInactivityMinutes: number;
+    lockAgentLoginItem: boolean;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/push-security`, getFetchOptions('POST', policy));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to push security policy');
+    return await res.json();
+  },
+
+  async pushMdmRestrictions(udid: string, policy: {
+    allowAirDrop: boolean;
+    allowCloudDocumentSync: boolean;
+    allowCamera: boolean;
+    allowSafariAutoFill: boolean;
+    osUpdateDeferralDays: number;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/push-restrictions`, getFetchOptions('POST', policy));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to push restrictions policy');
+    return await res.json();
+  },
+
+  async pushMdmWifi(udid: string, wifi: {
+    ssid: string;
+    encryptionType: string;
+    password: string;
+    autoJoin: boolean;
+    isHidden: boolean;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/push-wifi`, getFetchOptions('POST', wifi));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to push Wi-Fi profile');
+    return await res.json();
+  },
+
   async getServices(deviceId: string, signal?: AbortSignal): Promise<any[]> {
     const options = { ...getFetchOptions('GET'), ...(signal ? { signal } : {}) };
     const res = await fetch(`${API_URL}/api/Services/${deviceId}`, options);

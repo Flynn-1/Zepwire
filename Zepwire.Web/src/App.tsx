@@ -53,6 +53,7 @@ const UserManagementView     = lazy(() => import('./components/UserManagementVie
 const SettingsView           = lazy(() => import('./components/SettingsView'));
 const ServerTenantsView      = lazy(() => import('./components/ServerTenantsView'));
 const SelfServiceManagerView = lazy(() => import('./components/SelfServiceManagerView'));
+const MdmView                = lazy(() => import('./components/MdmView'));
 const PatchManagementView    = lazy(() => import('./components/PatchManagementView'));
 const AuditLogsView          = lazy(() => import('./components/AuditLogsView'));
 const ServerLogsView         = lazy(() => import('./components/ServerLogsView'));
@@ -864,6 +865,8 @@ export default function App() {
         );
       case 'self-service-apps':
         return <SelfServiceManagerView adminUser={loggedInUser} />;
+      case 'mdm':
+        return <MdmView adminUser={loggedInUser} />;
       case 'webhooks':
         return <WebhooksView />;
       case 'remediation':

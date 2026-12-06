@@ -613,6 +613,7 @@ services.AddSingleton<IDesktopStreamCache, DesktopStreamCache>();
 services.AddSingleton<IRemoteControlSessionCache, RemoteControlSessionCache>();
 services.AddSingleton<ISystemTime, SystemTime>();
 services.AddSingleton<IAgentHubSessionCache, AgentHubSessionCache>();
+services.AddSingleton<MdmService>();
 services.AddHostedService<RemoteControlSessionCleaner>();
 services.AddHostedService<RemoteControlSessionReconnector>();
 
@@ -653,6 +654,55 @@ try
         db.Database.ExecuteSqlRaw("ALTER TABLE SelfServiceApps ADD COLUMN TargetArchitecture TEXT NULL DEFAULT 'All';");
     }
     catch { /* Column already exists */ }
+    try
+    {
+        db.Database.ExecuteSqlRaw(@"CREATE TABLE IF NOT EXISTS MdmConfigs (
+            ID TEXT PRIMARY KEY,
+            OrganizationID TEXT NULL,
+            PushCertP12Base64 TEXT NULL,
+            PushCertPassword TEXT NULL,
+            PushTopic TEXT NULL,
+            PushCertSubject TEXT NULL,
+            PushCertExpiresAt TEXT NULL,
+            IdentityCaP12Base64 TEXT NULL,
+            IdentityCaPassword TEXT NULL,
+            UpdatedAt TEXT NOT NULL
+        );");
+        db.Database.ExecuteSqlRaw(@"CREATE TABLE IF NOT EXISTS MdmDevices (
+            UDID TEXT PRIMARY KEY,
+            OrganizationID TEXT NULL,
+            SerialNumber TEXT NULL,
+            DeviceName TEXT NULL,
+            ModelName TEXT NULL,
+            Model TEXT NULL,
+            OSVersion TEXT NULL,
+            BuildVersion TEXT NULL,
+            PushMagic TEXT NULL,
+            DeviceTokenBase64 TEXT NULL,
+            UnlockTokenBase64 TEXT NULL,
+            FileVaultEnabled INTEGER NOT NULL DEFAULT 0,
+            FileVaultRecoveryKey TEXT NULL,
+            Status TEXT NOT NULL DEFAULT 'Enrolled',
+            EnrolledAt TEXT NOT NULL,
+            LastCheckIn TEXT NOT NULL
+        );");
+        db.Database.ExecuteSqlRaw(@"CREATE TABLE IF NOT EXISTS MdmCommands (
+            ID TEXT PRIMARY KEY,
+            MdmDeviceUDID TEXT NOT NULL,
+            OrganizationID TEXT NULL,
+            RequestType TEXT NOT NULL,
+            DisplayLabel TEXT NOT NULL,
+            PayloadXml TEXT NOT NULL,
+            Status TEXT NOT NULL DEFAULT 'Pending',
+            ErrorMessage TEXT NULL,
+            CreatedAt TEXT NOT NULL,
+            CompletedAt TEXT NULL
+        );");
+    }
+    catch { /* Tables already exist */ }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmConfigs ADD COLUMN AutoPushPppcOnEnroll INTEGER NOT NULL DEFAULT 1;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN InstalledProfilesJson TEXT NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN AvailableUpdatesJson TEXT NULL;"); } catch { }
 }
 catch (Exception ex)
 {
@@ -702,7 +752,9 @@ app.Use(async (context, next) =>
         var isPublicAuthRoute = path.Equals("/api/Login", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Login/Register", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Login/VerifyResetEmail", StringComparison.OrdinalIgnoreCase) ||
-                                path.Equals("/api/Login/ResetPassword", StringComparison.OrdinalIgnoreCase);
+                                path.Equals("/api/Login/ResetPassword", StringComparison.OrdinalIgnoreCase) ||
+                                path.Equals("/api/Mdm/checkin", StringComparison.OrdinalIgnoreCase) ||
+                                path.Equals("/api/Mdm/server", StringComparison.OrdinalIgnoreCase);
 
         if (!isPublicAuthRoute)
         {

@@ -317,6 +317,8 @@ public class ClientDownloadsController : ControllerBase
                     <dict>
                         <key>Allowed</key>
                         <true/>
+                        <key>CodeRequirement</key>
+                        <string>identifier "com.zepwire.agent"</string>
                         <key>Comment</key>
                         <string>Full Disk Access for Zepwire Agent</string>
                         <key>Identifier</key>
@@ -329,6 +331,8 @@ public class ClientDownloadsController : ControllerBase
                     <dict>
                         <key>Allowed</key>
                         <true/>
+                        <key>CodeRequirement</key>
+                        <string>identifier "com.zepwire.agent"</string>
                         <key>Comment</key>
                         <string>Full Disk Access for Zepwire Agent executable</string>
                         <key>Identifier</key>
@@ -344,6 +348,8 @@ public class ClientDownloadsController : ControllerBase
                     <dict>
                         <key>Allowed</key>
                         <true/>
+                        <key>CodeRequirement</key>
+                        <string>identifier "com.zepwire.agent"</string>
                         <key>Comment</key>
                         <string>Accessibility control for Zepwire Agent</string>
                         <key>Identifier</key>
@@ -359,6 +365,8 @@ public class ClientDownloadsController : ControllerBase
                     <dict>
                         <key>Authorization</key>
                         <string>AllowStandardUserToSetSystemService</string>
+                        <key>CodeRequirement</key>
+                        <string>identifier "com.zepwire.agent"</string>
                         <key>Comment</key>
                         <string>Allow standard users to enable Screen Recording for Zepwire Agent</string>
                         <key>Identifier</key>

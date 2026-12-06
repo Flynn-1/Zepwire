@@ -28,6 +28,7 @@ import {
   Building2,
   Settings,
   LogOut,
+  ShieldCheck,
 } from 'lucide-react';
 import { AdminUser, Asset } from '../types';
 
@@ -117,6 +118,7 @@ export default function Sidebar({
       items: [
         { id: 'dashboard', label: 'Home', icon: Home },
         { id: 'inventory', label: 'Devices', icon: Monitor },
+        { id: 'mdm', label: 'MDM', icon: ShieldCheck },
         { id: 'groups', label: 'Groups', icon: Layers },
         { id: 'software-management', label: 'Software', icon: Package },
         { id: 'deploy', label: 'Deploy', icon: UploadCloud },

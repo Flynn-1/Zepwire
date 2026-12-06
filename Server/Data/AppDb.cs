@@ -53,6 +53,9 @@ public class AppDb : IdentityDbContext
     public DbSet<DeviceSecurityPosture> DeviceSecurityPostures { get; set; } = null!;
     public DbSet<DeviceNetworkDiagnostics> DeviceNetworkDiagnostics { get; set; } = null!;
     public DbSet<QueuedCommand> QueuedCommands { get; set; } = null!;
+    public DbSet<MdmConfig> MdmConfigs { get; set; } = null!;
+    public DbSet<MdmDevice> MdmDevices { get; set; } = null!;
+    public DbSet<MdmCommand> MdmCommands { get; set; } = null!;
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {

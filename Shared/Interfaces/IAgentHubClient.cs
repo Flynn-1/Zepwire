@@ -143,5 +143,6 @@ public interface IAgentHubClient
 
     Task LaunchInteractiveTool(string toolName, bool asSystem = false);
     Task RebootDevice();
+    Task BrandingUpdated();
 }
 

@@ -43,9 +43,9 @@ public class ChatUiService : IChatUiService
         });
     }
 
-    public void ShowChatWindow(string organizationName, StreamWriter writer)
+    public async Task ShowChatWindowAsync(string organizationName, StreamWriter writer)
     {
-        _dispatcher.Post(() =>
+        await _dispatcher.InvokeAsync(() =>
         {
             _chatViewModel = _viewModelFactory.CreateChatWindowViewModel(organizationName, writer);
             var chatWindow = new ChatWindow()
@@ -54,6 +54,10 @@ public class ChatUiService : IChatUiService
             };
 
             chatWindow.Closing += ChatWindow_Closing;
+            if (OperatingSystem.IsMacOS())
+            {
+                Zepwire.Desktop.Native.MacOS.AppKit.ActivateApp(true);
+            }
             _dispatcher.ShowMainWindow(chatWindow);
         });
     }

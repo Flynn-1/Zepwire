@@ -52,11 +52,18 @@ public partial class App : Application
                 try
                 {
                     await FetchBrandingAsync();
+                    var bp = Zepwire.Desktop.Shared.StaticServiceProvider.Instance?.GetService(typeof(IBrandingProvider)) as IBrandingProvider;
+                    if (bp != null)
+                    {
+                        await bp.RefreshAsync();
+                    }
                 }
                 catch { }
                 await Task.Delay(TimeSpan.FromMinutes(15));
             }
         });
+
+        SubscribeToBranding();
 
         if (Mode == AppMode.Tray)
         {
@@ -91,8 +98,7 @@ public partial class App : Application
         {
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
-                desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
-                desktop.MainWindow = new Zepwire.Desktop.UI.Views.ChatWindow();
+                desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             }
             base.OnFrameworkInitializationCompleted();
             return;
@@ -130,41 +136,63 @@ public partial class App : Application
             singleViewPlatform.MainView = new MainView();
         }
 
-        // Apply branding to TrayIcon
+        // Branding subscription already wired above in SubscribeToBranding()
+
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private void SubscribeToBranding()
+    {
         try
         {
             var brandingProvider = Zepwire.Desktop.Shared.StaticServiceProvider.Instance?.GetService(typeof(IBrandingProvider)) as IBrandingProvider;
-            if (brandingProvider != null)
+            if (brandingProvider == null) return;
+
+            brandingProvider.OnBrandingChanged += ApplyBrandingToApp;
+
+            try
             {
-                brandingProvider.OnBrandingChanged += (branding) =>
-                {
-                    if (branding?.Icon != null && branding.Icon.Length > 0)
-                    {
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                        {
-                            try
-                            {
-                                using var ms = new System.IO.MemoryStream(branding.Icon);
-                                var windowIcon = new WindowIcon(ms);
-                                var trayIcons = TrayIcon.GetIcons(this);
-                                if (trayIcons != null && trayIcons.Count > 0)
-                                {
-                                    trayIcons[0].Icon = windowIcon;
-                                    if (!string.IsNullOrWhiteSpace(branding.Product))
-                                    {
-                                        trayIcons[0].ToolTipText = branding.Product;
-                                    }
-                                }
-                            }
-                            catch { }
-                        });
-                    }
-                };
+                ApplyBrandingToApp(brandingProvider.CurrentBranding);
+            }
+            catch
+            {
+                // CurrentBranding not initialized yet; RefreshAsync / OnBrandingChanged will apply it.
             }
         }
         catch { }
+    }
 
-        base.OnFrameworkInitializationCompleted();
+    private void ApplyBrandingToApp(Zepwire.Shared.Entities.BrandingInfo? branding)
+    {
+        if (branding == null) return;
+        Zepwire.Desktop.UI.ViewModels.BrandedViewModelBase.ClearCache();
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (branding.Icon is { Length: > 0 })
+                {
+                    if (OperatingSystem.IsMacOS())
+                    {
+                        Zepwire.Desktop.Native.MacOS.AppKit.SetApplicationIconImage(branding.Icon);
+                    }
+
+                    using var ms = new System.IO.MemoryStream(branding.Icon);
+                    var windowIcon = new WindowIcon(ms);
+                    var trayIcons = TrayIcon.GetIcons(this);
+                    if (trayIcons != null && trayIcons.Count > 0)
+                    {
+                        trayIcons[0].Icon = windowIcon;
+                        if (!string.IsNullOrWhiteSpace(branding.Product))
+                        {
+                            trayIcons[0].ToolTipText = branding.Product;
+                        }
+                    }
+                }
+            }
+            catch { }
+        });
     }
 
 

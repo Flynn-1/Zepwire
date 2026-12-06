@@ -79,14 +79,21 @@ internal class AppStartup : IAppStartup
                 }
             case AppMode.Chat:
                 {
-                    var result = await _dispatcher.StartHeadless();
-                    if (!result.IsSuccess)
+                    Zepwire.Desktop.UI.App.Mode = AppMode.Chat;
+                    _ = Task.Run(async () =>
                     {
-                        return;
-                    }
-                    await _chatHostService
-                        .StartChat(_appState.PipeName, _appState.OrganizationName)
-                        .ConfigureAwait(false);
+                        try
+                        {
+                            await _chatHostService
+                                .StartChat(_appState.PipeName, _appState.OrganizationName)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "Error running chat host service on Linux.");
+                        }
+                    });
+                    _dispatcher.StartClassicDesktop();
                     break;
                 }
             default:

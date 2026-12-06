@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
 using Zepwire.Agent.Interfaces;
 using Zepwire.Agent.Models;
@@ -83,6 +83,10 @@ public class ChatClientService : IChatClientService
                 }
 
                 var pipeName = Guid.NewGuid().ToString();
+                var resolvedPipeName = OperatingSystem.IsWindows()
+                    ? pipeName
+                    : Path.Combine("/tmp", $"zepwire_chat_{pipeName}");
+
                 var procID = await _appLauncher.LaunchChatService(pipeName, senderConnectionID, senderName, orgName, orgId, hubConnection);
 
                 if (procID > 0)
@@ -95,7 +99,7 @@ public class ChatClientService : IChatClientService
                     return;
                 }
 
-                var clientPipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+                var clientPipe = new NamedPipeClientStream(".", resolvedPipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 clientPipe.Connect(15000);
                 if (!clientPipe.IsConnected)
                 {

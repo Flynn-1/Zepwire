@@ -689,6 +689,143 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         return Task.CompletedTask;
     }
 
+    public async Task BrandingUpdated()
+    {
+        try
+        {
+            if (!OperatingSystem.IsMacOS()) return;
+
+            var connInfo = _configService.GetConnectionInfo();
+            if (string.IsNullOrWhiteSpace(connInfo?.Host)) return;
+
+            var baseUrl = connInfo.Host.TrimEnd('/');
+            var url = string.IsNullOrWhiteSpace(connInfo.OrganizationID)
+                ? $"{baseUrl}/api/Branding"
+                : $"{baseUrl}/api/Branding/{Uri.EscapeDataString(connInfo.OrganizationID)}";
+
+            using var handler = new HttpClientHandler();
+            using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+            var json = await http.GetStringAsync(url);
+            var branding = System.Text.Json.JsonSerializer.Deserialize<Zepwire.Shared.Entities.BrandingInfo>(
+                json,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (branding?.Icon is { Length: > 0 })
+            {
+                var tmpPng = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.png";
+                var tmpIconset = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.iconset";
+                var tmpIcns = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.icns";
+
+                try
+                {
+                    await File.WriteAllBytesAsync(tmpPng, branding.Icon);
+                    Directory.CreateDirectory(tmpIconset);
+
+                    var sizes = new (int px, string name)[]
+                    {
+                        (16, "icon_16x16.png"),
+                        (32, "icon_16x16@2x.png"),
+                        (32, "icon_32x32.png"),
+                        (64, "icon_32x32@2x.png"),
+                        (128, "icon_128x128.png"),
+                        (256, "icon_128x128@2x.png"),
+                        (256, "icon_256x256.png"),
+                        (512, "icon_256x256@2x.png"),
+                        (512, "icon_512x512.png"),
+                        (1024, "icon_512x512@2x.png"),
+                    };
+
+                    foreach (var (px, name) in sizes)
+                    {
+                        var outPath = Path.Combine(tmpIconset, name);
+                        using var sips = Process.Start(new ProcessStartInfo
+                        {
+                            FileName = "/usr/bin/sips",
+                            Arguments = $"-z {px} {px} \"{tmpPng}\" --out \"{outPath}\"",
+                            RedirectStandardOutput = true,
+                            RedirectStandardError = true,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        if (sips != null) await sips.WaitForExitAsync();
+                    }
+
+                    using var iconutil = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "/usr/bin/iconutil",
+                        Arguments = $"-c icns \"{tmpIconset}\" -o \"{tmpIcns}\"",
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    if (iconutil != null) await iconutil.WaitForExitAsync();
+
+                    if (File.Exists(tmpIcns))
+                    {
+                        var appBundles = new[]
+                        {
+                            "/Applications/Zepwire Agent.app",
+                            "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app"
+                        };
+
+                        foreach (var appPath in appBundles)
+                        {
+                            if (!Directory.Exists(appPath)) continue;
+                            var resDir = Path.Combine(appPath, "Contents", "Resources");
+                            Directory.CreateDirectory(resDir);
+                            var destIcns = Path.Combine(resDir, "AppIcon.icns");
+                            File.Copy(tmpIcns, destIcns, overwrite: true);
+
+                            using var touch = Process.Start(new ProcessStartInfo
+                            {
+                                FileName = "/usr/bin/touch",
+                                Arguments = $"\"{appPath}\"",
+                                UseShellExecute = false,
+                                CreateNoWindow = true
+                            });
+                            if (touch != null) await touch.WaitForExitAsync();
+
+                            using var lsreg = Process.Start(new ProcessStartInfo
+                            {
+                                FileName = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+                                Arguments = $"-f \"{appPath}\"",
+                                UseShellExecute = false,
+                                CreateNoWindow = true
+                            });
+                            if (lsreg != null) await lsreg.WaitForExitAsync();
+                        }
+                    }
+                }
+                finally
+                {
+                    try { if (File.Exists(tmpPng)) File.Delete(tmpPng); } catch { }
+                    try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
+                    try { if (Directory.Exists(tmpIconset)) Directory.Delete(tmpIconset, true); } catch { }
+                }
+            }
+
+            // Restart Zepwire_Tray so LaunchAgent respawns it with the updated tray & Dock icon immediately
+            try
+            {
+                using var pkill = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "/usr/bin/pkill",
+                    Arguments = "-x Zepwire_Tray",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                if (pkill != null) await pkill.WaitForExitAsync();
+            }
+            catch { }
+
+            _logger.LogInformation("Applied live macOS branding update (AppIcon.icns + Tray).");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to apply live macOS branding update.");
+        }
+    }
+
     public async Task ReinstallAgent()
     {
         try
@@ -1761,6 +1898,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         _hubConnection.On(nameof(InvokeCtrlAltDel), InvokeCtrlAltDel);
         _hubConnection.On<string, bool>(nameof(LaunchInteractiveTool), (toolName, asSystem) => LaunchInteractiveTool(toolName, asSystem));
         _hubConnection.On(nameof(RebootDevice), RebootDevice);
+        _hubConnection.On(nameof(BrandingUpdated), BrandingUpdated);
 
         _hubConnection.On(nameof(DeleteLogs), DeleteLogs);
 

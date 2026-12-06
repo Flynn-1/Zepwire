@@ -1,4 +1,4 @@
-﻿using Zepwire.Desktop.Shared.Abstractions;
+using Zepwire.Desktop.Shared.Abstractions;
 using Microsoft.Extensions.Logging;
 using Zepwire.Shared.Models;
 using System.IO.Pipes;
@@ -27,14 +27,40 @@ public class ChatHostService : IChatHostService
 
     public async Task StartChat(string pipeName, string organizationName)
     {
-        _namedPipeStream = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 10, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var resolvedPipeName = OperatingSystem.IsWindows()
+            ? pipeName
+            : Path.Combine("/tmp", $"zepwire_chat_{pipeName}");
+
+        if (!OperatingSystem.IsWindows() && File.Exists(resolvedPipeName))
+        {
+            try { File.Delete(resolvedPipeName); } catch { }
+        }
+
+        _namedPipeStream = new NamedPipeServerStream(resolvedPipeName, PipeDirection.InOut, 10, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(
+                    resolvedPipeName,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not relax Unix socket permissions for {Pipe}.", resolvedPipeName);
+            }
+        }
+
         _writer = new StreamWriter(_namedPipeStream);
         _reader = new StreamReader(_namedPipeStream);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try
         {
-            _logger.LogInformation("Waiting for chat client to connect via pipe {name}.", pipeName);
+            _logger.LogInformation("Waiting for chat client to connect via pipe {name}.", resolvedPipeName);
             await _namedPipeStream.WaitForConnectionAsync(cts.Token);
         }
         catch (OperationCanceledException)
@@ -46,7 +72,7 @@ public class ChatHostService : IChatHostService
         _logger.LogInformation("Chat client connected.");
         _chatUiService.ChatWindowClosed += OnChatWindowClosed;
 
-        _chatUiService.ShowChatWindow(organizationName, _writer);
+        await _chatUiService.ShowChatWindowAsync(organizationName, _writer);
 
         _ = Task.Run(ReadFromStream);
     }

@@ -18,6 +18,8 @@ public interface IBrandedViewModelBase
 public class BrandedViewModelBase : ObservableObject, IBrandedViewModelBase
 {
     private static BrandingInfo? _brandingInfo;
+
+    public static void ClearCache() => _brandingInfo = null;
     protected readonly ILogger<BrandedViewModelBase> _logger;
     protected readonly IUiDispatcher _dispatcher;
     private readonly IBrandingProvider _brandingProvider;

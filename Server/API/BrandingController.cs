@@ -1,8 +1,11 @@
 using Zepwire.Shared.Extensions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Zepwire.Server.Auth;
+using Zepwire.Server.Hubs;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
+using Zepwire.Shared.Interfaces;
 
 namespace Zepwire.Server.API;
 
@@ -12,13 +15,19 @@ public class BrandingController : ControllerBase
 {
     private readonly IDataService _dataService;
     private readonly ILogger<BrandingController> _logger;
+    private readonly IHubContext<AgentHub, IAgentHubClient> _agentHubContext;
+    private readonly IAgentHubSessionCache _sessionCache;
 
     public BrandingController(
         IDataService dataService,
-        ILogger<BrandingController> logger)
+        ILogger<BrandingController> logger,
+        IHubContext<AgentHub, IAgentHubClient> agentHubContext,
+        IAgentHubSessionCache sessionCache)
     {
         _dataService = dataService;
         _logger = logger;
+        _agentHubContext = agentHubContext;
+        _sessionCache = sessionCache;
     }
 
 
@@ -104,6 +113,7 @@ public class BrandingController : ControllerBase
         }
 
         await _dataService.UpdateBrandingInfo(safeOrgId, productName, iconBytes, primaryColor, secondaryColor);
+        await NotifyOrgAgentsBrandingUpdatedAsync(safeOrgId);
         return Ok();
     }
 
@@ -125,7 +135,30 @@ public class BrandingController : ControllerBase
         }
 
         await _dataService.ResetBranding(safeOrgId);
+        await NotifyOrgAgentsBrandingUpdatedAsync(safeOrgId);
         return Ok();
+    }
+
+    private async Task NotifyOrgAgentsBrandingUpdatedAsync(string orgId)
+    {
+        try
+        {
+            var onlineDevices = _sessionCache.GetAllDevices()
+                .Where(d => string.Equals(d.OrganizationID, orgId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            foreach (var dev in onlineDevices)
+            {
+                if (_sessionCache.TryGetConnectionId(dev.ID, out var connId) && !string.IsNullOrWhiteSpace(connId))
+                {
+                    await _agentHubContext.Clients.Client(connId).BrandingUpdated();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to broadcast BrandingUpdated to agents for org {OrgId}", orgId);
+        }
     }
 
     private async Task<IActionResult?> AuthorizeOrganizationBrandingAdminAsync(string targetOrgId)

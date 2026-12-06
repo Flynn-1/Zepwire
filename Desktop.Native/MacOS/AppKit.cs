@@ -33,6 +33,9 @@ public static class AppKit
     private static extern IntPtr msgSend_ptr(IntPtr receiver, IntPtr selector, IntPtr arg);
 
     [DllImport(ObjCLib, EntryPoint = "objc_msgSend")]
+    private static extern IntPtr msgSend_ptr_nint(IntPtr receiver, IntPtr selector, IntPtr arg1, nint arg2);
+
+    [DllImport(ObjCLib, EntryPoint = "objc_msgSend")]
     private static extern nint msgSend_nint(IntPtr receiver, IntPtr selector);
 
     /// <summary>
@@ -61,6 +64,45 @@ public static class AppKit
             Marshal.FreeHGlobal(strPtr);
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Updates the running macOS application Dock / Cmd+Tab icon from raw image bytes (PNG/JPEG/ICO).
+    /// </summary>
+    public static void SetApplicationIconImage(byte[]? iconBytes)
+    {
+        if (!OperatingSystem.IsMacOS() || iconBytes is not { Length: > 0 }) return;
+
+        IntPtr pinned = IntPtr.Zero;
+        try
+        {
+            var nsDataClass = objc_getClass("NSData");
+            var nsImageClass = objc_getClass("NSImage");
+            var nsAppClass = objc_getClass("NSApplication");
+            if (nsDataClass == IntPtr.Zero || nsImageClass == IntPtr.Zero || nsAppClass == IntPtr.Zero) return;
+
+            pinned = Marshal.AllocHGlobal(iconBytes.Length);
+            Marshal.Copy(iconBytes, 0, pinned, iconBytes.Length);
+
+            var dataWithBytesSel = sel_registerName("dataWithBytes:length:");
+            var nsData = msgSend_ptr_nint(nsDataClass, dataWithBytesSel, pinned, (nint)iconBytes.Length);
+            if (nsData == IntPtr.Zero) return;
+
+            var nsImageAlloc = msgSend(nsImageClass, sel_registerName("alloc"));
+            var nsImage = msgSend_ptr(nsImageAlloc, sel_registerName("initWithData:"), nsData);
+            if (nsImage == IntPtr.Zero) return;
+
+            var nsApp = msgSend(nsAppClass, sel_registerName("sharedApplication"));
+            if (nsApp != IntPtr.Zero)
+            {
+                msgSend_ptr(nsApp, sel_registerName("setApplicationIconImage:"), nsImage);
+            }
+        }
+        catch { }
+        finally
+        {
+            if (pinned != IntPtr.Zero) Marshal.FreeHGlobal(pinned);
+        }
     }
 
     /// <summary>

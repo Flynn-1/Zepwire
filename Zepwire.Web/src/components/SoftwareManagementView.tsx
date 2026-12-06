@@ -644,7 +644,7 @@ export default function SoftwareManagementView({
   };
 
   return (
-    <div className="w-full space-y-4" style={{ color: 'var(--text-primary)' }}>
+    <div className="w-full flex flex-col gap-4 h-[calc(100dvh-6.25rem)] overflow-hidden" style={{ color: 'var(--text-primary)' }}>
       {/* ========================================================================= */}
       {/* UNIFIED TOP BAR: BREADCRUMB & ACTIONS                                     */}
       {/* ========================================================================= */}
@@ -778,7 +778,7 @@ export default function SoftwareManagementView({
       {/* UNIFIED MAIN CONTENT CARD CONTAINER (OVERVIEW & DRILL-DOWN)               */}
       {/* ========================================================================= */}
       <div
-        className="rounded-xl overflow-hidden flex flex-col transition-colors"
+        className="rounded-xl overflow-hidden flex flex-col flex-1 min-h-0 transition-colors"
         style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}
       >
         {/* Filter / Search Bar */}
@@ -964,14 +964,14 @@ export default function SoftwareManagementView({
         {selectedSoftware ? (
           <>
             <div
-              className="overflow-x-auto"
+              className="flex-1 min-h-0 overflow-y-auto overflow-x-auto scroll-edge-y [--fade-y-top:41px]"
               role="region"
               aria-label={`${selectedSoftware.displayName} breakdown`}
               tabIndex={0}
             >
               {detailMode === 'versions' && (
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
+                  <thead className="sticky top-0 z-10 apple-glass-chrome">
                     <tr
                       className="font-mono tabular-nums text-xs font-medium select-none"
                       style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}
@@ -1095,7 +1095,7 @@ export default function SoftwareManagementView({
 
               {detailMode === 'os' && (
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
+                  <thead className="sticky top-0 z-10 apple-glass-chrome">
                     <tr
                       className="font-mono tabular-nums text-xs font-medium select-none"
                       style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}
@@ -1228,7 +1228,7 @@ export default function SoftwareManagementView({
 
               {detailMode === 'devices' && (
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
+                  <thead className="sticky top-0 z-10 apple-glass-chrome">
                     <tr
                       className="font-mono tabular-nums text-xs font-medium select-none"
                       style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}
@@ -1345,9 +1345,9 @@ export default function SoftwareManagementView({
           /* ===================================================================== */
           /* LEVEL 1B: FLEET OS-WISE SOFTWARE BREAKDOWN                            */
           /* ===================================================================== */
-          <div className="overflow-x-auto" role="region" aria-label="Software by operating system" tabIndex={0}>
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto scroll-edge-y [--fade-y-top:41px]" role="region" aria-label="Software by operating system" tabIndex={0}>
             <table className="w-full text-left border-collapse text-xs">
-              <thead>
+              <thead className="sticky top-0 z-10 apple-glass-chrome">
                 <tr
                   className="font-mono tabular-nums text-xs font-medium select-none"
                   style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}
@@ -1409,9 +1409,9 @@ export default function SoftwareManagementView({
           /* LEVEL 1A: FLEET SOFTWARE-WISE OVERVIEW (GROUPED BY APPLICATION)       */
           /* ===================================================================== */
           <>
-            <div className="overflow-x-auto" role="region" aria-label="Fleet software inventory" tabIndex={0}>
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto scroll-edge-y [--fade-y-top:41px]" role="region" aria-label="Fleet software inventory" tabIndex={0}>
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
+                <thead className="sticky top-0 z-10 apple-glass-chrome">
                   <tr
                     className="font-mono tabular-nums text-xs font-medium select-none"
                     style={{ backgroundColor: 'var(--input-bg)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}

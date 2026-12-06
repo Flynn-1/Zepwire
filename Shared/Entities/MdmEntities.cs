@@ -93,6 +93,8 @@ public class MdmDevice
 
     public string? InstalledAppsJson { get; set; }
 
+    public string? ManagedAppsJson { get; set; }
+
     public string? InstalledCertsJson { get; set; }
 
     [StringLength(200)]

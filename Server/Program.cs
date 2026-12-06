@@ -710,6 +710,7 @@ try
     try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN TotalDeviceCapacityGb REAL NULL;"); } catch { }
     try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN UsersJson TEXT NULL;"); } catch { }
     try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN InstalledAppsJson TEXT NULL;"); } catch { }
+    try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN ManagedAppsJson TEXT NULL;"); } catch { }
     try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN InstalledCertsJson TEXT NULL;"); } catch { }
     try { db.Database.ExecuteSqlRaw("ALTER TABLE MdmDevices ADD COLUMN ActivationLockBypassCode TEXT NULL;"); } catch { }
     try

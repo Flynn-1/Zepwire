@@ -373,17 +373,127 @@ select option {
   border-radius: 6px;
 }
 
-/* ── Scrollbar ──────────────────────────────────────────────────── */
-:root {
-  --scrollbar-track: light-dark(#eef1f6, #141720);
-  --scrollbar-thumb: light-dark(#64748b, #8b95a5);
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+/* ── Scrollbar: Globally hidden across entire portal (scrollability preserved) ── */
+html,
+body,
+#root,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-@supports not (scrollbar-color: auto) {
-  .custom-scrollbar::-webkit-scrollbar       { width: 6px; height: 6px; }
-  .custom-scrollbar::-webkit-scrollbar-track { background: var(--scrollbar-track); }
-  .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+#root::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* ── Apple Liquid Glass Floating Chrome ─────────────────────────── */
+.apple-glass-chrome {
+  background-color: color-mix(in srgb, var(--bg-surface) 74%, transparent) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  backdrop-filter: blur(24px) saturate(145%);
+  border-color: color-mix(in srgb, var(--border) 65%, transparent) !important;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .apple-glass-chrome {
+    background-color: var(--bg-surface) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--border) !important;
+  }
+}
+
+/* ── Apple Scroll Edge Diffuser (scroll-driven mask) ────────────── */
+@property --fade-y-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-y-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-x-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-x-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes reveal-fade-y-start {
+  to {
+    --fade-y-start: var(--fade-y-size, 24px);
+  }
+}
+
+@keyframes hide-fade-y-end {
+  from {
+    --fade-y-end: var(--fade-y-size, 24px);
+  }
+}
+
+@keyframes reveal-fade-x-start {
+  to {
+    --fade-x-start: var(--fade-x-size, 24px);
+  }
+}
+
+@keyframes hide-fade-x-end {
+  from {
+    --fade-x-end: var(--fade-x-size, 24px);
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .overflow-y-auto,
+  .scroll-edge-y {
+    --fade-y-size: 36px;
+    --fade-y-top: 0px;
+    scroll-padding-block: 36px;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to bottom, black, transparent) 0 var(--fade-y-top) / 100% var(--fade-y-start) no-repeat no-clip,
+      linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--fade-y-end) no-repeat no-clip;
+    animation: reveal-fade-y-start linear both, hide-fade-y-end linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0 var(--fade-y-size), calc(100% - var(--fade-y-size)) 100%;
+  }
+
+  .overflow-x-auto,
+  .scroll-edge-x {
+    --fade-x-size: 20px;
+    --fade-dir: right;
+    --fade-start-pos: 0;
+    --fade-end-pos: 100%;
+    scroll-padding-inline: 20px;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-x-start) 100% no-repeat no-clip,
+      linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-x-end) 100% no-repeat no-clip;
+    animation: reveal-fade-x-start linear both, hide-fade-x-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-x-size), calc(100% - var(--fade-x-size)) 100%;
+  }
+
+  .overflow-x-auto:dir(rtl),
+  .scroll-edge-x:dir(rtl) {
+    --fade-dir: left;
+    --fade-start-pos: 100%;
+    --fade-end-pos: 0;
+  }
 }
 
 /* ── Semantic status colors — always explicit, not theme-shifted ─── */
@@ -478,17 +588,7 @@ body:has(.login-page-wrapper) {
   transition: background-color 5000s ease-in-out 0s;
 }
 
-/* Custom scrollbar for terminal */
-.terminal-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-.terminal-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.terminal-scroll::-webkit-scrollbar-thumb {
-  background: var(--color-zep-border);
-  border-radius: 4px;
-}
+/* Terminal scroll inherits global hidden scrollbar */
 
 /* ═══════════════════════════════════════════════════════════════════
    GLOBAL NATIVE SELECT & OPTION THEME REACTIVITY

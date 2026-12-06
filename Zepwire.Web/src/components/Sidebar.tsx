@@ -153,8 +153,8 @@ export default function Sidebar({
     <>
       {/* Mobile top header */}
       <header
-        className="md:hidden flex items-center justify-between h-14 px-4 z-30 w-full sticky top-0 border-b shadow-sm"
-        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border)' }}
+        className="md:hidden flex items-center justify-between h-14 px-4 z-30 w-full sticky top-0 border-b shadow-sm apple-glass-chrome"
+        style={{ borderColor: 'var(--border)' }}
       >
         <div className="flex items-center gap-2.5">
           <button
@@ -185,10 +185,10 @@ export default function Sidebar({
         id="sidebar-nav"
         className={`
           fixed left-0 top-0 h-full w-[200px] z-30
-          transition-transform duration-300 md:translate-x-0 flex flex-col
+          transition-transform duration-300 md:translate-x-0 flex flex-col apple-glass-chrome
           ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
         `}
-        style={{ backgroundColor: 'var(--bg-sidebar, var(--bg-surface))', borderRight: '1px solid var(--border)' }}
+        style={{ borderRight: '1px solid var(--border)' }}
         aria-label="Main navigation"
       >
         {/* Brand */}

@@ -980,6 +980,7 @@ public class MdmController : ControllerBase
     [RequiresPermission("inventory:view")]
     public async Task<IActionResult> RefreshApps(string udid)
     {
+        await QueueCommandOnly(udid, "ManagedApplicationList", "Query Managed Applications", "");
         return await QueueAndWake(udid, "InstalledApplicationList", "Query Installed Applications", "");
     }
 
@@ -1613,6 +1614,24 @@ public class MdmController : ControllerBase
                                     .Where(a => !string.IsNullOrWhiteSpace(a.identifier) || !string.IsNullOrWhiteSpace(a.name))
                                     .ToList();
                                 device.InstalledAppsJson = System.Text.Json.JsonSerializer.Serialize(apps);
+                            }
+
+                            if (dict.TryGetValue("ManagedApplicationList", out var malObj) && malObj is Dictionary<string, object?> mal)
+                            {
+                                var managedApps = mal
+                                    .Select(kvp =>
+                                    {
+                                        var entry = kvp.Value as Dictionary<string, object?>;
+                                        var appStatus = entry != null && entry.TryGetValue("Status", out var stObj) ? stObj?.ToString() : "Managed";
+                                        return new
+                                        {
+                                            identifier = kvp.Key,
+                                            status = appStatus ?? "Managed"
+                                        };
+                                    })
+                                    .Where(m => !string.IsNullOrWhiteSpace(m.identifier))
+                                    .ToList();
+                                device.ManagedAppsJson = System.Text.Json.JsonSerializer.Serialize(managedApps);
                             }
 
                             if (dict.TryGetValue("CertificateList", out var clObj) && clObj is List<object?> cl)

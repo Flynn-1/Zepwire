@@ -78,6 +78,7 @@ interface MdmDeviceRecord {
   totalDeviceCapacityGb?: number | null;
   usersJson?: string | null;
   installedAppsJson?: string | null;
+  managedAppsJson?: string | null;
   installedCertsJson?: string | null;
   activationLockBypassCode?: string | null;
   status: string;
@@ -312,6 +313,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [pkgVersion, setPkgVersion] = useState('1.0');
   const [pkgSha256, setPkgSha256] = useState('');
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [installedAppsSearch, setInstalledAppsSearch] = useState('');
   const [catalogCategory, setCatalogCategory] = useState<string>('All');
   const [selectedCatalogApp, setSelectedCatalogApp] = useState<MdmCatalogApp | null>(null);
 
@@ -413,6 +415,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   }, [activeOrgId, adminUser?.organizationId]);
 
   useEffect(() => {
+    setInstalledAppsSearch('');
     if (activeDevice?.udid) {
       setDeviceCmdPage(1);
       loadCommands(activeDevice.udid);
@@ -514,6 +517,33 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
       return [];
     }
   }, [activeDevice?.installedAppsJson]);
+
+  const filteredInstalledApps = useMemo(() => {
+    const q = installedAppsSearch.trim().toLowerCase();
+    if (!q) return installedApps;
+    return installedApps.filter((app: any) =>
+      String(app.name ?? app.Name ?? '').toLowerCase().includes(q) ||
+      String(app.identifier ?? app.Identifier ?? '').toLowerCase().includes(q) ||
+      String(app.shortVersion ?? app.ShortVersion ?? '').toLowerCase().includes(q) ||
+      String(app.version ?? app.Version ?? '').toLowerCase().includes(q)
+    );
+  }, [installedApps, installedAppsSearch]);
+
+  const managedAppsMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!activeDevice?.managedAppsJson) return map;
+    try {
+      const list = JSON.parse(activeDevice.managedAppsJson) as Array<{ identifier?: string; status?: string }>;
+      for (const item of list) {
+        if (item.identifier) {
+          map.set(item.identifier.toLowerCase(), item.status || 'Managed');
+        }
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+    return map;
+  }, [activeDevice?.managedAppsJson]);
 
   const installedCerts = useMemo(() => {
     if (!activeDevice?.installedCertsJson) return [];
@@ -1434,44 +1464,117 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
 
                 {deviceTab === 'apps' && (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">Installed Applications</span>
-                      <Button size="sm" variant="secondary" icon={RefreshCw} disabled={!isEnrolled} onClick={() => runDeviceAction(() => api.refreshMdmApps(activeDevice.udid))}>
-                        Refresh Apps
-                      </Button>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-xs font-semibold text-[var(--text-primary)]">Installed Applications</span>
+                        {installedApps.length > 0 && (
+                          <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                            {installedAppsSearch.trim()
+                              ? `${filteredInstalledApps.length} / ${installedApps.length}`
+                              : installedApps.length}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+                        {installedApps.length > 0 && (
+                          <div className="relative w-full sm:w-64 h-8 flex items-center bg-[var(--input-bg)] border border-[var(--border)] rounded-[8px] transition-colors duration-150 focus-within:bg-[var(--bg-surface)] focus-within:border-[var(--input-focus-border)] focus-within:shadow-[0_0_0_3px_var(--input-focus-ring)]">
+                            <Search size={14} strokeWidth={1.5} className="ml-2.5 shrink-0 text-[var(--text-muted)] pointer-events-none" />
+                            <input
+                              type="text"
+                              value={installedAppsSearch}
+                              onChange={e => setInstalledAppsSearch(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Escape' && installedAppsSearch) {
+                                  e.preventDefault();
+                                  setInstalledAppsSearch('');
+                                }
+                              }}
+                              autoComplete="off"
+                              spellCheck={false}
+                              placeholder="Search apps"
+                              aria-label="Search installed applications"
+                              className="min-w-0 flex-1 h-full bg-transparent px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                            />
+                            {installedAppsSearch && (
+                              <button
+                                type="button"
+                                aria-label="Clear search"
+                                onClick={() => setInstalledAppsSearch('')}
+                                className="mr-1.5 w-4 h-4 rounded-full bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform duration-100 ease-out"
+                              >
+                                <X size={10} strokeWidth={1.75} />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={RefreshCw}
+                          disabled={!isEnrolled}
+                          className="shrink-0 active:scale-[0.97] transition-transform duration-100 ease-out"
+                          onClick={() => runDeviceAction(() => api.refreshMdmApps(activeDevice.udid))}
+                        >
+                          Refresh Apps
+                        </Button>
+                      </div>
                     </div>
                     {installedApps.length === 0 ? (
                       <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] text-center text-xs text-[var(--text-muted)]">
-                        No application inventory synced yet. Click Refresh Apps.
+                        No application inventory synced yet. Click Refresh Apps
+                      </div>
+                    ) : filteredInstalledApps.length === 0 ? (
+                      <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] text-center text-xs text-[var(--text-muted)]">
+                        No applications match "{installedAppsSearch.trim()}"
                       </div>
                     ) : (
-                      <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden max-h-[460px] overflow-y-auto">
-                        {installedApps.map((app: any, idx: number) => (
-                          <div key={app.identifier || idx} className="p-3.5 flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="text-xs font-medium truncate">
-                                {app.name || app.identifier}{' '}
-                                {(app.shortVersion || app.version) && (
-                                  <span className="text-[11px] font-mono text-[var(--text-muted)]">v{app.shortVersion || app.version}</span>
-                                )}
+                      <div key={installedAppsSearch.trim().toLowerCase()} className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden max-h-[460px] overflow-y-auto scroll-edge-y">
+                        {filteredInstalledApps.map((app: any, idx: number) => {
+                          const appId = String(app.identifier ?? app.Identifier ?? '');
+                          const appName = String(app.name ?? app.Name ?? appId);
+                          const appVer = String(app.shortVersion ?? app.ShortVersion ?? app.version ?? app.Version ?? '');
+                          const appSize = Number(app.bundleSize ?? app.BundleSize ?? 0);
+                          const managedStatus = appId ? managedAppsMap.get(appId.toLowerCase()) : undefined;
+                          const isManaged = Boolean(managedStatus);
+                          const hasManagedInventory = activeDevice.managedAppsJson != null;
+
+                          return (
+                            <div key={`${appId || 'app'}-${appName}-${idx}`} className="p-3.5 flex items-center justify-between gap-3 hover:bg-[var(--input-bg)]/50 transition-colors duration-100">
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium truncate flex items-center gap-2">
+                                  <span className="truncate">{appName}</span>
+                                  {appVer && (
+                                    <span className="text-[11px] font-mono text-[var(--text-muted)] shrink-0">v{appVer}</span>
+                                  )}
+                                  {isManaged && (
+                                    <Badge variant="accent" size="sm">Managed</Badge>
+                                  )}
+                                </div>
+                                <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+                                  {appId || '—'}
+                                  {appSize > 0 && ` · ${(appSize / (1024 * 1024)).toFixed(1)} MB`}
+                                </div>
                               </div>
-                              <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                                {app.identifier || '—'}
-                                {app.bundleSize > 0 && ` · ${(app.bundleSize / (1024 * 1024)).toFixed(1)} MB`}
-                              </div>
+                              {appId && (
+                                isManaged || !hasManagedInventory ? (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={!isEnrolled}
+                                    className="shrink-0 active:scale-[0.97] transition-transform duration-100 ease-out"
+                                    onClick={() => runDeviceAction(() => api.removeMdmApp(activeDevice.udid, appId))}
+                                  >
+                                    Remove
+                                  </Button>
+                                ) : (
+                                  <span className="text-[11px] text-[var(--text-muted)] shrink-0">
+                                    {appId.startsWith('com.apple.') ? 'System' : 'Local'}
+                                  </span>
+                                )
+                              )}
                             </div>
-                            {app.identifier && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={!isEnrolled}
-                                onClick={() => runDeviceAction(() => api.removeMdmApp(activeDevice.udid, app.identifier))}
-                              >
-                                Remove
-                              </Button>
-                            )}
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>

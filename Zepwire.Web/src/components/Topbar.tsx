@@ -340,9 +340,8 @@ export default function Topbar({
 
   return (
     <header
-      className="hidden md:flex items-center justify-between h-14 px-6 sticky top-0 z-40 w-full shrink-0"
+      className="hidden md:flex items-center justify-between h-14 px-6 sticky top-0 z-40 w-full shrink-0 apple-glass-chrome"
       style={{
-        backgroundColor: 'var(--bg-surface)',
         borderBottom: '1px solid var(--border)',
       }}
     >

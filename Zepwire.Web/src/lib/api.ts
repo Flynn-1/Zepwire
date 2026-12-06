@@ -2065,6 +2065,28 @@ export const api = {
     return await res.json();
   },
 
+  async updateMdmUserRole(udid: string, userName: string, makeAdmin: boolean): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/user-role`, getFetchOptions('POST', { userName, makeAdmin }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to update user group');
+    return await res.json();
+  },
+
+  async renameMdmUser(udid: string, payload: {
+    oldUserName: string;
+    newUserName?: string;
+    newFullName?: string;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/rename-user`, getFetchOptions('POST', payload));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to rename user');
+    return await res.json();
+  },
+
+  async deleteMdmUser(udid: string, userName: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/Mdm/devices/${encodeURIComponent(udid)}/delete-user`, getFetchOptions('POST', { userName }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to delete user');
+    return await res.json();
+  },
+
   async getServices(deviceId: string, signal?: AbortSignal): Promise<any[]> {
     const options = { ...getFetchOptions('GET'), ...(signal ? { signal } : {}) };
     const res = await fetch(`${API_URL}/api/Services/${deviceId}`, options);

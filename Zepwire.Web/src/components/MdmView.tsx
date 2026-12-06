@@ -329,6 +329,12 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [resetAdminUser, setResetAdminUser] = useState('');
   const [resetAdminPassword, setResetAdminPassword] = useState('');
 
+  const [roleTarget, setRoleTarget] = useState<string | null>(null);
+  const [editUserTarget, setEditUserTarget] = useState<{ userName: string; fullName: string; isLoggedIn: boolean } | null>(null);
+  const [editNewUserName, setEditNewUserName] = useState('');
+  const [editNewFullName, setEditNewFullName] = useState('');
+  const [deleteUserTarget, setDeleteUserTarget] = useState<string | null>(null);
+
   useEffect(() => {
     const handleOrgSwitch = (e: any) => {
       const nextOrg = e.detail?.orgId || localStorage.getItem('activeOrgId') || adminUser?.organizationId || '';
@@ -1388,7 +1394,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                                   UID {u.uid || '—'}{u.mobileAccount ? ' · Mobile Account' : ' · Local Account'}
                                 </div>
                               </div>
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <Button
                                   size="sm"
                                   variant="secondary"
@@ -1397,6 +1403,29 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                                   onClick={() => runDeviceAction(() => api.unlockMdmUser(activeDevice.udid, u.userName))}
                                 >
                                   Unlock
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  icon={Shield}
+                                  onClick={() => setRoleTarget(u.userName)}
+                                >
+                                  Group…
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setEditUserTarget({
+                                      userName: u.userName,
+                                      fullName: u.fullName || '',
+                                      isLoggedIn: Boolean(u.isLoggedIn),
+                                    });
+                                    setEditNewUserName(u.userName);
+                                    setEditNewFullName(u.fullName || '');
+                                  }}
+                                >
+                                  Edit…
                                 </Button>
                                 <Button
                                   size="sm"
@@ -1410,6 +1439,16 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                                   }}
                                 >
                                   Reset Password…
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  icon={Trash2}
+                                  disabled={Boolean(u.isLoggedIn)}
+                                  title={u.isLoggedIn ? 'Cannot delete a currently logged-in user' : `Delete @${u.userName}`}
+                                  onClick={() => setDeleteUserTarget(u.userName)}
+                                >
+                                  Delete
                                 </Button>
                               </div>
                             </div>
@@ -2766,6 +2805,119 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
               Update Password
             </Button>
           </div>
+        </div>
+      </Modal>
+
+      {/* Switch Local User Group Modal */}
+      <Modal
+        isOpen={Boolean(roleTarget)}
+        onClose={() => setRoleTarget(null)}
+        title={`Switch Group — @${roleTarget || ''}`}
+        description="Add or remove this local macOS user from the Administrators group via Zepwire Agent."
+        maxWidth="sm"
+      >
+        <div className="space-y-3 pt-1">
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (!activeDevice || !roleTarget) return;
+                const u = roleTarget;
+                setRoleTarget(null);
+                runDeviceAction(() => api.updateMdmUserRole(activeDevice.udid, u, false));
+              }}
+            >
+              Standard User
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (!activeDevice || !roleTarget) return;
+                const u = roleTarget;
+                setRoleTarget(null);
+                runDeviceAction(() => api.updateMdmUserRole(activeDevice.udid, u, true));
+              }}
+            >
+              Administrator
+            </Button>
+          </div>
+          <div className="flex justify-end pt-1">
+            <Button variant="ghost" onClick={() => setRoleTarget(null)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Edit Local User (Username / Full Name) Modal */}
+      <Modal
+        isOpen={Boolean(editUserTarget)}
+        onClose={() => setEditUserTarget(null)}
+        title={`Edit User — @${editUserTarget?.userName || ''}`}
+        description={
+          editUserTarget?.isLoggedIn
+            ? 'This user is currently logged in. You can update their Full Name, but renaming the short username requires them to be logged out.'
+            : 'Update the short username (and home folder) or display name via Zepwire Agent.'
+        }
+        maxWidth="sm"
+      >
+        <div className="space-y-3.5">
+          <Input
+            label="Short Username"
+            value={editNewUserName}
+            disabled={Boolean(editUserTarget?.isLoggedIn)}
+            onChange={e => setEditNewUserName(e.target.value)}
+          />
+          <Input
+            label="Full Name"
+            value={editNewFullName}
+            onChange={e => setEditNewFullName(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setEditUserTarget(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              disabled={
+                !editUserTarget ||
+                (!editNewUserName.trim() && !editNewFullName.trim()) ||
+                (editNewUserName.trim() === editUserTarget.userName && editNewFullName.trim() === editUserTarget.fullName)
+              }
+              onClick={() => {
+                if (!activeDevice || !editUserTarget) return;
+                const payload = {
+                  oldUserName: editUserTarget.userName,
+                  newUserName: editUserTarget.isLoggedIn ? undefined : editNewUserName.trim() || undefined,
+                  newFullName: editNewFullName.trim() || undefined,
+                };
+                setEditUserTarget(null);
+                runDeviceAction(() => api.renameMdmUser(activeDevice.udid, payload));
+              }}
+            >
+              Save Changes
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Local User Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(deleteUserTarget)}
+        onClose={() => setDeleteUserTarget(null)}
+        title={`Delete @${deleteUserTarget || ''}?`}
+        description="This permanently removes the local macOS user account and its home folder via sysadminctl."
+        maxWidth="sm"
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={() => setDeleteUserTarget(null)}>Cancel</Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              if (!activeDevice || !deleteUserTarget) return;
+              const u = deleteUserTarget;
+              setDeleteUserTarget(null);
+              runDeviceAction(() => api.deleteMdmUser(activeDevice.udid, u));
+            }}
+          >
+            Delete User
+          </Button>
         </div>
       </Modal>
     </div>

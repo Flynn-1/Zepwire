@@ -152,6 +152,24 @@ public class MdmHttpProxyRequest
     public string? PacUrl { get; set; }
 }
 
+public class MdmUpdateUserRoleRequest
+{
+    public string UserName { get; set; } = string.Empty;
+    public bool MakeAdmin { get; set; }
+}
+
+public class MdmRenameUserRequest
+{
+    public string OldUserName { get; set; } = string.Empty;
+    public string? NewUserName { get; set; }
+    public string? NewFullName { get; set; }
+}
+
+public class MdmDeleteUserRequest
+{
+    public string UserName { get; set; } = string.Empty;
+}
+
 [ApiController]
 [Route("api/[controller]")]
 [IgnoreAntiforgeryToken]
@@ -973,6 +991,133 @@ public class MdmController : ControllerBase
         }
 
         return Ok(new { message = $"Password updated for '{userName}'.", output });
+    }
+
+    [HttpPost("devices/{udid}/user-role")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> UpdateLocalUserRole(string udid, [FromBody] MdmUpdateUserRoleRequest request)
+    {
+        var userName = (request?.UserName ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(userName) || !System.Text.RegularExpressions.Regex.IsMatch(userName, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        {
+            return BadRequest("Username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
+        }
+        if (string.Equals(userName, "root", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest("Cannot modify root account group membership.");
+        }
+
+        static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+        var flag = request!.MakeAdmin ? "-a" : "-d";
+        var bashCmd = $"dseditgroup -o edit {flag} {ShQuote(userName)} -t user admin";
+
+        var (ok, output, err) = await RunBashOnLinkedAgentAsync(udid, bashCmd);
+        if (!ok)
+        {
+            return BadRequest(err ?? "Failed to update user group via Zepwire Agent.");
+        }
+
+        await QueueAndWake(udid, "UserList", "Refresh Local Users", "");
+        return Ok(new
+        {
+            message = request.MakeAdmin
+                ? $"Promoted '{userName}' to Administrator."
+                : $"Changed '{userName}' to Standard user.",
+            output
+        });
+    }
+
+    [HttpPost("devices/{udid}/rename-user")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> RenameLocalUser(string udid, [FromBody] MdmRenameUserRequest request)
+    {
+        var oldUser = (request?.OldUserName ?? string.Empty).Trim();
+        var newUser = (request?.NewUserName ?? string.Empty).Trim();
+        var newFullName = (request?.NewFullName ?? string.Empty).Trim();
+
+        if (string.IsNullOrWhiteSpace(oldUser) || !System.Text.RegularExpressions.Regex.IsMatch(oldUser, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        {
+            return BadRequest("Existing username must be 1–64 valid characters.");
+        }
+        if (string.Equals(oldUser, "root", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest("Cannot rename root account.");
+        }
+        if (!string.IsNullOrEmpty(newUser) && !System.Text.RegularExpressions.Regex.IsMatch(newUser, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        {
+            return BadRequest("New username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
+        }
+        if (string.IsNullOrEmpty(newUser) && string.IsNullOrEmpty(newFullName))
+        {
+            return BadRequest("Provide a new username or full name.");
+        }
+
+        static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+        var commands = new List<string>();
+        var targetUser = oldUser;
+
+        if (!string.IsNullOrEmpty(newUser) && !string.Equals(oldUser, newUser, StringComparison.Ordinal))
+        {
+            commands.Add($"if who | grep -q \"^{oldUser} \"; then echo 'Cannot rename a currently logged-in user.' >&2; exit 1; fi");
+            commands.Add($"if id {ShQuote(newUser)} >/dev/null 2>&1; then echo 'Target username already exists.' >&2; exit 1; fi");
+            commands.Add($"dscl . -change /Users/{ShQuote(oldUser)} RecordName {ShQuote(oldUser)} {ShQuote(newUser)}");
+            commands.Add($"if [ -d /Users/{ShQuote(oldUser)} ] && [ ! -e /Users/{ShQuote(newUser)} ]; then mv /Users/{ShQuote(oldUser)} /Users/{ShQuote(newUser)} && dscl . -create /Users/{ShQuote(newUser)} NFSHomeDirectory /Users/{ShQuote(newUser)}; fi");
+            targetUser = newUser;
+        }
+
+        if (!string.IsNullOrEmpty(newFullName))
+        {
+            commands.Add($"dscl . -create /Users/{ShQuote(targetUser)} RealName {ShQuote(newFullName)}");
+        }
+
+        var bashCmd = string.Join(" && ", commands);
+        var (ok, output, err) = await RunBashOnLinkedAgentAsync(udid, bashCmd);
+        if (!ok)
+        {
+            return BadRequest(err ?? "Failed to update user via Zepwire Agent.");
+        }
+
+        await QueueAndWake(udid, "UserList", "Refresh Local Users", "");
+        return Ok(new { message = $"Updated account '{targetUser}'.", output });
+    }
+
+    [HttpPost("devices/{udid}/delete-user")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> DeleteLocalUser(string udid, [FromBody] MdmDeleteUserRequest request)
+    {
+        var userName = (request?.UserName ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(userName) || !System.Text.RegularExpressions.Regex.IsMatch(userName, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        {
+            return BadRequest("Username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
+        }
+        if (string.Equals(userName, "root", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest("Cannot delete root account.");
+        }
+
+        static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
+        var bashCmd = $"if who | grep -q \"^{userName} \"; then echo 'Cannot delete a currently logged-in user.' >&2; exit 1; fi && sysadminctl -deleteUser {ShQuote(userName)}";
+
+        var (ok, output, err) = await RunBashOnLinkedAgentAsync(udid, bashCmd);
+        if (ok)
+        {
+            await QueueAndWake(udid, "UserList", "Refresh Local Users", "");
+            return Ok(new { message = $"Deleted local user '{userName}' via Zepwire Agent.", output });
+        }
+
+        if (err != null && err.Contains("logged-in", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(err);
+        }
+
+        // Fallback to native Apple MDM DeleteUser (works without Zepwire Agent)
+        var safeUser = System.Security.SecurityElement.Escape(userName) ?? userName;
+        var extraXml = $"<key>UserName</key><string>{safeUser}</string><key>ForceDeletion</key><true/>";
+        await QueueCommandOnly(udid, "DeleteUser", $"Delete User Account: {userName}", extraXml);
+        return await QueueAndWake(udid, "UserList", "Refresh Local Users", "");
     }
 
     [HttpPost("devices/{udid}/refresh-apps")]

@@ -929,11 +929,71 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
     public async Task RefreshCatalogAsync() => await LoadAppsFromServer();
 
+    private static (string Os, string Arch) GetLocalOsAndArch()
+    {
+        string os = OperatingSystem.IsWindows() ? "Windows"
+            : OperatingSystem.IsMacOS() ? "MacOS"
+            : OperatingSystem.IsLinux() ? "Linux"
+            : "Unknown";
+
+        string arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+            System.Runtime.InteropServices.Architecture.X64 => "x64",
+            System.Runtime.InteropServices.Architecture.X86 => "x86",
+            System.Runtime.InteropServices.Architecture.Arm => "arm",
+            _ => System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()
+        };
+
+        // Ensure Apple Silicon Macs running Rosetta 2 still resolve as arm64
+        if (OperatingSystem.IsMacOS() && arch == "x64")
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "/usr/sbin/sysctl",
+                    ArgumentList = { "-in", "hw.optional.arm64" },
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                });
+                var outText = p?.StandardOutput.ReadToEnd().Trim();
+                p?.WaitForExit(1000);
+                if (outText == "1") arch = "arm64";
+            }
+            catch { }
+        }
+
+        return (os, arch);
+    }
+
+    private static bool IsAppCompatibleLocally(string? targetOs, string? targetArch, string localOs, string localArch)
+    {
+        if (!string.IsNullOrWhiteSpace(targetOs) &&
+            !targetOs.Equals("All", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(targetOs.Trim(), localOs, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(targetArch) &&
+            !targetArch.Equals("All", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(targetArch.Trim(), localArch, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     private async Task LoadAppsFromServer()
     {
         try
         {
             var config = GetServerConfig();
+            var (localOs, localArch) = GetLocalOsAndArch();
+            var osArchQuery = $"os={Uri.EscapeDataString(localOs)}&arch={Uri.EscapeDataString(localArch)}";
             using var client = new HttpClient();
             
             HttpResponseMessage? response = null;
@@ -943,7 +1003,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             {
                 try
                 {
-                    var testResp = await client.GetAsync($"{config.Host}/api/SelfServiceApps?deviceId={Uri.EscapeDataString(config.DeviceId)}");
+                    var testResp = await client.GetAsync($"{config.Host}/api/SelfServiceApps?deviceId={Uri.EscapeDataString(config.DeviceId)}&{osArchQuery}");
                     if (testResp.IsSuccessStatusCode)
                     {
                         response = testResp;
@@ -957,7 +1017,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             {
                 try
                 {
-                    var testResp = await client.GetAsync($"{config.Host}/api/SelfServiceApps?organizationId={Uri.EscapeDataString(config.OrganizationId)}");
+                    var testResp = await client.GetAsync($"{config.Host}/api/SelfServiceApps?organizationId={Uri.EscapeDataString(config.OrganizationId)}&{osArchQuery}");
                     if (testResp.IsSuccessStatusCode)
                     {
                         response = testResp;
@@ -969,7 +1029,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             // 3. Fallback to base endpoint
             if (response == null)
             {
-                response = await client.GetAsync($"{config.Host}/api/SelfServiceApps");
+                response = await client.GetAsync($"{config.Host}/api/SelfServiceApps?{osArchQuery}");
             }
 
             if (response.IsSuccessStatusCode)
@@ -979,6 +1039,13 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                 var loadedApps = new List<AppModelItem>();
                 foreach (var element in doc.RootElement.EnumerateArray())
                 {
+                    var targetOs = element.TryGetProperty("targetOS", out var tos) || element.TryGetProperty("TargetOS", out tos) ? tos.GetString() : "All";
+                    var targetArch = element.TryGetProperty("targetArchitecture", out var tarch) || element.TryGetProperty("TargetArchitecture", out tarch) ? tarch.GetString() : "All";
+                    if (!IsAppCompatibleLocally(targetOs, targetArch, localOs, localArch))
+                    {
+                        continue;
+                    }
+
                     var name = element.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                     var description = element.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "";
                     var downloadUrl = element.TryGetProperty("downloadUrl", out var u) ? u.GetString() ?? "" : "";

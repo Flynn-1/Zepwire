@@ -83,4 +83,37 @@ public class FileUploadSecurityTests
         using var fakeImage = new MemoryStream(Encoding.UTF8.GetBytes("<script>alert('xss')</script>"));
         Assert.IsFalse(FileUploadSecurity.ValidateImageSignature(fakeImage, ".png"));
     }
+
+    [TestMethod]
+    public void ValidateInstallerSignature_ShouldVerifyMacAndLinuxPackages()
+    {
+        // macOS .pkg (XAR header: 'xar!')
+        using var validPkg = new MemoryStream(new byte[] { 0x78, 0x61, 0x72, 0x21, 0x00, 0x1C });
+        Assert.IsTrue(FileUploadSecurity.ValidateInstallerSignature(validPkg, ".pkg"));
+
+        // macOS .dmg (UDIF 'koly' trailer at -512)
+        var dmgBytes = new byte[1024];
+        dmgBytes[1024 - 512 + 0] = 0x6B; // k
+        dmgBytes[1024 - 512 + 1] = 0x6F; // o
+        dmgBytes[1024 - 512 + 2] = 0x6C; // l
+        dmgBytes[1024 - 512 + 3] = 0x79; // y
+        using var validDmg = new MemoryStream(dmgBytes);
+        Assert.IsTrue(FileUploadSecurity.ValidateInstallerSignature(validDmg, ".dmg"));
+
+        // Linux .deb (!<arch>\n)
+        using var validDeb = new MemoryStream(Encoding.ASCII.GetBytes("!<arch>\ndebian-binary"));
+        Assert.IsTrue(FileUploadSecurity.ValidateInstallerSignature(validDeb, ".deb"));
+
+        // Linux .rpm (ED AB EE DB)
+        using var validRpm = new MemoryStream(new byte[] { 0xED, 0xAB, 0xEE, 0xDB, 0x03, 0x00 });
+        Assert.IsTrue(FileUploadSecurity.ValidateInstallerSignature(validRpm, ".rpm"));
+
+        // Linux .appimage (ELF header: 7F E L F)
+        using var validAppImage = new MemoryStream(new byte[] { 0x7F, 0x45, 0x4C, 0x46, 0x02, 0x01 });
+        Assert.IsTrue(FileUploadSecurity.ValidateInstallerSignature(validAppImage, ".appimage"));
+
+        // Linux .tar.xz (FD 37 7A 58 5A 00)
+        using var validXz = new MemoryStream(new byte[] { 0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00 });
+        Assert.IsTrue(FileUploadSecurity.ValidateInstallerSignature(validXz, ".tar.xz"));
+    }
 }

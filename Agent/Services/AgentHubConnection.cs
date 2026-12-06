@@ -1155,20 +1155,46 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
                 if (tempPath.EndsWith(".deb", StringComparison.OrdinalIgnoreCase))
                 {
-                    startInfo.FileName = "sudo";
-                    startInfo.Arguments = $"dpkg -i \"{tempPath}\"";
+                    startInfo.FileName = "sh";
+                    startInfo.ArgumentList.Add("-c");
+                    startInfo.ArgumentList.Add("DEBIAN_FRONTEND=noninteractive dpkg -i \"$1\" || DEBIAN_FRONTEND=noninteractive apt-get install -f -y");
+                    startInfo.ArgumentList.Add("_");
+                    startInfo.ArgumentList.Add(tempPath);
                     startInfo.UseShellExecute = false;
                 }
                 else if (tempPath.EndsWith(".rpm", StringComparison.OrdinalIgnoreCase))
                 {
-                    startInfo.FileName = "sudo";
-                    startInfo.Arguments = $"rpm -i \"{tempPath}\"";
+                    startInfo.FileName = "sh";
+                    startInfo.ArgumentList.Add("-c");
+                    startInfo.ArgumentList.Add("if command -v dnf >/dev/null 2>&1; then dnf install -y \"$1\"; elif command -v yum >/dev/null 2>&1; then yum install -y \"$1\"; else rpm -Uvh --replacepkgs \"$1\"; fi");
+                    startInfo.ArgumentList.Add("_");
+                    startInfo.ArgumentList.Add(tempPath);
+                    startInfo.UseShellExecute = false;
+                }
+                else if (tempPath.EndsWith(".appimage", StringComparison.OrdinalIgnoreCase))
+                {
+                    var safeAppFile = string.Concat(appName.Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_')) + ".AppImage";
+                    startInfo.FileName = "sh";
+                    startInfo.ArgumentList.Add("-c");
+                    startInfo.ArgumentList.Add($"mkdir -p /opt/zepwire-apps && cp -f \"$1\" \"/opt/zepwire-apps/{safeAppFile}\" && chmod +x \"/opt/zepwire-apps/{safeAppFile}\"");
+                    startInfo.ArgumentList.Add("_");
+                    startInfo.ArgumentList.Add(tempPath);
+                    startInfo.UseShellExecute = false;
+                }
+                else if (tempPath.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) || tempPath.EndsWith(".tar.xz", StringComparison.OrdinalIgnoreCase))
+                {
+                    var safeDir = string.Concat(appName.Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_'));
+                    startInfo.FileName = "sh";
+                    startInfo.ArgumentList.Add("-c");
+                    startInfo.ArgumentList.Add($"DEST=\"/opt/zepwire-apps/{safeDir}\" && mkdir -p \"$DEST\" && tar -xf \"$1\" -C \"$DEST\"");
+                    startInfo.ArgumentList.Add("_");
+                    startInfo.ArgumentList.Add(tempPath);
                     startInfo.UseShellExecute = false;
                 }
                 else if (tempPath.EndsWith(".sh", StringComparison.OrdinalIgnoreCase))
                 {
                     startInfo.FileName = "sh";
-                    startInfo.Arguments = $"\"{tempPath}\"";
+                    startInfo.ArgumentList.Add(tempPath);
                     startInfo.UseShellExecute = false;
                 }
                 else
@@ -1207,7 +1233,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 {
                     startInfo.FileName = "sh";
                     startInfo.ArgumentList.Add("-c");
-                    startInfo.ArgumentList.Add("MDIR=$(mktemp -d /tmp/zepwire_dmg_XXXXXX) && hdiutil attach \"$1\" -mountpoint \"$MDIR\" -nobrowse -quiet && cp -R \"$MDIR\"/*.app /Applications/ && hdiutil detach \"$MDIR\" -force -quiet && rm -rf \"$MDIR\"");
+                    startInfo.ArgumentList.Add("MDIR=$(mktemp -d /tmp/zepwire_dmg_XXXXXX) && hdiutil attach \"$1\" -mountpoint \"$MDIR\" -nobrowse -quiet && (if ls \"$MDIR\"/*.app >/dev/null 2>&1; then cp -R \"$MDIR\"/*.app /Applications/; fi; if ls \"$MDIR\"/*.pkg >/dev/null 2>&1; then for p in \"$MDIR\"/*.pkg; do installer -pkg \"$p\" -target /; done; fi) && hdiutil detach \"$MDIR\" -force -quiet && rm -rf \"$MDIR\"");
                     startInfo.ArgumentList.Add("_");
                     startInfo.ArgumentList.Add(tempPath);
                     startInfo.UseShellExecute = false;
@@ -3226,43 +3252,60 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
                     if (Directory.Exists(fullTarget))
                     {
-                        try
+                        // Check if this is the Zepwire Agent itself or if it has associated launchd services/running processes
+                        bool isSelfAgent = IsZepwireAgentTarget(fullTarget, name);
+                        if (isSelfAgent)
                         {
-                            // Remove application directory bundle
-                            Directory.Delete(fullTarget, true);
-                            success = true;
-                            message = $"Successfully uninstalled '{name}' ({fullTarget}).";
+                            _logger.LogInformation("Uninstall target is identified as Zepwire Agent. Triggering self-uninstallation routine.");
+                            success = TriggerZepwireAgentSelfUninstall(fullTarget, out var selfMsg);
+                            message = selfMsg;
                         }
-                        catch (Exception exDir)
+                        else
                         {
-                            _logger.LogWarning(exDir, "Direct Directory.Delete failed for {Path}. Attempting via /bin/rm...", fullTarget);
-                            // Fallback to /bin/rm -rf in case of permission or symlink edge cases
-                            var rmPsi = new System.Diagnostics.ProcessStartInfo
+                            // 1. Unload matching launchd daemons and agents before deleting bundle
+                            CleanupLaunchdServicesForApp(fullTarget, name);
+
+                            // 2. Terminate running processes belonging to this application
+                            TerminateProcessesForApp(fullTarget, name);
+
+                            try
                             {
-                                FileName = "/bin/rm",
-                                ArgumentList = { "-rf", fullTarget },
-                                UseShellExecute = false,
-                                CreateNoWindow = true,
-                                RedirectStandardError = true
-                            };
-                            using var rmProc = System.Diagnostics.Process.Start(rmPsi);
-                            if (rmProc != null)
+                                // Remove application directory bundle
+                                Directory.Delete(fullTarget, true);
+                                success = true;
+                                message = $"Successfully uninstalled '{name}' ({fullTarget}).";
+                            }
+                            catch (Exception exDir)
                             {
-                                await rmProc.WaitForExitAsync();
-                                if (rmProc.ExitCode == 0 && !Directory.Exists(fullTarget))
+                                _logger.LogWarning(exDir, "Direct Directory.Delete failed for {Path}. Attempting via /bin/rm...", fullTarget);
+                                // Fallback to /bin/rm -rf in case of permission or symlink edge cases
+                                var rmPsi = new System.Diagnostics.ProcessStartInfo
                                 {
-                                    success = true;
-                                    message = $"Successfully uninstalled '{name}'.";
+                                    FileName = "/bin/rm",
+                                    ArgumentList = { "-rf", fullTarget },
+                                    UseShellExecute = false,
+                                    CreateNoWindow = true,
+                                    RedirectStandardError = true
+                                };
+                                using var rmProc = System.Diagnostics.Process.Start(rmPsi);
+                                if (rmProc != null)
+                                {
+                                    await rmProc.WaitForExitAsync();
+                                    if (rmProc.ExitCode == 0 && !Directory.Exists(fullTarget))
+                                    {
+                                        success = true;
+                                        message = $"Successfully uninstalled '{name}'.";
+                                    }
+                                    else
+                                    {
+                                        var err = await rmProc.StandardError.ReadToEndAsync();
+                                        message = $"Failed to remove application bundle: {err}";
+                                    }
                                 }
                                 else
                                 {
-                                    var err = await rmProc.StandardError.ReadToEndAsync();
-                                    message = $"Failed to remove application bundle: {err}";
+                                    message = $"Failed to execute removal process for '{name}'.";
                                 }
-                            }
-                            else
-                            {
-                                message = $"Failed to execute removal process for '{name}'.";
                             }
                         }
                     }
@@ -3390,6 +3433,305 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             await _hubConnection.SendAsync("SendUninstallSoftwareResult", requestId, resultJson);
         }
     }
+
+    #region macOS Application & Service Cleanup Helpers
+    private bool IsZepwireAgentTarget(string fullTarget, string name)
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+
+        if (name.Contains("zepwire", StringComparison.OrdinalIgnoreCase)) return true;
+        if (fullTarget.Contains("zepwire", StringComparison.OrdinalIgnoreCase)) return true;
+
+        try
+        {
+            var currentExe = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
+            if (!string.IsNullOrEmpty(currentExe) && currentExe.StartsWith(fullTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        catch { }
+
+        return false;
+    }
+
+    private bool TriggerZepwireAgentSelfUninstall(string fullTarget, out string message)
+    {
+        try
+        {
+            // Path to uninstall script
+            string scriptPath = "/Library/Application Support/Zepwire/uninstall-mac.sh";
+            if (!File.Exists(scriptPath))
+            {
+                // Fallback to embedded script creation in /tmp
+                scriptPath = "/tmp/zepwire-uninstall-detached.sh";
+                string scriptContent = @"#!/bin/bash
+sleep 2
+# Stop and unload launch daemons
+launchctl bootout system /Library/LaunchDaemons/com.zepwire.agent.plist 2>/dev/null || true
+launchctl unload -w /Library/LaunchDaemons/com.zepwire.agent.plist 2>/dev/null || true
+rm -f /Library/LaunchDaemons/com.zepwire.agent.plist 2>/dev/null || true
+
+ACTIVE_USER=$(stat -f '%Su' /dev/console 2>/dev/null || echo '')
+ACTIVE_UID=$(id -u ""$ACTIVE_USER"" 2>/dev/null || echo '')
+if [ -n ""$ACTIVE_UID"" ] && [ -f ""/Library/LaunchAgents/com.zepwire.tray.plist"" ]; then
+    launchctl bootout ""gui/$ACTIVE_UID"" /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
+    launchctl asuser ""$ACTIVE_UID"" launchctl unload /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
+fi
+rm -f /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
+
+pkill -f 'Zepwire_Agent' 2>/dev/null || true
+pkill -f 'Zepwire.Desktop.UI' 2>/dev/null || true
+pkill -f 'Zepwire Agent' 2>/dev/null || true
+
+rm -rf '/Applications/Zepwire Agent.app' 2>/dev/null || true
+rm -rf '/Library/Application Support/Zepwire' 2>/dev/null || true
+pkgutil --forget com.zepwire.agent 2>/dev/null || true
+rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
+";
+                File.WriteAllText(scriptPath, scriptContent);
+                var chmod = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "/bin/chmod",
+                    ArgumentList = { "+x", scriptPath },
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                chmod?.WaitForExit(3000);
+            }
+
+            // Launch detached uninstaller script in background
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "/bin/bash",
+                ArgumentList = { "-c", $"nohup /bin/bash \"{scriptPath}\" > /tmp/zepwire_uninstall.log 2>&1 &" },
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            System.Diagnostics.Process.Start(psi);
+
+            message = "Triggered complete self-uninstallation of Zepwire Agent (unloading launchd daemons and cleaning files).";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to trigger Zepwire self-uninstall script.");
+            message = $"Failed to trigger agent self-uninstallation: {ex.Message}";
+            return false;
+        }
+    }
+
+    private void CleanupLaunchdServicesForApp(string appBundlePath, string appName)
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+
+        try
+        {
+            // Read bundle identifier from Info.plist if available
+            string? bundleId = null;
+            string infoPlist = Path.Combine(appBundlePath, "Contents", "Info.plist");
+            if (File.Exists(infoPlist))
+            {
+                try
+                {
+                    var text = File.ReadAllText(infoPlist);
+                    var match = System.Text.RegularExpressions.Regex.Match(text, @"<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>");
+                    if (match.Success)
+                    {
+                        bundleId = match.Groups[1].Value.Trim();
+                    }
+                }
+                catch { }
+            }
+
+            var cleanAppName = Path.GetFileNameWithoutExtension(appBundlePath).ToLowerInvariant().Replace(" ", "");
+            var searchTerms = new System.Collections.Generic.List<string> { cleanAppName };
+            if (!string.IsNullOrWhiteSpace(appName))
+            {
+                searchTerms.Add(appName.ToLowerInvariant().Replace(" ", ""));
+            }
+            if (!string.IsNullOrEmpty(bundleId))
+            {
+                searchTerms.Add(bundleId.ToLowerInvariant());
+            }
+
+            var launchDirs = new[]
+            {
+                "/Library/LaunchDaemons",
+                "/Library/LaunchAgents"
+            };
+
+            foreach (var dir in launchDirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+
+                var plists = Directory.GetFiles(dir, "*.plist");
+                foreach (var plist in plists)
+                {
+                    string filename = Path.GetFileName(plist).ToLowerInvariant();
+                    bool match = false;
+                    foreach (var term in searchTerms)
+                    {
+                        if (term.Length >= 3 && filename.Contains(term))
+                        {
+                            match = true;
+                            break;
+                        }
+                    }
+
+                    if (!match)
+                    {
+                        // Also inspect if plist references the app bundle path
+                        try
+                        {
+                            string plistContent = File.ReadAllText(plist);
+                            if (plistContent.Contains(appBundlePath, StringComparison.OrdinalIgnoreCase))
+                            {
+                                match = true;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (match)
+                    {
+                        _logger.LogInformation("Unloading and removing launchd service matching app: {Plist}", plist);
+                        UnloadLaunchdPlist(plist, dir.Contains("LaunchAgents"));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error while cleaning up launchd services for {AppPath}", appBundlePath);
+        }
+    }
+
+    private void UnloadLaunchdPlist(string plistPath, bool isUserAgent)
+    {
+        try
+        {
+            if (isUserAgent)
+            {
+                // Active GUI session user unload
+                var consoleUserPsi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "/usr/bin/stat",
+                    ArgumentList = { "-f", "%Su", "/dev/console" },
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true
+                };
+                using var pUser = System.Diagnostics.Process.Start(consoleUserPsi);
+                string activeUser = pUser?.StandardOutput.ReadToEnd().Trim() ?? "";
+                pUser?.WaitForExit(2000);
+
+                if (!string.IsNullOrEmpty(activeUser) && activeUser != "root")
+                {
+                    var idPsi = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "/usr/bin/id",
+                        ArgumentList = { "-u", activeUser },
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        CreateNoWindow = true
+                    };
+                    using var pId = System.Diagnostics.Process.Start(idPsi);
+                    string uid = pId?.StandardOutput.ReadToEnd().Trim() ?? "";
+                    pId?.WaitForExit(2000);
+
+                    if (!string.IsNullOrEmpty(uid))
+                    {
+                        RunProcessSilently("/bin/launchctl", $"bootout gui/{uid} \"{plistPath}\"");
+                        RunProcessSilently("/bin/launchctl", $"asuser {uid} launchctl unload \"{plistPath}\"");
+                    }
+                }
+            }
+            else
+            {
+                // System LaunchDaemon unload
+                RunProcessSilently("/bin/launchctl", $"bootout system \"{plistPath}\"");
+                RunProcessSilently("/bin/launchctl", $"unload -w \"{plistPath}\"");
+            }
+
+            if (File.Exists(plistPath))
+            {
+                File.Delete(plistPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to unload launchd plist: {Plist}", plistPath);
+        }
+    }
+
+    private void TerminateProcessesForApp(string appBundlePath, string appName)
+    {
+        if (!OperatingSystem.IsMacOS()) return;
+
+        try
+        {
+            var appBaseName = Path.GetFileNameWithoutExtension(appBundlePath);
+            var procs = System.Diagnostics.Process.GetProcesses();
+
+            foreach (var proc in procs)
+            {
+                try
+                {
+                    bool shouldKill = false;
+                    string procPath = "";
+                    try { procPath = proc.MainModule?.FileName ?? ""; } catch { }
+
+                    if (!string.IsNullOrEmpty(procPath) && procPath.StartsWith(appBundlePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        shouldKill = true;
+                    }
+                    else if (string.Equals(proc.ProcessName, appName, StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(proc.ProcessName, appBaseName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        shouldKill = true;
+                    }
+
+                    if (shouldKill)
+                    {
+                        _logger.LogInformation("Terminating process {ProcName} (PID {Pid}) matching {AppPath}", proc.ProcessName, proc.Id, appBundlePath);
+                        try
+                        {
+                            proc.Kill(true);
+                            proc.WaitForExit(3000);
+                        }
+                        catch
+                        {
+                            RunProcessSilently("/bin/kill", $"-9 {proc.Id}");
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error while terminating processes for {AppPath}", appBundlePath);
+        }
+    }
+
+    private void RunProcessSilently(string fileName, string args)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = args,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var p = System.Diagnostics.Process.Start(psi);
+            p?.WaitForExit(5000);
+        }
+        catch { }
+    }
+    #endregion
 
     public async Task GetProcesses(string requestId)
     {

@@ -17,6 +17,7 @@ using Zepwire.Shared.Models;
 using Zepwire.Shared.Primitives;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -579,5 +580,190 @@ public class SelfServiceAppsControllerTests
         _hubContextFixture.SingleClientProxyMock.Verify(
             c => c.UninstallSelfServiceApp(It.IsAny<string>(), It.Is<string>(p => p.Contains("malicious")), It.IsAny<string>()),
             Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Get_WithDeviceId_FiltersByTargetOSAndArchitecture()
+    {
+        _authServiceMock.Setup(a => a.GetUser()).ReturnsAsync(Result.Ok(_testData.Org1Admin2));
+
+        // Configure Org1Device1 as Apple Silicon Mac, and create Windows / Linux devices
+        var macArmDeviceId = Guid.NewGuid().ToString();
+        var macIntelDeviceId = Guid.NewGuid().ToString();
+        var winX64DeviceId = Guid.NewGuid().ToString();
+        var linuxArmDeviceId = Guid.NewGuid().ToString();
+
+        using (var db = _appDbFactory.GetContext())
+        {
+            db.Devices.AddRange(
+                new Device
+                {
+                    ID = macArmDeviceId,
+                    DeviceName = "MacM3",
+                    OrganizationID = _testData.Org1Id,
+                    Platform = "MacOS",
+                    OSArchitecture = System.Runtime.InteropServices.Architecture.Arm64
+                },
+                new Device
+                {
+                    ID = macIntelDeviceId,
+                    DeviceName = "MacIntel",
+                    OrganizationID = _testData.Org1Id,
+                    Platform = "MacOS",
+                    OSArchitecture = System.Runtime.InteropServices.Architecture.X64
+                },
+                new Device
+                {
+                    ID = winX64DeviceId,
+                    DeviceName = "WinPC",
+                    OrganizationID = _testData.Org1Id,
+                    Platform = "Windows",
+                    OSArchitecture = System.Runtime.InteropServices.Architecture.X64
+                },
+                new Device
+                {
+                    ID = linuxArmDeviceId,
+                    DeviceName = "LinuxArm",
+                    OrganizationID = _testData.Org1Id,
+                    Platform = "Linux",
+                    OSArchitecture = System.Runtime.InteropServices.Architecture.Arm64
+                });
+
+            db.SelfServiceApps.AddRange(
+                new SelfServiceApp
+                {
+                    ID = Guid.NewGuid().ToString(),
+                    Name = "WinOnlyApp",
+                    OrganizationID = _testData.Org1Id,
+                    DownloadUrl = "https://example.com/win.msi",
+                    TargetOS = "Windows",
+                    TargetArchitecture = "x64"
+                },
+                new SelfServiceApp
+                {
+                    ID = Guid.NewGuid().ToString(),
+                    Name = "MacArmApp",
+                    OrganizationID = _testData.Org1Id,
+                    DownloadUrl = "https://example.com/mac-arm64.dmg",
+                    TargetOS = "MacOS",
+                    TargetArchitecture = "arm64"
+                },
+                new SelfServiceApp
+                {
+                    ID = Guid.NewGuid().ToString(),
+                    Name = "MacIntelApp",
+                    OrganizationID = _testData.Org1Id,
+                    DownloadUrl = "https://example.com/mac-x64.dmg",
+                    TargetOS = "MacOS",
+                    TargetArchitecture = "x64"
+                },
+                new SelfServiceApp
+                {
+                    ID = Guid.NewGuid().ToString(),
+                    Name = "MacUniversalApp",
+                    OrganizationID = _testData.Org1Id,
+                    DownloadUrl = "https://example.com/mac-universal.pkg",
+                    TargetOS = "MacOS",
+                    TargetArchitecture = "All"
+                },
+                new SelfServiceApp
+                {
+                    ID = Guid.NewGuid().ToString(),
+                    Name = "LinuxArmApp",
+                    OrganizationID = _testData.Org1Id,
+                    DownloadUrl = "https://example.com/linux-arm64.deb",
+                    TargetOS = "Linux",
+                    TargetArchitecture = "arm64"
+                },
+                new SelfServiceApp
+                {
+                    ID = Guid.NewGuid().ToString(),
+                    Name = "CrossPlatformTool",
+                    OrganizationID = _testData.Org1Id,
+                    DownloadUrl = "https://example.com/tool.sh",
+                    TargetOS = "All",
+                    TargetArchitecture = "All"
+                });
+
+            await db.SaveChangesAsync();
+        }
+
+        // Apple Silicon Mac sees MacArmApp + MacUniversalApp + CrossPlatformTool
+        var macArmRes = (await _controller.Get(deviceId: macArmDeviceId)).Value!.Select(a => a.Name).ToList();
+        CollectionAssert.Contains(macArmRes, "MacArmApp");
+        CollectionAssert.Contains(macArmRes, "MacUniversalApp");
+        CollectionAssert.Contains(macArmRes, "CrossPlatformTool");
+        CollectionAssert.DoesNotContain(macArmRes, "MacIntelApp");
+        CollectionAssert.DoesNotContain(macArmRes, "WinOnlyApp");
+        CollectionAssert.DoesNotContain(macArmRes, "LinuxArmApp");
+
+        // Intel Mac sees MacIntelApp + MacUniversalApp + CrossPlatformTool
+        var macIntelRes = (await _controller.Get(deviceId: macIntelDeviceId)).Value!.Select(a => a.Name).ToList();
+        CollectionAssert.Contains(macIntelRes, "MacIntelApp");
+        CollectionAssert.Contains(macIntelRes, "MacUniversalApp");
+        CollectionAssert.Contains(macIntelRes, "CrossPlatformTool");
+        CollectionAssert.DoesNotContain(macIntelRes, "MacArmApp");
+        CollectionAssert.DoesNotContain(macIntelRes, "WinOnlyApp");
+
+        // Windows x64 sees WinOnlyApp + CrossPlatformTool
+        var winRes = (await _controller.Get(deviceId: winX64DeviceId)).Value!.Select(a => a.Name).ToList();
+        CollectionAssert.Contains(winRes, "WinOnlyApp");
+        CollectionAssert.Contains(winRes, "CrossPlatformTool");
+        CollectionAssert.DoesNotContain(winRes, "MacArmApp");
+        CollectionAssert.DoesNotContain(winRes, "LinuxArmApp");
+
+        // Linux arm64 sees LinuxArmApp + CrossPlatformTool
+        var linuxRes = (await _controller.Get(deviceId: linuxArmDeviceId)).Value!.Select(a => a.Name).ToList();
+        CollectionAssert.Contains(linuxRes, "LinuxArmApp");
+        CollectionAssert.Contains(linuxRes, "CrossPlatformTool");
+        CollectionAssert.DoesNotContain(linuxRes, "WinOnlyApp");
+        CollectionAssert.DoesNotContain(linuxRes, "MacUniversalApp");
+
+        // Admin Portal call (no deviceId/os/arch) returns ALL apps
+        var adminAll = (await _controller.Get(organizationId: _testData.Org1Id)).Value!.Select(a => a.Name).ToList();
+        Assert.IsTrue(adminAll.Contains("WinOnlyApp") && adminAll.Contains("MacArmApp") && adminAll.Contains("LinuxArmApp"));
+    }
+
+    [TestMethod]
+    public async Task Update_PersistsTargetOSAndTargetArchitecture()
+    {
+        _authServiceMock.Setup(a => a.GetUser()).ReturnsAsync(Result.Ok(_testData.Org1Admin2));
+
+        var app = new SelfServiceApp
+        {
+            ID = Guid.NewGuid().ToString(),
+            Name = "EditableApp",
+            OrganizationID = _testData.Org1Id,
+            DownloadUrl = "https://example.com/app.dmg",
+            TargetOS = "All",
+            TargetArchitecture = "All"
+        };
+
+        using (var db = _appDbFactory.GetContext())
+        {
+            await db.SelfServiceApps.AddAsync(app);
+            await db.SaveChangesAsync();
+        }
+
+        var updatedPayload = new SelfServiceApp
+        {
+            Name = "EditableApp",
+            Description = "Updated",
+            DownloadUrl = "https://example.com/app.dmg",
+            Category = "Utility",
+            TargetOS = "MacOS",
+            TargetArchitecture = "arm64"
+        };
+
+        var result = await _controller.Update(app.ID, updatedPayload);
+        Assert.IsInstanceOfType(result, typeof(OkObjectResult));
+
+        using (var db = _appDbFactory.GetContext())
+        {
+            var saved = await db.SelfServiceApps.FindAsync(app.ID);
+            Assert.IsNotNull(saved);
+            Assert.AreEqual("MacOS", saved.TargetOS);
+            Assert.AreEqual("arm64", saved.TargetArchitecture);
+        }
     }
 }

@@ -93,7 +93,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby="modal-title"
         className={cn(
-          'relative w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] shadow-2xl flex flex-col overflow-hidden max-h-[90vh]',
+          'relative w-full rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] shadow-2xl flex flex-col overflow-hidden max-h-[90dvh]',
           'animate-in zoom-in-95 duration-150',
           maxWidthStyles[maxWidth],
           className
@@ -132,7 +132,7 @@ export function Modal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+              className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1.5 rounded-[9px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.95] transition-[color,background-color,transform] duration-100 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               aria-label="Close dialog"
             >
               <X size={18} />
@@ -141,7 +141,7 @@ export function Modal({
         </div>
 
         {/* Body */}
-        <div className={cn('p-6 overflow-y-auto flex-1 text-xs text-[var(--text-primary)]', bodyClassName)}>
+        <div className={cn('p-6 overflow-y-auto overscroll-contain flex-1 text-xs text-[var(--text-primary)]', bodyClassName)}>
           {children}
         </div>
 

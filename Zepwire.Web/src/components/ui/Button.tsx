@@ -71,8 +71,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={isActuallyDisabled}
         aria-busy={loading}
         className={cn(
-          'inline-flex items-center justify-center font-medium rounded-lg transition-colors cursor-pointer select-none',
-          'disabled:cursor-not-allowed disabled:opacity-50',
+          'squircle inline-flex items-center justify-center font-medium rounded-[10px] transition-[background-color,border-color,color,opacity,transform] duration-150 ease-[var(--ease-out)] cursor-pointer select-none active:scale-[0.98]',
+          'disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]',
           variantStyles[variant],
           sizeStyles[size],

@@ -72,32 +72,74 @@ public class Uninstaller : IUninstaller
         }
         else if (EnvironmentHelper.IsLinux)
         {
-            RunCommand("pkill", "-f Zepwire_Desktop");
-            Process.Start("sudo", "systemctl stop zepwire-agent")?.WaitForExit();
-            Directory.Delete("/usr/local/bin/Zepwire", true);
-            File.Delete("/etc/systemd/system/zepwire-agent.service");
-            Process.Start("sudo", "systemctl daemon-reload")?.WaitForExit();
+            var linuxScript = @"sleep 1
+pkill -f 'Zepwire_Desktop' 2>/dev/null || true
+pkill -f 'Zepwire.Desktop.UI' 2>/dev/null || true
+systemctl stop zepwire-agent 2>/dev/null || true
+systemctl disable zepwire-agent 2>/dev/null || true
+rm -f /etc/systemd/system/zepwire-agent.service 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true
+rm -rf /usr/local/bin/Zepwire 2>/dev/null || true
+pkill -f 'Zepwire_Agent' 2>/dev/null || true
+";
+            StartDetachedShell("/bin/sh", linuxScript);
         }
         else if (EnvironmentHelper.IsMac)
         {
-            RunCommand("pkill", "-f Zepwire_Desktop");
-            RunCommand("pkill", "-f Zepwire_Agent");
-            RunCommand("launchctl", "bootout system /Library/LaunchDaemons/com.zepwire.agent.plist");
-            RunCommand("launchctl", "bootout system /Library/LaunchDaemons/com.zepwire.server.plist");
-            RunCommand("launchctl", "bootout gui/501 /Library/LaunchAgents/com.zepwire.tray.plist");
-            RunCommand("launchctl", "unload -w /Library/LaunchDaemons/com.zepwire.agent.plist");
-            RunCommand("launchctl", "unload -w /Library/LaunchDaemons/com.zepwire.server.plist");
+            var macScript = @"sleep 1
+for plist in com.zepwire.agent.plist com.zepwire.server.plist; do
+    PLIST_PATH=""/Library/LaunchDaemons/$plist""
+    if [ -f ""$PLIST_PATH"" ]; then
+        launchctl bootout system ""$PLIST_PATH"" 2>/dev/null || true
+        launchctl unload -w ""$PLIST_PATH"" 2>/dev/null || true
+        rm -f ""$PLIST_PATH"" 2>/dev/null || true
+    fi
+done
 
-            try { File.Delete("/Library/LaunchDaemons/com.zepwire.agent.plist"); } catch { }
-            try { File.Delete("/Library/LaunchDaemons/com.zepwire.server.plist"); } catch { }
-            try { File.Delete("/Library/LaunchAgents/com.zepwire.tray.plist"); } catch { }
-            try { if (Directory.Exists("/Applications/Zepwire Agent.app")) Directory.Delete("/Applications/Zepwire Agent.app", true); } catch { }
-            try { if (Directory.Exists("/Library/Application Support/Zepwire")) Directory.Delete("/Library/Application Support/Zepwire", true); } catch { }
-            try { if (File.Exists("/usr/local/bin/cliclick")) File.Delete("/usr/local/bin/cliclick"); } catch { }
+ACTIVE_USER=$(stat -f '%Su' /dev/console 2>/dev/null || echo '')
+ACTIVE_UID=$(id -u ""$ACTIVE_USER"" 2>/dev/null || echo '')
+if [ -n ""$ACTIVE_UID"" ] && [ -f ""/Library/LaunchAgents/com.zepwire.tray.plist"" ]; then
+    launchctl bootout ""gui/$ACTIVE_UID"" ""/Library/LaunchAgents/com.zepwire.tray.plist"" 2>/dev/null || true
+    launchctl asuser ""$ACTIVE_UID"" launchctl unload ""/Library/LaunchAgents/com.zepwire.tray.plist"" 2>/dev/null || true
+fi
+rm -f /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
 
-            RunCommand("pkgutil", "--forget com.zepwire.agent");
+pkill -f 'Zepwire_Desktop' 2>/dev/null || true
+pkill -f 'Zepwire.Desktop.UI' 2>/dev/null || true
+pkill -f 'Zepwire_Agent' 2>/dev/null || true
+pkill -f 'Zepwire Agent' 2>/dev/null || true
+sleep 1
+
+rm -rf '/Applications/Zepwire Agent.app' 2>/dev/null || true
+rm -rf '/Library/Application Support/Zepwire' 2>/dev/null || true
+rm -f /usr/local/bin/cliclick 2>/dev/null || true
+rm -rf /Library/Logs/Zepwire /var/log/zepwire 2>/dev/null || true
+pkgutil --forget com.zepwire.agent 2>/dev/null || true
+";
+            StartDetachedShell("/bin/bash", macScript);
         }
         Environment.Exit(0);
+    }
+
+    private void StartDetachedShell(string shellPath, string scriptContent)
+    {
+        try
+        {
+            var tempScript = Path.Combine(Path.GetTempPath(), $"zepwire_uninstall_{Guid.NewGuid():N}.sh");
+            File.WriteAllText(tempScript, $"#!{shellPath}\n{scriptContent}\nrm -f \"{tempScript}\" 2>/dev/null || true\n");
+            RunCommand("/bin/chmod", $"+x \"{tempScript}\"");
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = shellPath,
+                Arguments = $"-c \"nohup \\\"{tempScript}\\\" >/dev/null 2>&1 &\"",
+                CreateNoWindow = true,
+                UseShellExecute = false
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"Failed to start detached uninstaller: {ex.Message}");
+        }
     }
 
     private void RunCommand(string file, string args)

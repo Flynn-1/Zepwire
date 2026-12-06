@@ -906,7 +906,7 @@ export default function App() {
   // CO-1: GDPR / CCPA public routes (accessible without login)
   if (urlHash === '#/privacy-policy') {
     return (
-      <div className="font-sans min-h-screen" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
+      <div className="font-sans min-h-dvh" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
         <PrivacyPolicyView />
       </div>
     );
@@ -914,7 +914,7 @@ export default function App() {
 
   if (urlHash === '#/data-deletion-request') {
     return (
-      <div className="font-sans min-h-screen" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
+      <div className="font-sans min-h-dvh" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
         <DataDeletionRequestView />
       </div>
     );
@@ -929,7 +929,7 @@ export default function App() {
   if (isLoading) {
     return (
       <div
-        className="min-h-screen flex items-center justify-center font-sans text-xs"
+        className="min-h-dvh flex items-center justify-center font-sans text-xs"
         style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-muted)' }}
       >
         <div className="flex flex-col items-center gap-3">
@@ -964,7 +964,7 @@ export default function App() {
   return (
     <PermissionProvider user={loggedInUser} permissionsConfig={permissionsConfig}>
     <ToastProvider>
-    <div className="font-sans min-h-screen antialiased flex flex-col md:flex-row portal-layout-container" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
+    <div className="font-sans min-h-dvh antialiased flex flex-col md:flex-row portal-layout-container" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
       
       {/* Sidebar navigation viewport */}
       <Sidebar 
@@ -987,7 +987,7 @@ export default function App() {
 
       {/* Primary Layout Block */}
       <div
-        className="flex-1 flex flex-col md:ml-[200px] w-full md:w-[calc(100%-200px)] min-h-screen"
+        className="flex-1 flex flex-col md:ml-[200px] w-full md:w-[calc(100%-200px)] min-h-dvh"
         style={{ backgroundColor: 'var(--bg-app)' }}
       >
         

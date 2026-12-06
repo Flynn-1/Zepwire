@@ -592,7 +592,7 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
     };
 
     return (
-      <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-between p-6 select-none font-sans overflow-hidden">
+      <div className="min-h-dvh bg-slate-950 text-white flex flex-col justify-between p-6 select-none font-sans overflow-hidden">
 
         {/* Top Brand Banner */}
         <header className="flex items-center justify-between shrink-0 mb-4">

@@ -1644,6 +1644,8 @@ export const api = {
     uninstallPath?: string | null;
     uninstallArguments?: string | null;
     targetGroupId?: string | null;
+    targetOS?: string | null;
+    targetArchitecture?: string | null;
     organizationID?: string | null;
     sha256Hash?: string | null;
   }): Promise<any> {
@@ -1663,6 +1665,8 @@ export const api = {
     uninstallPath?: string | null;
     uninstallArguments?: string | null;
     targetGroupId?: string | null;
+    targetOS?: string | null;
+    targetArchitecture?: string | null;
     organizationID?: string | null;
     sha256Hash?: string | null;
   }): Promise<any> {
@@ -1712,7 +1716,7 @@ export const api = {
             reject(new Error('Invalid response from upload endpoint'));
           }
         } else {
-          reject(new Error(`Upload failed: ${xhr.statusText || xhr.status}`));
+          reject(new Error(xhr.responseText || `Upload failed: ${xhr.statusText || xhr.status}`));
         }
       };
       xhr.onerror = () => reject(new Error('Network error during installer upload'));

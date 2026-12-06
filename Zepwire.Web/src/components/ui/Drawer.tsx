@@ -136,7 +136,7 @@ export function Drawer({
             <button
               type="button"
               onClick={onClose}
-              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors shrink-0"
+              className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1 rounded-[9px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.95] cursor-pointer transition-[color,background-color,transform] duration-100 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               aria-label="Close drawer"
             >
               <X size={16} />
@@ -145,7 +145,7 @@ export function Drawer({
         </div>
 
         {/* Body */}
-        <div className={cn('p-5 overflow-y-auto flex-1 text-xs text-[var(--text-primary)] space-y-5', bodyClassName)}>
+        <div className={cn('p-5 overflow-y-auto overscroll-contain flex-1 text-xs text-[var(--text-primary)] space-y-5', bodyClassName)}>
           {children}
         </div>
 

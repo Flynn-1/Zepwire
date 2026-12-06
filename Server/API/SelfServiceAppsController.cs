@@ -69,10 +69,17 @@ public class SelfServiceAppsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<SelfServiceApp>>> Get([FromQuery] string? deviceId = null, [FromQuery] string? organizationId = null)
+    public async Task<ActionResult<IEnumerable<SelfServiceApp>>> Get(
+        [FromQuery] string? deviceId = null,
+        [FromQuery] string? organizationId = null,
+        [FromQuery] string? os = null,
+        [FromQuery] string? arch = null)
     {
         using var dbContext = _appDbFactory.GetContext();
         List<SelfServiceApp> apps;
+        string? effectiveOs = os;
+        string? effectiveArch = arch;
+
         if (!string.IsNullOrEmpty(deviceId))
         {
             var device = await dbContext.Devices.FindAsync(deviceId);
@@ -83,6 +90,15 @@ public class SelfServiceAppsController : ControllerBase
 
             var deviceOrgId = device.OrganizationID;
             var groupId = device.DeviceGroupID;
+            if (string.IsNullOrWhiteSpace(effectiveOs))
+            {
+                effectiveOs = device.Platform;
+            }
+            if (string.IsNullOrWhiteSpace(effectiveArch) && !string.IsNullOrWhiteSpace(device.Platform))
+            {
+                effectiveArch = device.OSArchitecture.ToString();
+            }
+
             apps = await dbContext.SelfServiceApps
                 .Where(x => x.OrganizationID == deviceOrgId && (x.TargetGroupId == null || x.TargetGroupId == "" || x.TargetGroupId == groupId))
                 .ToListAsync();
@@ -119,8 +135,57 @@ public class SelfServiceAppsController : ControllerBase
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(effectiveOs) || !string.IsNullOrWhiteSpace(effectiveArch))
+        {
+            apps = apps.Where(a => IsAppCompatible(a, effectiveOs, effectiveArch)).ToList();
+        }
+
         PopulateIconUrls(apps);
         return apps;
+    }
+
+    private static string NormalizeOS(string? os)
+    {
+        if (string.IsNullOrWhiteSpace(os)) return "All";
+        var v = os.Trim().ToLowerInvariant();
+        if (v is "all" or "any" or "universal") return "All";
+        if (v is "windows" or "win" or "win32" or "win64") return "Windows";
+        if (v is "macos" or "mac" or "osx" or "darwin" or "maccatalyst") return "MacOS";
+        if (v is "linux" or "ubuntu" or "debian" or "rhel" or "centos" or "fedora" or "arch") return "Linux";
+        return os.Trim();
+    }
+
+    private static string NormalizeArchitecture(string? arch)
+    {
+        if (string.IsNullOrWhiteSpace(arch)) return "All";
+        var v = arch.Trim().ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "");
+        if (v is "all" or "any" or "universal") return "All";
+        if (v is "x64" or "amd64" or "x8664" or "intel" or "intel64") return "x64";
+        if (v is "arm64" or "aarch64" or "applesilicon" or "m1" or "m2" or "m3" or "m4") return "arm64";
+        if (v is "x86" or "i386" or "i686" or "32bit") return "x86";
+        if (v is "arm" or "armhf" or "armv7") return "arm";
+        return arch.Trim().ToLowerInvariant();
+    }
+
+    public static bool IsAppCompatible(SelfServiceApp app, string? deviceOs, string? deviceArch)
+    {
+        var appOs = NormalizeOS(app.TargetOS);
+        var normDeviceOs = NormalizeOS(deviceOs);
+        if (appOs != "All" && normDeviceOs != "All" &&
+            !string.Equals(appOs, normDeviceOs, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var appArch = NormalizeArchitecture(app.TargetArchitecture);
+        var normDeviceArch = NormalizeArchitecture(deviceArch);
+        if (appArch != "All" && normDeviceArch != "All" &&
+            !string.Equals(appArch, normDeviceArch, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     [HttpPost]
@@ -148,6 +213,8 @@ public class SelfServiceAppsController : ControllerBase
         }
 
         app.OrganizationID = targetOrgId;
+        app.TargetOS = NormalizeOS(app.TargetOS);
+        app.TargetArchitecture = NormalizeArchitecture(app.TargetArchitecture);
         app.ID = Guid.NewGuid().ToString();
         await dbContext.SelfServiceApps.AddAsync(app);
         await dbContext.SaveChangesAsync();
@@ -194,6 +261,8 @@ public class SelfServiceAppsController : ControllerBase
         existing.UninstallPath = app.UninstallPath;
         existing.UninstallArguments = app.UninstallArguments;
         existing.TargetGroupId = app.TargetGroupId;
+        existing.TargetOS = NormalizeOS(app.TargetOS);
+        existing.TargetArchitecture = NormalizeArchitecture(app.TargetArchitecture);
         if (!string.IsNullOrEmpty(app.SHA256Hash))
         {
             existing.SHA256Hash = app.SHA256Hash;
@@ -473,12 +542,14 @@ public class SelfServiceAppsController : ControllerBase
 
             var ext = file.FileName.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)
                 ? ".tar.gz"
-                : Path.GetExtension(file.FileName).ToLowerInvariant();
+                : (file.FileName.EndsWith(".tar.xz", StringComparison.OrdinalIgnoreCase)
+                    ? ".tar.xz"
+                    : Path.GetExtension(file.FileName).ToLowerInvariant());
 
-            var allowedExtensions = new[] { ".exe", ".msi", ".deb", ".rpm", ".dmg", ".pkg", ".sh", ".zip", ".tar", ".gz", ".tar.gz" };
+            var allowedExtensions = new[] { ".exe", ".msi", ".deb", ".rpm", ".appimage", ".dmg", ".pkg", ".sh", ".zip", ".tar", ".gz", ".tar.gz", ".xz", ".tar.xz" };
             if (!allowedExtensions.Contains(ext))
             {
-                return BadRequest($"Only EXE, MSI, DEB, RPM, DMG, PKG, SH, ZIP, or TAR.GZ installers are allowed.");
+                return BadRequest($"Only EXE, MSI, DMG, PKG, DEB, RPM, AppImage, SH, ZIP, TAR.GZ, or TAR.XZ installers are allowed.");
             }
 
             using (var checkStream = file.OpenReadStream())

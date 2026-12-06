@@ -35,6 +35,12 @@ public class SelfServiceApp
     [StringLength(100)]
     public string? TargetGroupId { get; set; }
 
+    [StringLength(50)]
+    public string? TargetOS { get; set; } = "All";
+
+    [StringLength(50)]
+    public string? TargetArchitecture { get; set; } = "All";
+
     [StringLength(64)]
     public string? SHA256Hash { get; set; }
 

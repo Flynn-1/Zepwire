@@ -23,7 +23,120 @@ interface SelfServiceApp {
   uninstallPath?: string;
   uninstallArguments?: string;
   targetGroupId?: string;
+  targetOS?: string;
+  targetArchitecture?: string;
   organizationID?: string;
+}
+
+const ACCEPTED_INSTALLER_EXTENSIONS =
+  '.exe,.msi,.dmg,.pkg,.deb,.rpm,.appimage,.AppImage,.sh,.zip,.tar,.gz,.tar.gz,.xz,.tar.xz';
+
+const OS_OPTIONS = [
+  { value: 'All', label: 'All Platforms' },
+  { value: 'Windows', label: 'Windows' },
+  { value: 'MacOS', label: 'macOS' },
+  { value: 'Linux', label: 'Linux' },
+];
+
+function getArchOptionsForOs(os: string) {
+  switch (os) {
+    case 'MacOS':
+      return [
+        { value: 'All', label: 'Universal (Intel & Apple Silicon)' },
+        { value: 'arm64', label: 'Apple Silicon (M-Series / arm64)' },
+        { value: 'x64', label: 'Intel-based Mac (x64)' },
+      ];
+    case 'Windows':
+      return [
+        { value: 'All', label: 'All (x64 & ARM64)' },
+        { value: 'x64', label: '64-bit (x64)' },
+        { value: 'arm64', label: 'ARM64' },
+        { value: 'x86', label: '32-bit (x86)' },
+      ];
+    case 'Linux':
+      return [
+        { value: 'All', label: 'All Architectures' },
+        { value: 'x64', label: 'x86_64 / amd64 (x64)' },
+        { value: 'arm64', label: 'ARM64 / aarch64 (arm64)' },
+        { value: 'x86', label: '32-bit (x86)' },
+        { value: 'arm', label: 'ARM (armhf / armv7)' },
+      ];
+    default:
+      return [{ value: 'All', label: 'All Architectures' }];
+  }
+}
+
+function inferPlatformFromFileName(fileName: string): { os?: string; arch?: string } {
+  const lower = fileName.toLowerCase();
+  let os: string | undefined;
+  let arch: string | undefined;
+
+  if (lower.endsWith('.exe') || lower.endsWith('.msi')) {
+    os = 'Windows';
+  } else if (lower.endsWith('.dmg') || lower.endsWith('.pkg')) {
+    os = 'MacOS';
+  } else if (
+    lower.endsWith('.deb') ||
+    lower.endsWith('.rpm') ||
+    lower.endsWith('.appimage') ||
+    lower.endsWith('.tar.xz')
+  ) {
+    os = 'Linux';
+  }
+
+  if (lower.includes('arm64') || lower.includes('aarch64') || lower.includes('apple-silicon') || lower.includes('applesilicon')) {
+    arch = 'arm64';
+  } else if (lower.includes('x86_64') || lower.includes('amd64') || lower.includes('x64') || lower.includes('intel')) {
+    arch = 'x64';
+  } else if (lower.includes('universal')) {
+    arch = 'All';
+  }
+
+  return { os, arch };
+}
+
+function formatTargetPlatformBadge(os?: string, arch?: string): { text: string; colorClass: string } {
+  const normOs = os || 'All';
+  const normArch = arch || 'All';
+
+  if (normOs === 'All') {
+    return {
+      text: normArch !== 'All' ? `All OS · ${normArch}` : 'All Platforms',
+      colorClass: 'bg-slate-500/10 text-[var(--text-muted)] border border-[var(--border)]',
+    };
+  }
+
+  let archLabel = '';
+  if (normOs === 'MacOS') {
+    if (normArch === 'arm64') archLabel = 'Apple Silicon';
+    else if (normArch === 'x64') archLabel = 'Intel (x64)';
+    else archLabel = 'Universal';
+    return {
+      text: `macOS · ${archLabel}`,
+      colorClass: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20',
+    };
+  }
+
+  if (normOs === 'Windows') {
+    archLabel = normArch === 'All' ? 'All Arch' : normArch;
+    return {
+      text: `Windows · ${archLabel}`,
+      colorClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20',
+    };
+  }
+
+  if (normOs === 'Linux') {
+    archLabel = normArch === 'All' ? 'All Arch' : normArch;
+    return {
+      text: `Linux · ${archLabel}`,
+      colorClass: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20',
+    };
+  }
+
+  return {
+    text: `${normOs}${normArch !== 'All' ? ` · ${normArch}` : ''}`,
+    colorClass: 'bg-[var(--input-bg)] text-[var(--text-primary)] border border-[var(--border)]',
+  };
 }
 
 // ── Circular Upload Progress Ring ─────────────────────────────────
@@ -72,8 +185,9 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
   const [apps, setApps] = useState<SelfServiceApp[]>([]);
   const [deviceGroups, setDeviceGroups] = useState<any[]>([]);
   
-  // Search State
+  // Search & Filter States
   const [searchText, setSearchText] = useState<string>('');
+  const [osFilter, setOsFilter] = useState<string>('All');
 
   // Create App states
   const [name, setName] = useState<string>('');
@@ -85,6 +199,8 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
   const [uninstallPath, setUninstallPath] = useState<string>('');
   const [uninstallArguments, setUninstallArguments] = useState<string>('');
   const [targetGroupId, setTargetGroupId] = useState<string>('');
+  const [targetOS, setTargetOS] = useState<string>('All');
+  const [targetArchitecture, setTargetArchitecture] = useState<string>('All');
   
   const [editingAppId, setEditingAppId] = useState<string | null>(null);
   
@@ -98,6 +214,8 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
   const [editUninstallPath, setEditUninstallPath] = useState<string>('');
   const [editUninstallArguments, setEditUninstallArguments] = useState<string>('');
   const [editTargetGroupId, setEditTargetGroupId] = useState<string>('');
+  const [editTargetOS, setEditTargetOS] = useState<string>('All');
+  const [editTargetArchitecture, setEditTargetArchitecture] = useState<string>('All');
   
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -180,6 +298,8 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
         uninstallPath: uninstallPath.trim() || null,
         uninstallArguments: uninstallArguments.trim() || null,
         targetGroupId: targetGroupId || null,
+        targetOS: targetOS || 'All',
+        targetArchitecture: targetOS === 'All' ? 'All' : (targetArchitecture || 'All'),
         organizationID: activeOrgId || adminUser?.organizationId || null,
         sha256Hash
       });
@@ -191,6 +311,8 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
       setUninstallPath('');
       setUninstallArguments('');
       setTargetGroupId('');
+      setTargetOS('All');
+      setTargetArchitecture('All');
       setInstallerFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       fetchApps();
@@ -213,6 +335,8 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
     setEditUninstallPath(app.uninstallPath || '');
     setEditUninstallArguments(app.uninstallArguments || '');
     setEditTargetGroupId(app.targetGroupId || '');
+    setEditTargetOS(app.targetOS || 'All');
+    setEditTargetArchitecture(app.targetArchitecture || 'All');
   };
 
   const handleUpdateApp = async (id: string) => {
@@ -241,7 +365,9 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
         uninstallPath: editUninstallPath.trim() || null,
         uninstallArguments: editUninstallArguments.trim() || null,
         targetGroupId: editTargetGroupId || null,
-        organizationID: adminUser?.organizationId || null,
+        targetOS: editTargetOS || 'All',
+        targetArchitecture: editTargetOS === 'All' ? 'All' : (editTargetArchitecture || 'All'),
+        organizationID: activeOrgId || adminUser?.organizationId || null,
         sha256Hash
       });
       setEditingAppId(null);
@@ -265,16 +391,22 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
     }
   };
 
-  // Filtered Apps list based on search query
+  // Filtered Apps list based on search query and OS filter
   const filteredApps = useMemo(() => {
-    if (!searchText.trim()) return apps;
-    const query = searchText.toLowerCase().trim();
-    return apps.filter(app => 
-      app.name.toLowerCase().includes(query) || 
-      (app.description && app.description.toLowerCase().includes(query)) ||
-      (app.category && app.category.toLowerCase().includes(query))
-    );
-  }, [apps, searchText]);
+    return apps.filter(app => {
+      if (osFilter !== 'All') {
+        const appOs = app.targetOS || 'All';
+        if (appOs !== osFilter) return false;
+      }
+      if (!searchText.trim()) return true;
+      const query = searchText.toLowerCase().trim();
+      return (
+        app.name.toLowerCase().includes(query) ||
+        (app.description && app.description.toLowerCase().includes(query)) ||
+        (app.category && app.category.toLowerCase().includes(query))
+      );
+    });
+  }, [apps, searchText, osFilter]);
 
   return (
  <div className="w-full space-y-6">
@@ -335,7 +467,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                     value="url"
                     checked={sourceType === 'url'}
                     onChange={() => setSourceType('url')}
- className="accent-indigo-650"
+ className="accent-[var(--accent)]"
                   />
                   <span>Download URL</span>
                 </label>
@@ -346,7 +478,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                     value="file"
                     checked={sourceType === 'file'}
                     onChange={() => setSourceType('file')}
- className="accent-indigo-650"
+ className="accent-[var(--accent)]"
                   />
                   <span>Upload File</span>
                 </label>
@@ -371,16 +503,31 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
  <div className="flex items-center gap-2">
                   <input
                     type="file"
-                    accept=".exe,.msi"
+                    accept={ACCEPTED_INSTALLER_EXTENSIONS}
                     ref={fileInputRef}
                     required={sourceType === 'file'}
-                    onChange={(e) => setInstallerFile(e.target.files ? e.target.files[0] : null)}
+                    onChange={(e) => {
+                      const file = e.target.files ? e.target.files[0] : null;
+                      setInstallerFile(file);
+                      if (file) {
+                        const inferred = inferPlatformFromFileName(file.name);
+                        if (inferred.os) {
+                          setTargetOS(inferred.os);
+                          setTargetArchitecture(inferred.arch || 'All');
+                        } else if (inferred.arch) {
+                          setTargetArchitecture(inferred.arch);
+                        }
+                      }
+                    }}
  className="flex-1 bg-[var(--input-bg)] border border-[var(--border)] rounded px-2 py-1 text-xs text-[var(--text-muted)] focus:outline-none file:mr-2 file:py-0.5 file:px-1.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 dark:file:bg-indigo-950/30 file:text-[var(--accent)] dark:file:text-indigo-400 hover:file:bg-indigo-100"
                   />
                   {uploadProgress !== null && (
                     <UploadProgressRing progress={uploadProgress} />
                   )}
                 </div>
+                <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                  Supported: Windows (.exe, .msi) · macOS (.dmg, .pkg) · Linux (.deb, .rpm, .AppImage, .tar.gz, .tar.xz, .sh)
+                </p>
                 {uploadProgress !== null && (
  <p className="text-[11px] text-[var(--text-muted)] mt-1">
                     Uploading… {uploadProgress}%
@@ -388,6 +535,32 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                 )}
               </div>
             )}
+
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+ <div className="space-y-1">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Target OS</label>
+                <CustomSelect
+                  value={targetOS}
+                  options={OS_OPTIONS}
+                  onChange={(val) => {
+                    setTargetOS(val);
+                    const validArches = getArchOptionsForOs(val).map(o => o.value);
+                    if (!validArches.includes(targetArchitecture)) {
+                      setTargetArchitecture('All');
+                    }
+                  }}
+                />
+              </div>
+
+ <div className="space-y-1">
+ <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Architecture</label>
+                <CustomSelect
+                  value={targetOS === 'All' ? 'All' : targetArchitecture}
+                  options={getArchOptionsForOs(targetOS)}
+                  onChange={val => setTargetArchitecture(val)}
+                />
+              </div>
+            </div>
 
  <div className="space-y-1">
  <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Target Device Group (Optional)</label>
@@ -409,7 +582,13 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
  <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Uninstall Path</label>
                 <input
                   type="text"
-                  placeholder="e.g. C:\Program Files\Chrome\uninstall.exe"
+                  placeholder={
+                    targetOS === 'MacOS'
+                      ? 'e.g. /Applications/Google Chrome.app'
+                      : targetOS === 'Linux'
+                        ? 'e.g. /usr/bin/apt-get'
+                        : 'e.g. C:\\Program Files\\Chrome\\uninstall.exe'
+                  }
  className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
                   value={uninstallPath}
                   onChange={(e) => setUninstallPath(e.target.value)}
@@ -431,7 +610,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
             <button
               type="submit"
               disabled={isSaving}
-              className="w-full h-9 flex items-center justify-center gap-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 font-sans text-xs font-medium rounded transition-opacity shadow-sm cursor-pointer disabled:opacity-50"
+              className="squircle w-full h-9 flex items-center justify-center gap-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 active:scale-[0.98] font-sans text-xs font-medium rounded-[10px] transition-[opacity,transform] duration-150 ease-[var(--ease-out)] shadow-sm cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
             >
  {isSaving ? <RefreshCw size={14} className="animate-spin" /> : <Plus size={14} />}
               <span>{isSaving ? 'Uploading & Registering...' : 'Register App'}</span>
@@ -440,7 +619,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
         </div>
 
         {/* Right Column: Approved Apps List & Table */}
- <div className="lg:col-span-2 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-xs overflow-hidden">
+ <div className="lg:col-span-2 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-xs overflow-hidden h-fit">
           
           {/* List Header with Search bar */}
           <div className="p-4 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--input-bg)]">
@@ -455,16 +634,25 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
               )}
             </div>
             
-            {/* Integrated Search Box */}
- <div className="relative w-full sm:w-60">
+            {/* Integrated OS Filter + Search Box */}
+ <div className="flex items-center gap-2 w-full sm:w-auto">
+ <div className="w-32 shrink-0">
+                <CustomSelect
+                  value={osFilter}
+                  options={OS_OPTIONS}
+                  onChange={val => setOsFilter(val)}
+                />
+              </div>
+ <div className="relative flex-1 sm:w-56">
  <Search className="absolute left-2.5 top-2 text-[var(--text-muted)]" size={13} />
-              <input
-                type="text"
-                placeholder="Search approved apps..."
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
+                <input
+                  type="text"
+                  placeholder="Search approved apps..."
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
  className="w-full pl-8 pr-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
-              />
+                />
+              </div>
             </div>
           </div>
 
@@ -475,7 +663,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
               {searchText ? 'No apps match your search.' : 'No apps registered in the self service portal yet.'}
             </div>
           ) : (
- <div className="overflow-x-auto overflow-y-auto max-h-[520px] custom-scrollbar">
+ <div className="overflow-x-auto overflow-y-auto overscroll-contain max-h-[600px] custom-scrollbar">
  <table className="w-full text-left border-collapse text-xs">
                 <thead>
  <tr className="sticky top-0 bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)] font-mono tabular-nums text-[11px] z-10">
@@ -524,7 +712,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                                   {app.organizationID ? 'Org App' : 'Global'}
                                 </span>
                               </div>
- <div className="text-xs text-slate-550 mt-1 max-h-16 overflow-y-auto leading-relaxed">
+ <div className="text-xs text-[var(--text-muted)] mt-1 max-h-16 overflow-y-auto leading-relaxed">
                                 {app.description || 'No description provided.'}
                               </div>
                             </div>
@@ -532,7 +720,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                         </td>
 
                         {/* Details & Targeting Column */}
- <td className="p-3.5 max-w-[180px] align-top space-y-1.5">
+ <td className="p-3.5 max-w-[200px] align-top space-y-1.5">
                           {isEditing ? (
  <div className="space-y-1.5">
                               <input
@@ -541,6 +729,22 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                                 value={editCategory}
                                 onChange={(e) => setEditCategory(e.target.value)}
                                 placeholder="Category"
+                              />
+                              <CustomSelect
+                                value={editTargetOS}
+                                options={OS_OPTIONS}
+                                onChange={(val) => {
+                                  setEditTargetOS(val);
+                                  const validArches = getArchOptionsForOs(val).map(o => o.value);
+                                  if (!validArches.includes(editTargetArchitecture)) {
+                                    setEditTargetArchitecture('All');
+                                  }
+                                }}
+                              />
+                              <CustomSelect
+                                value={editTargetOS === 'All' ? 'All' : editTargetArchitecture}
+                                options={getArchOptionsForOs(editTargetOS)}
+                                onChange={val => setEditTargetArchitecture(val)}
                               />
                               <CustomSelect
                                 value={editTargetGroupId}
@@ -567,6 +771,16 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                             </div>
                           ) : (
  <div className="space-y-1 text-xs">
+                              {(() => {
+                                const badge = formatTargetPlatformBadge(app.targetOS, app.targetArchitecture);
+                                return (
+                                  <div>
+                                    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono tabular-nums font-semibold ${badge.colorClass}`}>
+                                      {badge.text}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
                               <div>
  <span className="font-semibold text-[var(--text-muted)]">Category:</span>{' '}
  <span className="bg-[var(--input-bg)] px-1.5 py-0.5 rounded text-[11px] font-semibold text-[var(--text-primary)]">
@@ -603,7 +817,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                                   />
                                   <span>URL</span>
                                 </label>
- <label className="flex items-center gap-1 text-[11px] text-slate-655 dark:text-slate-455 cursor-pointer">
+ <label className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] cursor-pointer">
                                   <input
                                     type="radio"
                                     name={`editSourceType-${app.id}`}
@@ -626,9 +840,21 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
  <div className="flex items-center gap-1.5">
                                   <input
                                     type="file"
-                                    accept=".exe,.msi"
+                                    accept={ACCEPTED_INSTALLER_EXTENSIONS}
                                     ref={editFileInputRef}
-                                    onChange={(e) => setEditInstallerFile(e.target.files ? e.target.files[0] : null)}
+                                    onChange={(e) => {
+                                      const file = e.target.files ? e.target.files[0] : null;
+                                      setEditInstallerFile(file);
+                                      if (file) {
+                                        const inferred = inferPlatformFromFileName(file.name);
+                                        if (inferred.os) {
+                                          setEditTargetOS(inferred.os);
+                                          setEditTargetArchitecture(inferred.arch || 'All');
+                                        } else if (inferred.arch) {
+                                          setEditTargetArchitecture(inferred.arch);
+                                        }
+                                      }
+                                    }}
  className="w-full text-[11px] file:text-[11px] file:py-0.5 file:px-1"
                                   />
                                   {uploadProgress !== null && (
@@ -642,7 +868,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                               href={app.downloadUrl ? (app.downloadUrl.startsWith('http') ? app.downloadUrl : `${window.location.origin}${app.downloadUrl}`) : '#'} 
                               target="_blank" 
                               rel="noopener noreferrer" 
- className="flex items-center gap-1 text-indigo-650 hover:underline max-w-full"
+ className="flex items-center gap-1 text-[var(--accent)] hover:underline max-w-full"
                             >
  <Link size={11} className="shrink-0" />
  <span className="truncate">{app.downloadUrl || 'No URL'}</span>
@@ -655,41 +881,49 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                           {isEditing ? (
  <div className="inline-flex gap-1">
                               <button
+                                type="button"
                                 onClick={() => handleUpdateApp(app.id)}
                                 disabled={isSaving}
- className="p-1 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 rounded disabled:opacity-50 cursor-pointer"
+                                aria-label="Save changes"
+ className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 active:scale-[0.95] rounded-[8px] disabled:opacity-50 cursor-pointer transition-[background-color,transform] duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                                 title="Save changes"
                               >
-                                <Check size={14} />
+                                <Check size={14} strokeWidth={1.75} />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => setEditingAppId(null)}
- className="p-1 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded cursor-pointer"
+                                aria-label="Cancel editing"
+ className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 active:scale-[0.95] rounded-[8px] cursor-pointer transition-[background-color,transform] duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                                 title="Cancel editing"
                               >
-                                <X size={14} />
+                                <X size={14} strokeWidth={1.75} />
                               </button>
                             </div>
                           ) : (
-                            <>
+ <div className="inline-flex gap-1">
                               <button
+                                type="button"
                                 onClick={() => handleStartEdit(app)}
- className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)] rounded inline-flex cursor-pointer transition-colors"
+                                aria-label={`Edit ${app.name}`}
+ className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)] active:scale-[0.95] rounded-[8px] cursor-pointer transition-[color,background-color,transform] duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                                 title="Edit App"
                               >
-                                <Edit2 size={12} />
+                                <Edit2 size={13} strokeWidth={1.5} />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => {
                                   setDeleteTargetId(app.id);
                                   setDeleteTargetName(app.name);
                                 }}
- className="p-1 text-[var(--text-muted)] hover:text-rose-650 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded inline-flex cursor-pointer transition-colors"
+                                aria-label={`Delete ${app.name}`}
+ className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1 text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 active:scale-[0.95] rounded-[8px] cursor-pointer transition-[color,background-color,transform] duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                                 title="Delete App"
                               >
-                                <Trash2 size={12} />
+                                <Trash2 size={13} strokeWidth={1.5} />
                               </button>
-                            </>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -706,7 +940,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
       {error && (
  <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
  <div className="bg-[var(--bg-surface)] rounded-xl shadow-2xl border border-[var(--border)] max-w-sm w-full p-6 text-center space-y-4 animate-in zoom-in-95 duration-200">
- <div className="w-12 h-12 rounded-full bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-450 flex items-center justify-center mx-auto">
+ <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto">
               <ShieldAlert size={24} />
             </div>
             <div>
@@ -717,7 +951,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
               <button
                 type="button"
                 onClick={() => setError(null)}
- className="w-full py-2 bg-slate-950 dark:bg-indigo-650 text-white rounded text-xs font-medium hover:bg-slate-800 dark:hover:bg-indigo-500 transition-colors cursor-pointer"
+ className="squircle w-full py-2 bg-[var(--accent)] text-[var(--accent-fg)] rounded-[10px] text-xs font-medium hover:opacity-90 active:scale-[0.98] transition-[opacity,transform] duration-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
                 Dismiss
               </button>
@@ -738,14 +972,14 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
               <button
                 type="button"
                 onClick={() => setDeleteTargetId(null)}
- className="px-3.5 py-1.5 border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--input-bg)] rounded text-xs font-semibold cursor-pointer"
+ className="squircle px-3.5 py-1.5 border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--input-bg)] active:scale-[0.98] rounded-[10px] text-xs font-medium cursor-pointer transition-[background-color,transform] duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleDelete}
- className="px-3.5 py-1.5 bg-rose-600 text-white rounded text-xs font-medium hover:bg-rose-500 transition-colors cursor-pointer"
+ className="squircle px-3.5 py-1.5 bg-rose-600 text-white rounded-[10px] text-xs font-medium hover:bg-rose-500 active:scale-[0.98] transition-[background-color,transform] duration-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
               >
                 Delete App
               </button>

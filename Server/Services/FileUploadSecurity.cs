@@ -70,6 +70,24 @@ public static class FileUploadSecurity
                     // GZIP header: 0x1F, 0x8B
                     return buffer[0] == 0x1F && buffer[1] == 0x8B;
 
+                case ".xz":
+                case ".tar.xz":
+                    // XZ header: FD 37 7A 58 5A 00
+                    if (bytesRead >= 6)
+                    {
+                        return buffer[0] == 0xFD && buffer[1] == 0x37 && buffer[2] == 0x7A &&
+                               buffer[3] == 0x58 && buffer[4] == 0x5A && buffer[5] == 0x00;
+                    }
+                    return false;
+
+                case ".appimage":
+                    // Linux ELF executable header: 0x7F 'E' 'L' 'F'
+                    if (bytesRead >= 4)
+                    {
+                        return buffer[0] == 0x7F && buffer[1] == 0x45 && buffer[2] == 0x4C && buffer[3] == 0x46;
+                    }
+                    return false;
+
                 case ".deb":
                     // Debian binary package is an ar archive starting with '!<arch>\n'
                     if (bytesRead >= 8)

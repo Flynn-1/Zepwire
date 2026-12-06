@@ -13,7 +13,7 @@ interface ForbiddenViewProps {
 export default function ForbiddenView({ onReturnToDashboard }: ForbiddenViewProps) {
   return (
     <div
-      className="min-h-screen flex items-center justify-center px-6 py-12"
+      className="min-h-dvh flex items-center justify-center px-6 py-12"
       style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}
     >
       <div

@@ -49,7 +49,7 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
  <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-sm flex flex-col justify-between">
  <div className="space-y-6">
  <div className="flex items-center gap-3.5 pb-4 border-b border-[var(--border)]">
- <div className="w-11 h-11 rounded bg-sky-50 dark:bg-sky-950/30 text-sky-650 dark:text-sky-400 flex items-center justify-center shrink-0">
+ <div className="squircle w-11 h-11 rounded-[12px] bg-sky-500/10 text-sky-500 flex items-center justify-center shrink-0">
                 <Monitor size={22} />
               </div>
               <div>
@@ -61,35 +61,35 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
  <div className="space-y-6">
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">Windows (64-Bit)</span>
- <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={16} /> Windows EXE
                 </a>
               </div>
               
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">Windows (32-Bit)</span>
- <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x86/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x86/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={16} /> Windows EXE
                 </a>
               </div>
 
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">Linux 64-Bit</span>
- <a href={`/api/ClientDownloads/Desktop/UbuntuDesktop/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/Desktop/UbuntuDesktop/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={16} /> Ubuntu Executable
                 </a>
               </div>
 
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">macOS Apple Silicon (arm64)</span>
- <a href={`/api/ClientDownloads/Desktop/MacOS-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/Desktop/MacOS-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={16} /> macOS Executable
                 </a>
               </div>
 
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">macOS Intel (x64)</span>
- <a href={`/api/ClientDownloads/Desktop/MacOS-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/Desktop/MacOS-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={16} /> macOS Executable
                 </a>
               </div>
@@ -100,7 +100,7 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
         {/* Column 2: Resident Agents (unattended background services) */}
  <div className="p-8 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-sm space-y-6">
  <div className="flex items-center gap-3.5 pb-4 border-b border-[var(--border)]">
- <div className="w-11 h-11 rounded bg-indigo-50 dark:bg-indigo-950/30 text-indigo-650 flex items-center justify-center shrink-0">
+ <div className="squircle w-11 h-11 rounded-[12px] bg-indigo-500/10 text-[var(--accent)] flex items-center justify-center shrink-0">
               <Shield size={22} />
             </div>
             <div>
@@ -115,13 +115,13 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">Windows 10 / 11</span>
  <div className="flex flex-col gap-2 pl-0.5">
- <a href={`/api/ClientDownloads/WindowsExeInstaller/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/WindowsExeInstaller/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> Standalone Installer (.exe)
                 </a>
- <a href={`/api/ClientDownloads/WindowsInstaller/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/WindowsInstaller/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> PowerShell Installer (.ps1)
                 </a>
- <a href={`/api/ClientDownloads/WindowsMsiInstaller/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/WindowsMsiInstaller/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> Windows MSI Installer (.msi)
                 </a>
               </div>
@@ -131,7 +131,7 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">Linux 64-Bit</span>
  <div className="flex flex-col gap-2 pl-0.5">
- <a href={`/api/ClientDownloads/LinuxInstaller-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/LinuxInstaller-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> Universal Linux x64 Self-Extracting Installer (.bin)
                 </a>
               </div>
@@ -141,10 +141,10 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">macOS Apple Silicon arm64 (M1/M2/M3/M4)</span>
  <div className="flex flex-col gap-2 pl-0.5">
- <a href={`/api/ClientDownloads/MacOSPkg-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/MacOSPkg-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> macOS Apple Silicon PKG Installer (.pkg)
                 </a>
- <a href={`/api/ClientDownloads/MacOSDmg-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/MacOSDmg-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> macOS Apple Silicon Disk Image (.dmg)
                 </a>
  <a href={`/api/ClientDownloads/MacOSInstaller-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-xs text-[var(--text-muted)] hover:underline">
@@ -157,10 +157,10 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
  <div className="space-y-2">
  <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">macOS Intel x64</span>
  <div className="flex flex-col gap-2 pl-0.5">
- <a href={`/api/ClientDownloads/MacOSPkg-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/MacOSPkg-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> macOS Intel PKG Installer (.pkg)
                 </a>
- <a href={`/api/ClientDownloads/MacOSDmg-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-indigo-650 hover:underline">
+ <a href={`/api/ClientDownloads/MacOSDmg-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> macOS Intel Disk Image (.dmg)
                 </a>
  <a href={`/api/ClientDownloads/MacOSInstaller-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-xs text-[var(--text-muted)] hover:underline">

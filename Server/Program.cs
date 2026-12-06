@@ -643,6 +643,16 @@ try
         db.Database.ExecuteSqlRaw("ALTER TABLE Organizations ADD COLUMN ParentOrganizationId TEXT NULL;");
     }
     catch { /* Column already exists */ }
+    try
+    {
+        db.Database.ExecuteSqlRaw("ALTER TABLE SelfServiceApps ADD COLUMN TargetOS TEXT NULL DEFAULT 'All';");
+    }
+    catch { /* Column already exists */ }
+    try
+    {
+        db.Database.ExecuteSqlRaw("ALTER TABLE SelfServiceApps ADD COLUMN TargetArchitecture TEXT NULL DEFAULT 'All';");
+    }
+    catch { /* Column already exists */ }
 }
 catch (Exception ex)
 {

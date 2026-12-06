@@ -38,7 +38,7 @@ export default function RemoteControlView() {
   if (!hasValidSession || !iframeSrc) {
     return (
       <div
-        className="min-h-screen flex flex-col items-center justify-center p-6 text-center select-none"
+        className="min-h-dvh flex flex-col items-center justify-center p-6 text-center select-none"
         style={{
           backgroundColor: 'var(--bg-app, #0f172a)',
           color: 'var(--text-primary, #f8fafc)',

@@ -1,4 +1,4 @@
-﻿/* Legacy lint rules disabled for legacy code (pragmatic scoping) */
+/* Legacy lint rules disabled for legacy code (pragmatic scoping) */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unused-vars */
  
@@ -60,7 +60,7 @@ export default function SupportRequestView({ deviceId }: SupportRequestViewProps
 
   if (!deviceId) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-slate-50 p-6 text-center">
+      <div className="flex flex-col items-center justify-center min-h-dvh bg-slate-50 p-6 text-center">
         <ShieldAlert size={48} className="text-slate-300 mb-4" />
         <h2 className="text-xl font-bold text-slate-800 tracking-tight">Invalid Request</h2>
         <p className="text-sm text-slate-500 mt-2">Device ID is missing. Please use a valid shortcut to the support page.</p>
@@ -69,7 +69,7 @@ export default function SupportRequestView({ deviceId }: SupportRequestViewProps
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-slate-50 flex items-center justify-center p-4">
       <div className="bg-white max-w-lg w-full rounded-2xl shadow-xl overflow-hidden border border-slate-200">
         <div className="bg-slate-900 px-6 py-8 text-center text-white">
           <h2 className="text-2xl font-bold tracking-tight">Get Support</h2>

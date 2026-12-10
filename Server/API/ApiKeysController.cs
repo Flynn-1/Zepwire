@@ -4,6 +4,7 @@ using Zepwire.Server.Auth;
 using Zepwire.Server.Extensions;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
+using Zepwire.Shared.Enums;
 using Zepwire.Shared.Helpers;
 
 namespace Zepwire.Server.API;
@@ -67,8 +68,13 @@ public class ApiKeysController : ControllerBase
         var targetOrgId = await ResolveTargetOrganizationIdAsync(user);
         var secret = RandomGenerator.GenerateString(48);
         var secretHash = new PasswordHasher<string>().HashPassword(string.Empty, secret);
+        var requestedScope = request.Scope ?? ApiTokenScope.DevicesRead;
+        if (requestedScope == ApiTokenScope.None)
+        {
+            return BadRequest("API token scope cannot be None.");
+        }
 
-        var result = await _dataService.CreateApiToken(user.UserName ?? "", request.Name, secretHash, targetOrgId);
+        var result = await _dataService.CreateApiToken(user.UserName ?? "", request.Name, secretHash, targetOrgId, requestedScope, request.ExpiresAt);
         if (!result.IsSuccess)
         {
             return BadRequest(result.Reason);
@@ -168,6 +174,8 @@ public class ApiKeysController : ControllerBase
     public class CreateKeyRequest
     {
         public string Name { get; set; } = string.Empty;
+        public ApiTokenScope? Scope { get; set; }
+        public DateTimeOffset? ExpiresAt { get; set; }
     }
 
     public class RenameKeyRequest

@@ -26,21 +26,28 @@ public class TwoFactorRequiredHandler(
             var require2Fa = settings.Require2FA;
 
             var userResult = await _dataService.GetUserByName(identity.Name);
-            if (userResult.IsSuccess)
+            if (!userResult.IsSuccess || userResult.Value == null)
             {
-                if (!require2Fa && !string.IsNullOrEmpty(userResult.Value.OrganizationID))
-                {
-                    var orgConfig = await _dataService.GetOrganizationConfig(userResult.Value.OrganizationID);
-                    require2Fa = orgConfig.Require2FA;
-                }
-
-                if (require2Fa && !userResult.Value.TwoFactorEnabled)
-                {
-                    context.Fail();
-                    return;
-                }
+                context.Fail();
+                return;
             }
+
+            if (!require2Fa && !string.IsNullOrEmpty(userResult.Value.OrganizationID))
+            {
+                var orgConfig = await _dataService.GetOrganizationConfig(userResult.Value.OrganizationID);
+                require2Fa = orgConfig.Require2FA;
+            }
+
+            if (require2Fa && !userResult.Value.TwoFactorEnabled)
+            {
+                context.Fail();
+                return;
+            }
+
+            context.Succeed(requirement);
+            return;
         }
-        context.Succeed(requirement);
+
+        context.Fail();
     }
 }

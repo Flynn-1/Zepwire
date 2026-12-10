@@ -44,12 +44,16 @@ public class PsCoreShell : IPsCoreShell
 
         _powershell = PowerShell.Create();
 
-        _powershell.AddScript($@"$VerbosePreference = ""Continue"";
-                            $DebugPreference = ""Continue"";
-                            $InformationPreference = ""Continue"";
-                            $WarningPreference = ""Continue"";
-                            $env:DeviceId = ""{_connectionInfo.DeviceID}"";
-                            $env:ServerUrl = ""{_connectionInfo.Host}""");
+        var safeDeviceId = (_connectionInfo.DeviceID ?? string.Empty).Replace("'", "''");
+        var safeHost = (_connectionInfo.Host ?? string.Empty).Replace("'", "''");
+
+        _powershell.AddScript(
+            $"$VerbosePreference = 'Continue';\n" +
+            $"$DebugPreference = 'Continue';\n" +
+            $"$InformationPreference = 'Continue';\n" +
+            $"$WarningPreference = 'Continue';\n" +
+            $"$env:DeviceId = '{safeDeviceId}';\n" +
+            $"$env:ServerUrl = '{safeHost}'");
 
         _powershell.Invoke();
     }
@@ -86,9 +90,25 @@ public class PsCoreShell : IPsCoreShell
 #pragma warning disable CA1416
         if (EnvironmentHelper.IsWindows && !RunAsSystem)
         {
-            var token = Win32Interop.GetInteractiveUserToken();
-            if (token != nint.Zero)
+            using var currentIdentity = WindowsIdentity.GetCurrent();
+            if (currentIdentity.IsSystem)
             {
+                var token = Win32Interop.GetInteractiveUserToken();
+                if (token == nint.Zero)
+                {
+                    return new ScriptResultDto
+                    {
+                        DeviceID = _configService.GetConnectionInfo().DeviceID,
+                        SenderConnectionID = SenderConnectionId,
+                        ScriptInput = input,
+                        Shell = Shared.Enums.ScriptingShell.PSCore,
+                        StandardOutput = Array.Empty<string>(),
+                        ErrorOutput = new[] { "No interactive user session is active. Refusing to fall back to NT AUTHORITY\\SYSTEM." },
+                        RunTime = TimeSpan.Zero,
+                        HadErrors = true
+                    };
+                }
+
                 try
                 {
                     using var identity = new WindowsIdentity(token);
@@ -99,12 +119,23 @@ public class PsCoreShell : IPsCoreShell
                     });
                 }
                 catch (Exception ex)
-#pragma warning restore CA1416
                 {
                     _logger.LogError(ex, "Failed to impersonate user for PSCore script execution.");
+                    return new ScriptResultDto
+                    {
+                        DeviceID = _configService.GetConnectionInfo().DeviceID,
+                        SenderConnectionID = SenderConnectionId,
+                        ScriptInput = input,
+                        Shell = Shared.Enums.ScriptingShell.PSCore,
+                        StandardOutput = Array.Empty<string>(),
+                        ErrorOutput = new[] { "Failed to impersonate interactive user. Refusing to execute as SYSTEM." },
+                        RunTime = TimeSpan.Zero,
+                        HadErrors = true
+                    };
                 }
             }
         }
+#pragma warning restore CA1416
         return await WriteInputInternal(input);
     }
 

@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Zepwire.Server.Services;
 using Zepwire.Shared;
-using Zepwire.Shared.Utilities;
+using Zepwire.Shared.Enums;
 using System.Net;
 
 namespace Zepwire.Server.Auth;
@@ -32,13 +32,18 @@ public class ExpiringTokenFilter : ActionFilterAttribute, IAsyncAuthorizationFil
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error while authorizing expiring token.");
+            context.Result = new UnauthorizedResult();
         }
     }
 
     private async Task Authorize(AuthorizationFilterContext context)
     {
         var http = context.HttpContext;
-        http.Request.Headers["OrganizationID"] = string.Empty;
+        http.Request.Headers.Remove("OrganizationID");
+        http.Request.Headers.Remove("OrganizationId");
+        http.Request.Headers.Remove("X-OrganizationId");
+        http.Items.Remove("ExpiringTokenContext");
+        http.Items.Remove("ValidatedApiToken");
 
         if (http.User.Identity?.IsAuthenticated == true)
         {
@@ -53,44 +58,75 @@ public class ExpiringTokenFilter : ActionFilterAttribute, IAsyncAuthorizationFil
                 }
             }
 
-            if (!userResult.IsSuccess)
+            if (!userResult.IsSuccess || userResult.Value == null)
             {
                 http.Response.StatusCode = (int)HttpStatusCode.Forbidden;
                 context.Result = new UnauthorizedResult();
                 return;
             }
 
-            http.Request.Headers["OrganizationID"] = userResult.Value.OrganizationID;
+            http.Request.Headers["OrganizationID"] = userResult.Value.OrganizationID ?? string.Empty;
+            http.Request.Headers["OrganizationId"] = userResult.Value.OrganizationID ?? string.Empty;
             return;
         }
 
         if (http.Request.Headers.TryGetValue(AppConstants.ApiKeyHeaderName, out var apiHeaderValue))
         {
-            var headerComponents = apiHeaderValue.ToString().Split(":");
+            var headerComponents = apiHeaderValue.ToString().Split(":", 2);
             if (headerComponents.Length < 2)
             {
-                http.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                http.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
                 context.Result = new UnauthorizedResult();
                 return;
-            };
+            }
 
             var keyId = headerComponents[0].Trim();
             var secret = headerComponents[1].Trim();
 
             var isValid = await _dataService.ValidateApiKey(
-                       keyId,
-                       secret,
-                       http.Request.Path,
-                       $"{http.Connection.RemoteIpAddress}");
+                keyId,
+                secret,
+                http.Request.Path,
+                $"{http.Connection.RemoteIpAddress}");
 
             if (isValid)
             {
                 var keyResult = await _dataService.GetApiKey(keyId);
-
-                if (keyResult.IsSuccess)
+                if (keyResult.IsSuccess && keyResult.Value != null)
                 {
-                    _logger.LogDebug("Expiring token authorized via API key.  Key ID: {keyId}.", keyId);
-                    http.Request.Headers["OrganizationID"] = keyResult.Value.OrganizationID;
+                    var apiToken = keyResult.Value;
+                    if (apiToken.ExpiresAt.HasValue && apiToken.ExpiresAt.Value <= DateTimeOffset.UtcNow)
+                    {
+                        context.Result = new UnauthorizedResult();
+                        return;
+                    }
+
+                    var settings = await _dataService.GetSettings();
+                    var orgConfig = await _dataService.GetOrganizationConfig(apiToken.OrganizationID);
+                    if (!settings.AllowApiLogin && !orgConfig.AllowApiLogin)
+                    {
+                        context.Result = new ContentResult { StatusCode = 403, Content = "API login is disabled." };
+                        return;
+                    }
+
+                    if (apiToken.Scope == ApiTokenScope.None)
+                    {
+                        context.Result = new ContentResult { StatusCode = 403, Content = "API token has no scopes." };
+                        return;
+                    }
+
+                    var requiredScope = ApiAuthorizationFilter.MapPathToScope(http.Request.Path.Value ?? string.Empty, http.Request.Method);
+                    if (apiToken.Scope != ApiTokenScope.FullAccess &&
+                        requiredScope != ApiTokenScope.None &&
+                        !apiToken.Scope.HasFlag(requiredScope))
+                    {
+                        context.Result = new ContentResult { StatusCode = 403, Content = $"API token missing required scope: {requiredScope}." };
+                        return;
+                    }
+
+                    http.Request.Headers["OrganizationID"] = apiToken.OrganizationID;
+                    http.Request.Headers["OrganizationId"] = apiToken.OrganizationID;
+                    http.Items["ValidatedApiToken"] = apiToken;
                     return;
                 }
             }
@@ -98,15 +134,20 @@ public class ExpiringTokenFilter : ActionFilterAttribute, IAsyncAuthorizationFil
 
         if (http.Request.Headers.TryGetValue(AppConstants.ExpiringTokenHeaderName, out var expiringToken))
         {
-            var (isValid, expiration) = await _expiringTokenService.TryGetExpirationAsync(expiringToken.ToString());
-            if (isValid && expiration > Time.Now)
+            var (isValid, tokenCtx) = await _expiringTokenService.TryGetContextAsync(expiringToken.ToString());
+            if (isValid && tokenCtx is not null)
             {
-                _logger.LogDebug("Expiring token authorized.  Token: {token}.  Expiration: {expiration}", expiringToken, expiration);
+                if (!string.IsNullOrWhiteSpace(tokenCtx.OrganizationId))
+                {
+                    http.Request.Headers["OrganizationID"] = tokenCtx.OrganizationId;
+                    http.Request.Headers["OrganizationId"] = tokenCtx.OrganizationId;
+                }
+                http.Items["ExpiringTokenContext"] = tokenCtx;
                 return;
             }
         }
 
-        _logger.LogDebug("Expiring token not authorization failed.");
+        _logger.LogDebug("Expiring token authorization failed.");
         context.Result = new UnauthorizedResult();
     }
 }

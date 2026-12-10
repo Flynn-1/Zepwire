@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Zepwire.Server.Auth;
 using Zepwire.Server.Data;
+using Zepwire.Server.Extensions;
 using Zepwire.Server.Hubs;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
@@ -27,10 +28,18 @@ public class PatchController : ControllerBase
         _sessionCache = sessionCache;
     }
 
+    private bool IsAuthorizedForOrganization(string orgId)
+    {
+        return Request.Headers.TryGetOrganizationId(out var authorizedOrgId) &&
+               !string.IsNullOrWhiteSpace(authorizedOrgId) &&
+               string.Equals(orgId, authorizedOrgId, StringComparison.Ordinal);
+    }
+
     [HttpGet("{orgId}")]
     [RequiresPermission("patching:view")]
     public async Task<IActionResult> GetPatches(string orgId)
     {
+        if (!IsAuthorizedForOrganization(orgId)) return Forbid();
         var rawPatches = await _dbContext.DevicePatches
             .Include(x => x.Device)
             .Where(x => x.Device != null && x.Device.OrganizationID == orgId)
@@ -94,6 +103,7 @@ public class PatchController : ControllerBase
     [RequiresPermission("patching:view")]
     public async Task<IActionResult> GetDevicePatches(string orgId, string deviceId)
     {
+        if (!IsAuthorizedForOrganization(orgId)) return Forbid();
         var rawPatches = await _dbContext.DevicePatches
             .Include(x => x.Device)
             .Where(x => x.DeviceID == deviceId && x.Device != null && x.Device.OrganizationID == orgId)
@@ -155,6 +165,7 @@ public class PatchController : ControllerBase
     [RequiresPermission("patching:view")]
     public async Task<IActionResult> GetActiveUpgrades(string orgId)
     {
+        if (!IsAuthorizedForOrganization(orgId)) return Forbid();
         var devices = await _dbContext.Devices
             .Where(d => d.OrganizationID == orgId)
             .Select(d => d.ID)
@@ -200,6 +211,7 @@ public class PatchController : ControllerBase
     [RequiresPermission("patching:approve")]
     public async Task<IActionResult> UpgradeDevice(string orgId, string deviceId)
     {
+        if (!IsAuthorizedForOrganization(orgId)) return Forbid();
         var device = await _dbContext.Devices.FirstOrDefaultAsync(x => x.ID == deviceId && x.OrganizationID == orgId);
         if (device == null)
         {
@@ -256,6 +268,7 @@ public class PatchController : ControllerBase
     [RequiresPermission("patching:approve")]
     public async Task<IActionResult> UpgradeSinglePatch(string orgId, string deviceId, [FromBody] SinglePatchUpgradeRequest request)
     {
+        if (!IsAuthorizedForOrganization(orgId)) return Forbid();
         var device = await _dbContext.Devices.FirstOrDefaultAsync(x => x.ID == deviceId && x.OrganizationID == orgId);
         if (device == null)
         {
@@ -307,8 +320,11 @@ public class PatchController : ControllerBase
 
     [HttpGet("{orgId}/progress/{deviceId}")]
     [RequiresPermission("patching:view")]
-    public IActionResult GetUpgradeProgress(string orgId, string deviceId)
+    public async Task<IActionResult> GetUpgradeProgress(string orgId, string deviceId)
     {
+        if (!IsAuthorizedForOrganization(orgId)) return Forbid();
+        var deviceExists = await _dbContext.Devices.AsNoTracking().AnyAsync(x => x.ID == deviceId && x.OrganizationID == orgId);
+        if (!deviceExists) return NotFound();
         if (AgentHub.AppProgressCache.TryGetValue($"{deviceId}_patch_progress_status", out var statusObj) &&
             AgentHub.AppProgressCache.TryGetValue($"{deviceId}_patch_progress_percent", out var percentObj))
         {

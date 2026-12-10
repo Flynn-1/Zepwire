@@ -15,6 +15,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Zepwire.Server.Data;
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Zepwire.Server.Auth;
 
 namespace Zepwire.Server.Hubs;
 
@@ -31,6 +36,7 @@ public class AgentHub : Hub<IAgentHubClient>
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly Microsoft.Extensions.Caching.Distributed.IDistributedCache _distributedCache;
     private readonly StackExchange.Redis.IConnectionMultiplexer? _redis;
+    private readonly ISecretProtectionService _secretProtection;
 
     public AgentHub(
         IDataService dataService,
@@ -43,7 +49,8 @@ public class AgentHub : Hub<IAgentHubClient>
         IServiceScopeFactory scopeFactory,
         Microsoft.Extensions.Caching.Distributed.IDistributedCache distributedCache,
         ILogger<AgentHub> logger,
-        StackExchange.Redis.IConnectionMultiplexer? redis = null)
+        StackExchange.Redis.IConnectionMultiplexer? redis = null,
+        ISecretProtectionService? secretProtection = null)
     {
         _dataService = dataService;
         _serviceSessionCache = serviceSessionCache;
@@ -56,6 +63,28 @@ public class AgentHub : Hub<IAgentHubClient>
         _distributedCache = distributedCache;
         _logger = logger;
         _redis = redis;
+        _secretProtection = secretProtection ?? SecretProtectionService.Fallback;
+    }
+
+    private bool EnsureAuthenticatedDevice()
+    {
+        if (Device is not null)
+        {
+            return true;
+        }
+        _logger.LogWarning("Rejected unauthenticated AgentHub RPC on connection {ConnectionId}.", Context.ConnectionId);
+        return false;
+    }
+
+    private static bool FixedTimeTokenEquals(string? a, string? b)
+    {
+        if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b))
+        {
+            return false;
+        }
+        var bytesA = Encoding.UTF8.GetBytes(a);
+        var bytesB = Encoding.UTF8.GetBytes(b);
+        return bytesA.Length == bytesB.Length && CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
     }
 
     // LO-2: In-memory fast path for same-instance completions; distributed cache + Redis pub/sub handles multi-node clusters.
@@ -140,10 +169,21 @@ public class AgentHub : Hub<IAgentHubClient>
         _logger.LogInformation("SignalR Connection established for connection ID: {ConnectionId}", Context.ConnectionId);
         
         var httpContext = Context.GetHttpContext();
-        var token = httpContext?.Request.Query["token"].ToString()
-                    ?? httpContext?.Request.Headers["X-Agent-Token"].ToString();
-        var deviceId = httpContext?.Request.Query["deviceId"].ToString()
-                    ?? httpContext?.Request.Headers["X-Device-Id"].ToString();
+        var token = httpContext?.Request.Headers[AppConstants.DeviceVerificationTokenHeaderName].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            token = httpContext?.Request.Headers["X-Agent-Token"].FirstOrDefault();
+        }
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            token = httpContext?.Request.Query["token"].ToString();
+        }
+
+        var deviceId = httpContext?.Request.Headers["X-Device-Id"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            deviceId = httpContext?.Request.Query["deviceId"].ToString();
+        }
 
         if (string.IsNullOrEmpty(deviceId))
         {
@@ -158,13 +198,8 @@ public class AgentHub : Hub<IAgentHubClient>
             var device = await db.Devices.FindAsync(deviceId);
             if (device != null)
             {
-                // If token is provided and matches, authenticate and mark online immediately.
-                // If token is empty or updating (e.g. during an agent installer upgrade),
-                // allow the connection to proceed to DeviceCameOnline where full OrganizationID 
-                // and ban validations take place without deadlocking the agent.
-                if (!string.IsNullOrEmpty(device.ServerVerificationToken) && 
-                    !string.IsNullOrEmpty(token) && 
-                    device.ServerVerificationToken == token)
+                if (!string.IsNullOrEmpty(device.ServerVerificationToken) &&
+                    FixedTimeTokenEquals(device.ServerVerificationToken, token))
                 {
                     device.IsOnline = true;
                     await db.SaveChangesAsync();
@@ -281,7 +316,11 @@ public class AgentHub : Hub<IAgentHubClient>
             {
                 continue;
             }
-            var runAuthToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes));
+            var runAuthToken = _expiringTokenService.GetToken(
+                Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes),
+                Device.OrganizationID,
+                Device.ID,
+                run.SavedScriptId);
             await Clients.Caller.RunScript(
                 run.SavedScriptId.Value,
                 run.Id,
@@ -299,7 +338,10 @@ public class AgentHub : Hub<IAgentHubClient>
             foreach (var queuedCmd in pendingCommands)
             {
                 _logger.LogInformation("Dispatching queued terminal command {cmdId} to device {deviceId}.", queuedCmd.Id, Device.ID);
-                var cmdAuthToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+                var cmdAuthToken = _expiringTokenService.GetToken(
+                    Time.Now.AddMinutes(5),
+                    Device.OrganizationID,
+                    Device.ID);
                 await Clients.Caller.ExecuteCommand(
                     queuedCmd.Shell,
                     queuedCmd.Command,
@@ -421,6 +463,15 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public async Task DeviceHeartbeat(DeviceClientDto device)
     {
+        if (!EnsureAuthenticatedDevice() || Device is null)
+        {
+            return;
+        }
+
+        // Bind heartbeat strictly to the authenticated session's DeviceID and OrganizationID
+        device.ID = Device.ID;
+        device.OrganizationID = Device.OrganizationID;
+
         if (await CheckForDeviceBan(device.OrganizationID, device.ID, device.DeviceName))
         {
             return;
@@ -603,31 +654,65 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public Task DisplayMessage(string consoleMessage, string popupMessage, string className, string requesterId)
     {
+        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
         var message = new DisplayNotificationMessage(consoleMessage, popupMessage, className);
         return _messenger.Send(message, requesterId);
     }
 
     public Task DownloadFile(string fileID, string requesterId)
     {
+        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
         var message = new DownloadFileMessage(fileID);
         return _messenger.Send(message, requesterId);
     }
 
     public Task DownloadFileProgress(int progressPercent, string requesterId)
     {
+        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
         var message = new DownloadFileProgressMessage(progressPercent);
         return _messenger.Send(message, requesterId);
     }
 
     public async Task<string> GetServerUrl()
     {
+        if (!EnsureAuthenticatedDevice()) return string.Empty;
         var settings = await _dataService.GetSettings();
         return settings.ServerUrl;
     }
 
     public string GetServerVerificationToken()
     {
+        if (!EnsureAuthenticatedDevice()) return string.Empty;
         return $"{Device?.ServerVerificationToken}";
+    }
+
+    public string VerifyServerChallenge(string clientNonce)
+    {
+        if (!EnsureAuthenticatedDevice() || string.IsNullOrWhiteSpace(Device?.ServerVerificationToken) || string.IsNullOrWhiteSpace(clientNonce))
+        {
+            return string.Empty;
+        }
+
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(Device.ServerVerificationToken));
+        var digest = hmac.ComputeHash(Encoding.UTF8.GetBytes("zepwire-server-verify:" + clientNonce));
+        return Convert.ToHexString(digest).ToLowerInvariant();
+    }
+
+    public async Task<object> GetP2PConfig()
+    {
+        if (!EnsureAuthenticatedDevice() || string.IsNullOrWhiteSpace(Device?.OrganizationID))
+        {
+            return new { Enabled = false, HmacKey = (string?)null };
+        }
+
+        var orgConfig = await _dataService.GetOrganizationConfig(Device.OrganizationID);
+        if (!orgConfig.EnableP2PCache)
+        {
+            return new { Enabled = false, HmacKey = (string?)null };
+        }
+
+        var keyBytes = _secretProtection.DeriveSubkey($"zepwire:p2p:org:{Device.OrganizationID}");
+        return new { Enabled = true, HmacKey = Convert.ToBase64String(keyBytes) };
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
@@ -664,14 +749,16 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public Task ReturnPowerShellCompletions(PwshCommandCompletion completion, CompletionIntent intent, string senderConnectionId)
     {
+        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
         var message = new PowerShellCompletionsMessage(completion, intent);
         return _messenger.Send(message, senderConnectionId);
     }
 
     public async Task ScriptResult(string scriptResultId)
     {
-        var result = await _dataService.GetScriptResult(scriptResultId);
-        if (!result.IsSuccess)
+        if (!EnsureAuthenticatedDevice() || Device is null) return;
+        var result = await _dataService.GetScriptResult(scriptResultId, Device.OrganizationID);
+        if (!result.IsSuccess || result.Value.DeviceID != Device.ID)
         {
             return;
         }
@@ -798,6 +885,8 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public async Task SubmitScriptResult(ScriptResultDto result)
     {
+        if (!EnsureAuthenticatedDevice() || Device is null) return;
+        result.DeviceID = Device.ID;
         try
         {
             var addResult = await _dataService.AddScriptResult(result);
@@ -933,6 +1022,7 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public async Task ScriptResultViaApi(string commandID, string requestID)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         if (ApiScriptCompletions.TryGetValue(requestID, out var tcs))
         {
             tcs.TrySetResult(commandID);
@@ -1103,18 +1193,20 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public Task SendConnectionFailedToViewers(List<string> viewerIDs)
     {
+        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
         return _viewerHubContext.Clients.Clients(viewerIDs).SendAsync("ConnectionFailed");
     }
 
     public Task SendLogs(string logChunk, string requesterConnectionId)
     {
+        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
         var message = new ReceiveLogsMessage(logChunk);
         return _messenger.Send(message, requesterConnectionId);
     }
 
     public void SetServerVerificationToken(string verificationToken)
     {
-        if (Device is null)
+        if (!EnsureAuthenticatedDevice() || Device is null || string.IsNullOrWhiteSpace(verificationToken))
         {
             return;
         }
@@ -1136,27 +1228,26 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public Task TransferCompleted(string transferId, string requesterId)
     {
+        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
         var message = new TransferCompleteMessage(transferId);
         return _messenger.Send(message, requesterId);
     }
 
     public async Task TerminalDataReceived(string sessionId, string viewerConnectionId, string base64Data)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalDataReceived", base64Data);
     }
 
     public async Task TerminalSessionEnded(string sessionId, string viewerConnectionId)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalSessionEnded");
     }
 
-    /// <summary>
-    /// Routes a direct terminal output message from the agent to a specific viewer connection.
-    /// Used for error cases where the script result API path is unavailable (e.g., token failure,
-    /// exception during execution). Allows React SPA to display errors instead of silently timing out.
-    /// </summary>
     public async Task TerminalOutputForConnection(string viewerConnectionId, string text, string className)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         try
         {
             await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalOutput", text, className);
@@ -1169,111 +1260,133 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public async Task SendServicesList(string requestId, string jsonList)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonList);
     }
 
     public async Task SendServiceControlResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendDirectoryContents(string requestId, string jsonList)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonList);
     }
 
     public async Task SendDeleteResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendFileChunkResult(string requestId, string base64Content)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, base64Content);
     }
 
     public async Task SendRenameResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendMoveResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendCopyResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendCreateDirectoryResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendCreateFileResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendSoftwareList(string requestId, string jsonList)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonList);
     }
 
     public async Task SendUninstallSoftwareResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendProcessesList(string requestId, string jsonList)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonList);
     }
 
     public async Task SendKillProcessResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendRegistryKeyResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendRegistryOpResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendEventLogsResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendEventLogsOpResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendScheduledTasksResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendScheduledTaskOpResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendHardwareHealthResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendSecurityPostureResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
 
         var connId = Context.ConnectionId;
@@ -1294,19 +1407,29 @@ public class AgentHub : Hub<IAgentHubClient>
                     var existing = await db.DeviceSecurityPostures.FirstOrDefaultAsync(x => x.DeviceID == devId);
                     int score = 0;
                     string bitLockerKeys = "{}";
+                    string sanitizedPostureJson = jsonResult;
                     try
                     {
-                        using var doc = System.Text.Json.JsonDocument.Parse(jsonResult);
-                        if (doc.RootElement.TryGetProperty("score", out var sc) && sc.TryGetInt32(out var sVal))
+                        var node = JsonNode.Parse(jsonResult) as JsonObject;
+                        if (node != null)
                         {
-                            score = sVal;
-                        }
-                        if (doc.RootElement.TryGetProperty("recoveryKeys", out var rk))
-                        {
-                            bitLockerKeys = rk.GetRawText();
+                            if (node.TryGetPropertyValue("score", out var scNode) && scNode != null && int.TryParse(scNode.ToString(), out var sVal))
+                            {
+                                score = sVal;
+                            }
+                            if (node.TryGetPropertyValue("recoveryKeys", out var rkNode) && rkNode != null)
+                            {
+                                bitLockerKeys = rkNode.ToJsonString();
+                                node.Remove("recoveryKeys");
+                                sanitizedPostureJson = node.ToJsonString();
+                            }
                         }
                     }
-                    catch {}
+                    catch { }
+
+                    var protectedKeys = bitLockerKeys != "{}" && !string.IsNullOrWhiteSpace(bitLockerKeys)
+                        ? (_secretProtection.Protect(bitLockerKeys) ?? bitLockerKeys)
+                        : "{}";
 
                     if (existing == null)
                     {
@@ -1315,18 +1438,18 @@ public class AgentHub : Hub<IAgentHubClient>
                             ID = Guid.NewGuid().ToString(),
                             DeviceID = devId,
                             Score = score,
-                            PostureJson = jsonResult,
-                            BitLockerKeysJson = bitLockerKeys,
+                            PostureJson = sanitizedPostureJson,
+                            BitLockerKeysJson = protectedKeys,
                             LastSynced = DateTimeOffset.Now
                         });
                     }
                     else
                     {
                         existing.Score = score;
-                        existing.PostureJson = jsonResult;
-                        if (bitLockerKeys != "{}" && !string.IsNullOrWhiteSpace(bitLockerKeys))
+                        existing.PostureJson = sanitizedPostureJson;
+                        if (protectedKeys != "{}")
                         {
-                            existing.BitLockerKeysJson = bitLockerKeys;
+                            existing.BitLockerKeysJson = protectedKeys;
                         }
                         existing.LastSynced = DateTimeOffset.Now;
                     }
@@ -1342,6 +1465,7 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public async Task SendBitLockerKeyResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
 
         var connId = Context.ConnectionId;
@@ -1365,23 +1489,25 @@ public class AgentHub : Hub<IAgentHubClient>
                         var dict = new Dictionary<string, object>();
                         try
                         {
-                            if (!string.IsNullOrWhiteSpace(existing.BitLockerKeysJson) && existing.BitLockerKeysJson != "{}")
+                            var unprotected = _secretProtection.Unprotect(existing.BitLockerKeysJson);
+                            if (!string.IsNullOrWhiteSpace(unprotected) && unprotected != "{}")
                             {
-                                dict = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(existing.BitLockerKeysJson) ?? new();
+                                dict = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(unprotected) ?? new();
                             }
                         }
-                        catch {}
+                        catch { }
 
                         try
                         {
                             using var doc = System.Text.Json.JsonDocument.Parse(jsonResult);
                             var drive = doc.RootElement.TryGetProperty("drive", out var dr) ? dr.GetString() ?? "C:" : "C:";
                             dict[drive] = System.Text.Json.JsonSerializer.Deserialize<object>(jsonResult) ?? new object();
-                            existing.BitLockerKeysJson = System.Text.Json.JsonSerializer.Serialize(dict);
+                            var rawJson = System.Text.Json.JsonSerializer.Serialize(dict);
+                            existing.BitLockerKeysJson = _secretProtection.Protect(rawJson) ?? rawJson;
                             existing.LastSynced = DateTimeOffset.Now;
                             await db.SaveChangesAsync();
                         }
-                        catch {}
+                        catch { }
                     }
                 }
             }
@@ -1394,6 +1520,7 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public async Task SendNetworkDiagResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
 
         var connId = Context.ConnectionId;
@@ -1439,16 +1566,19 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public async Task SendFlushDnsResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendPingResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 
     public async Task SendTracerouteResult(string requestId, string jsonResult)
     {
+        if (!EnsureAuthenticatedDevice()) return;
         await CompleteServiceRequest(requestId, jsonResult);
     }
 

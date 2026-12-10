@@ -130,13 +130,99 @@ export function CloseAllPopupMenus(exceptMenuId: string | null) {
     });
 }
 
+const ALLOWED_CSS_CURSORS = new Set<string>([
+    "default",
+    "auto",
+    "none",
+    "pointer",
+    "progress",
+    "wait",
+    "crosshair",
+    "text",
+    "move",
+    "not-allowed",
+    "grab",
+    "grabbing",
+    "ew-resize",
+    "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
+    "col-resize",
+    "row-resize",
+]);
+
+export function sanitizeCursorCss(cssOverride: string | null | undefined): string {
+    const normalized = String(cssOverride ?? "").trim().toLowerCase();
+    return ALLOWED_CSS_CURSORS.has(normalized) ? normalized : "default";
+}
+
+let confirmDialogCounter = 0;
+
+export function ConfirmModal(
+    title: string,
+    message: string,
+    confirmLabel: string = "Download"
+): Promise<boolean> {
+    return new Promise((resolve) => {
+        const dialog = document.createElement("dialog");
+        dialog.classList.add("viewer-confirm-dialog");
+        const titleId = `viewer-confirm-title-${++confirmDialogCounter}`;
+        dialog.setAttribute("aria-labelledby", titleId);
+
+        const heading = document.createElement("h1");
+        heading.id = titleId;
+        heading.className = "viewer-confirm-title";
+        heading.textContent = title;
+
+        const body = document.createElement("p");
+        body.className = "viewer-confirm-body";
+        body.textContent = message;
+
+        const form = document.createElement("form");
+        form.method = "dialog";
+        form.className = "buttons-footer";
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "submit";
+        cancelBtn.value = "cancel";
+        cancelBtn.autofocus = true;
+        cancelBtn.textContent = "Cancel";
+
+        const confirmBtn = document.createElement("button");
+        confirmBtn.type = "submit";
+        confirmBtn.value = "confirm";
+        confirmBtn.className = "viewer-confirm-primary";
+        confirmBtn.textContent = confirmLabel;
+
+        form.appendChild(cancelBtn);
+        form.appendChild(confirmBtn);
+        dialog.appendChild(heading);
+        dialog.appendChild(body);
+        dialog.appendChild(form);
+
+        dialog.addEventListener("close", () => {
+            const accepted = dialog.returnValue === "confirm";
+            dialog.returnValue = "";
+            dialog.remove();
+            resolve(accepted);
+        });
+
+        document.body.appendChild(dialog);
+        if (typeof dialog.showModal === "function") {
+            dialog.showModal();
+        } else {
+            dialog.setAttribute("open", "");
+        }
+    });
+}
+
 export function Prompt(promptMessage: string): Promise<string> {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
         const modalDiv = document.createElement("div");
         modalDiv.classList.add("modal-prompt");
 
         const messageDiv = document.createElement("div");
-        messageDiv.innerHTML = promptMessage;
+        messageDiv.textContent = promptMessage;
 
         const responseInput = document.createElement("input");
 
@@ -144,10 +230,12 @@ export function Prompt(promptMessage: string): Promise<string> {
         buttonsDiv.classList.add("buttons-footer");
 
         const cancelButton = document.createElement("button");
-        cancelButton.innerHTML = "Cancel";
+        cancelButton.type = "button";
+        cancelButton.textContent = "Cancel";
 
         const okButton = document.createElement("button");
-        okButton.innerHTML = "OK";
+        okButton.type = "button";
+        okButton.textContent = "OK";
 
         buttonsDiv.appendChild(okButton);
         buttonsDiv.appendChild(cancelButton);
@@ -160,12 +248,12 @@ export function Prompt(promptMessage: string): Promise<string> {
         okButton.onclick = () => {
             modalDiv.remove();
             resolve(responseInput.value);
-        }
+        };
 
         cancelButton.onclick = () => {
             modalDiv.remove();
             resolve(null);
-        }
+        };
     });
 }
 
@@ -229,7 +317,7 @@ export function SetStatusMessage(message: string) {
 export function ShowToast(message: string) {
     const messageDiv = document.createElement("div");
     messageDiv.classList.add("toast-message");
-    messageDiv.innerHTML = message;
+    messageDiv.textContent = message;
     ToastsWrapper.appendChild(messageDiv);
     window.setTimeout(() => {
         messageDiv.remove();
@@ -256,7 +344,7 @@ export function ToggleConnectUI(shown: boolean) {
         ConnectBox.style.display = "none";
         ConnectHeader.style.display = "none";
         ScreenViewerWrapper.removeAttribute("hidden");
-        StatusMessage.innerHTML = "";
+        StatusMessage.textContent = "";
         WorkAreaGrid.style.removeProperty("display");
         BackgroundLayers.classList.add("d-none");
     }
@@ -266,19 +354,21 @@ export function ToggleConnectUI(shown: boolean) {
 
 export function UpdateCursor(imageBytes: Uint8Array, hotSpotX: number, hotSpotY: number, cssOverride: string) {
     if (cssOverride) {
-        ScreenViewer.style.cursor = cssOverride;
+        ScreenViewer.style.cursor = sanitizeCursorCss(cssOverride);
     }
     else if (imageBytes.byteLength == 0) {
         ScreenViewer.style.cursor = "default";
     }
     else {
         const base64 = ConvertUInt8ArrayToBase64(imageBytes);
-        ScreenViewer.style.cursor = `url('data:image/png;base64,${base64}') ${hotSpotX} ${hotSpotY}, default`;
+        const safeX = Number.isFinite(hotSpotX) ? hotSpotX : 0;
+        const safeY = Number.isFinite(hotSpotY) ? hotSpotY : 0;
+        ScreenViewer.style.cursor = `url('data:image/png;base64,${base64}') ${safeX} ${safeY}, default`;
     }
 }
 
 export function UpdateDisplays(selectedDisplay: string, displayNames: string[]) {
-    ScreenSelectMenu.innerHTML = "";
+    ScreenSelectMenu.textContent = "";
     if (displayNames.length > 1) {
         const header = document.createElement("div");
         header.className = "submenu-header";
@@ -289,7 +379,13 @@ export function UpdateDisplays(selectedDisplay: string, displayNames: string[]) 
         const button = document.createElement("button");
         button.className = "tool-submenu-btn";
         const isSelected = displayNames[i] == selectedDisplay || (selectedDisplay == "" && i == 0);
-        button.innerHTML = `<i class="fas fa-desktop ${isSelected ? 'icon-cyan' : 'icon-blue'}"></i> <span>Monitor ${i} ${isSelected ? '(Primary)' : ''}</span>`;
+        const iconEl = document.createElement("i");
+        iconEl.className = `fas fa-desktop ${isSelected ? "icon-cyan" : "icon-blue"}`;
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = `Monitor ${i} ${isSelected ? "(Primary)" : ""}`.trim();
+        button.appendChild(iconEl);
+        button.appendChild(document.createTextNode(" "));
+        button.appendChild(labelSpan);
         if (isSelected) {
             button.classList.add("toggled");
         }
@@ -313,10 +409,10 @@ export function UpdateDisplays(selectedDisplay: string, displayNames: string[]) 
 
 
 export function UpdateMetrics(metricsDto: SessionMetricsDto) {
-    FpsDiv.innerHTML = metricsDto.Fps.toFixed(0);
-    MbpsDiv.innerHTML = metricsDto.Mbps.toFixed(2);
-    LatencyDiv.innerHTML = `${metricsDto.RoundTripLatency.toFixed(2)}ms`;
-    GpuDiv.innerHTML = metricsDto.IsGpuAccelerated ? "Enabled" : "Unavailable";
+    FpsDiv.textContent = metricsDto.Fps.toFixed(0);
+    MbpsDiv.textContent = metricsDto.Mbps.toFixed(2);
+    LatencyDiv.textContent = `${metricsDto.RoundTripLatency.toFixed(2)}ms`;
+    GpuDiv.textContent = metricsDto.IsGpuAccelerated ? "Enabled" : "Unavailable";
 }
 
 export function UpdateWindowsSessions(windowsSessions: Array<WindowsSession>) {

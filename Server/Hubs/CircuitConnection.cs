@@ -146,7 +146,7 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
               string.Join(", ", deviceIDs),
               runAsSystem);
 
-        var authTokenForUploadingResults = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+        var authTokenForUploadingResults = _expiringTokenService.GetToken(Time.Now.AddMinutes(5), User.OrganizationID);
         var senderIdentifier = !string.IsNullOrWhiteSpace(User.Email) ? User.Email : $"{User.UserName}";
 
         await _agentHubContext.Clients.Clients(connections).ExecuteCommand(
@@ -272,6 +272,7 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
         var session = new RemoteControlSession()
         {
             UnattendedSessionId = sessionId,
+            AccessKey = accessKey,
             UserConnectionId = ConnectionId,
             AgentConnectionId = serviceConnectionId,
             DeviceId = deviceId,
@@ -337,7 +338,10 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
             deviceIds = _dataService.FilterDeviceIdsByUserPermission(deviceIds.ToArray(), _user);
         }
 
-        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes));
+        var authToken = _expiringTokenService.GetToken(
+            Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes),
+            _user?.OrganizationID,
+            savedScriptId: savedScriptId);
 
         var connectionIds = _agentSessionCache.GetConnectionIdsByDeviceIds(deviceIds).ToArray();
 
@@ -407,7 +411,7 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
             return false;
         }
 
-        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(5), User.OrganizationID, deviceId);
 
         await _agentHubContext.Clients
             .Client(connectionId)

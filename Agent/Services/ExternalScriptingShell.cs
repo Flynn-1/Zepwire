@@ -4,7 +4,9 @@ using Zepwire.Shared.Dtos;
 using Zepwire.Shared.Enums;
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Timers;
 using System.Security.Principal;
@@ -23,6 +25,8 @@ public interface IExternalScriptingShell : IDisposable, IScriptingShell
 
 public class ExternalScriptingShell : IExternalScriptingShell
 {
+    private static readonly Regex SafeUnixUsernameRegex = new("^[a-zA-Z0-9._-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private readonly IConfigService _configService;
     private readonly ILogger<ExternalScriptingShell> _logger;
     private readonly ManualResetEvent _outputDone = new(false);
@@ -66,7 +70,7 @@ public class ExternalScriptingShell : IExternalScriptingShell
         var psi = new ProcessStartInfo(shellProcessName)
         {
             WindowStyle = ProcessWindowStyle.Hidden,
-            Verb = "RunAs",
+            CreateNoWindow = true,
             UseShellExecute = false,
             RedirectStandardError = true,
             RedirectStandardInput = true,
@@ -74,8 +78,16 @@ public class ExternalScriptingShell : IExternalScriptingShell
         };
 
         var configInfo = _configService.GetConnectionInfo();
-        psi.Environment.Add("DeviceId", configInfo.DeviceID);
-        psi.Environment.Add("ServerUrl", configInfo.Host);
+        psi.Environment["DeviceId"] = configInfo.DeviceID ?? string.Empty;
+        psi.Environment["ServerUrl"] = configInfo.Host ?? string.Empty;
+
+        if (!runAsSystem && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+        {
+            if (string.Equals(Environment.UserName, "root", StringComparison.OrdinalIgnoreCase))
+            {
+                psi = BuildPrivilegeDroppedUnixStartInfo(shellProcessName, configInfo.DeviceID, configInfo.Host);
+            }
+        }
 
         ShellProcess = new Process
         {
@@ -84,26 +96,35 @@ public class ExternalScriptingShell : IExternalScriptingShell
         ShellProcess.ErrorDataReceived += ShellProcess_ErrorDataReceived;
         ShellProcess.OutputDataReceived += ShellProcess_OutputDataReceived;
 
-        if (EnvironmentHelper.IsWindows && !runAsSystem)
+        if (OperatingSystem.IsWindows() && !runAsSystem)
         {
-            var token = Win32Interop.GetInteractiveUserToken();
-            if (token != nint.Zero)
+            using var currentIdentity = WindowsIdentity.GetCurrent();
+            if (currentIdentity.IsSystem)
             {
+                var token = Win32Interop.GetInteractiveUserToken();
+                if (token == nint.Zero)
+                {
+                    Dispose();
+                    throw new InvalidOperationException("Cannot start external user shell: no interactive logged-in user session found, and fallback to SYSTEM is prohibited.");
+                }
+
                 try
                 {
-#pragma warning disable CA1416
                     using var identity = new WindowsIdentity(token);
                     Kernel32.CloseHandle(token);
                     WindowsIdentity.RunImpersonated(identity.AccessToken, () =>
                     {
-                        ShellProcess.Start();
+                        if (!ShellProcess.Start())
+                        {
+                            throw new InvalidOperationException("ShellProcess.Start() returned false under user impersonation.");
+                        }
                     });
-#pragma warning restore CA1416
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Failed to impersonate user for external shell execution.");
-                    ShellProcess.Start();
+                    _logger.LogError(ex, "Failed to start external shell in interactive user context; refusing SYSTEM fallback.");
+                    Dispose();
+                    throw new InvalidOperationException("Failed to start external shell as interactive user; refusing to fall back to SYSTEM.", ex);
                 }
             }
             else
@@ -141,6 +162,128 @@ public class ExternalScriptingShell : IExternalScriptingShell
             await WriteInput("$InformationPreference = \"Continue\";", TimeSpan.FromSeconds(5));
             await WriteInput("$WarningPreference = \"Continue\";", TimeSpan.FromSeconds(5));
         }
+    }
+
+    private ProcessStartInfo BuildPrivilegeDroppedUnixStartInfo(string shellProcessName, string? deviceId, string? host)
+    {
+        var targetUser = ResolveNonRootUnixUser();
+        _logger.LogInformation("Dropping root privileges to '{User}' for non-system shell execution ({Shell}).", targetUser, shellProcessName);
+
+        ProcessStartInfo psi;
+        if (OperatingSystem.IsLinux() && (File.Exists("/usr/sbin/runuser") || File.Exists("/sbin/runuser")))
+        {
+            var runuserBin = File.Exists("/usr/sbin/runuser") ? "/usr/sbin/runuser" : "/sbin/runuser";
+            psi = new ProcessStartInfo(runuserBin)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true
+            };
+            psi.ArgumentList.Add("-u");
+            psi.ArgumentList.Add(targetUser);
+            psi.ArgumentList.Add("--");
+            psi.ArgumentList.Add(shellProcessName);
+        }
+        else if (File.Exists("/usr/bin/sudo"))
+        {
+            psi = new ProcessStartInfo("/usr/bin/sudo")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true
+            };
+            psi.ArgumentList.Add("-n");
+            psi.ArgumentList.Add("-u");
+            psi.ArgumentList.Add(targetUser);
+            psi.ArgumentList.Add("--");
+            psi.ArgumentList.Add(shellProcessName);
+        }
+        else if (File.Exists("/usr/bin/su") || File.Exists("/bin/su"))
+        {
+            var suBin = File.Exists("/usr/bin/su") ? "/usr/bin/su" : "/bin/su";
+            psi = new ProcessStartInfo(suBin)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true
+            };
+            psi.ArgumentList.Add("-m");
+            psi.ArgumentList.Add(targetUser);
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(shellProcessName);
+        }
+        else
+        {
+            throw new InvalidOperationException("Cannot drop privileges for non-root shell execution: neither runuser, sudo, nor su is available.");
+        }
+
+        psi.Environment["DeviceId"] = deviceId ?? string.Empty;
+        psi.Environment["ServerUrl"] = host ?? string.Empty;
+        return psi;
+    }
+
+    private string ResolveNonRootUnixUser()
+    {
+        try
+        {
+            if (OperatingSystem.IsMacOS() && File.Exists("/usr/bin/stat"))
+            {
+                using var proc = Process.Start(new ProcessStartInfo("/usr/bin/stat")
+                {
+                    ArgumentList = { "-f", "%Su", "/dev/console" },
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                var consoleUser = proc?.StandardOutput.ReadToEnd().Trim();
+                proc?.WaitForExit(2000);
+                if (!string.IsNullOrWhiteSpace(consoleUser) &&
+                    consoleUser != "root" &&
+                    consoleUser != "loginwindow" &&
+                    consoleUser != "_securityagent" &&
+                    consoleUser != "_mbsetupuser" &&
+                    SafeUnixUsernameRegex.IsMatch(consoleUser))
+                {
+                    return consoleUser;
+                }
+            }
+            else if (OperatingSystem.IsLinux() && File.Exists("/usr/bin/who"))
+            {
+                using var proc = Process.Start(new ProcessStartInfo("/usr/bin/who")
+                {
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                var whoOut = proc?.StandardOutput.ReadToEnd();
+                proc?.WaitForExit(2000);
+                if (!string.IsNullOrWhiteSpace(whoOut))
+                {
+                    foreach (var line in whoOut.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var candidate = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                        if (!string.IsNullOrWhiteSpace(candidate) &&
+                            candidate != "root" &&
+                            SafeUnixUsernameRegex.IsMatch(candidate))
+                        {
+                            return candidate;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not detect active console user; falling back to 'nobody'.");
+        }
+
+        return "nobody";
     }
 
     public async Task<ScriptResultDto> WriteInput(string input, TimeSpan timeout)

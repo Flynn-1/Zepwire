@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Zepwire.Server.Services;
 using Zepwire.Shared;
+using Zepwire.Shared.Entities;
 using Zepwire.Shared.Enums;
 using System.Net;
 
@@ -26,19 +27,31 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
     private async Task Authorize(AuthorizationFilterContext context)
     {
         var http = context.HttpContext;
-        http.Request.Headers["OrganizationID"] = string.Empty;
+
+        // Capture any requested org switch header before stripping all untrusted org headers.
+        string? requestedOrgHeader = null;
+        if (http.Request.Headers.TryGetValue("X-OrganizationId", out var customOrg) && !string.IsNullOrWhiteSpace(customOrg))
+        {
+            requestedOrgHeader = customOrg.ToString().Trim();
+        }
+
+        http.Request.Headers.Remove("OrganizationID");
+        http.Request.Headers.Remove("OrganizationId");
+        http.Request.Headers.Remove("X-OrganizationId");
+        http.Items.Remove("ValidatedApiToken");
 
         if (http.User.Identity?.IsAuthenticated == true)
         {
             var userResult = await _dataService.GetUserByName($"{http.User.Identity.Name}");
-            if (userResult.IsSuccess)
+            if (userResult.IsSuccess && userResult.Value != null)
             {
+                var user = userResult.Value;
                 var tab = MapPathToTab(http.Request.Path.Value ?? string.Empty);
 
                 // 1. Strictly enforce global routes — only server admins may access them
                 if (tab == "server-logs" || tab == "server-config")
                 {
-                    if (!userResult.Value.IsServerAdmin)
+                    if (!user.IsServerAdmin)
                     {
                         http.Response.StatusCode = (int)HttpStatusCode.Forbidden;
                         context.Result = new ContentResult
@@ -50,78 +63,78 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
                     }
                 }
 
-                // 2. Host Super Admins bypass ALL tenant RBAC
-                if (userResult.Value.IsServerAdmin)
+                // 2. Host Super Admins bypass tenant RBAC and may switch org via X-OrganizationId
+                if (user.IsServerAdmin)
                 {
-                    string? orgId = null;
-                    if (http.Request.Headers.TryGetValue("X-OrganizationId", out var customOrg) && !string.IsNullOrWhiteSpace(customOrg))
+                    string? orgId = requestedOrgHeader;
+                    if (!string.IsNullOrWhiteSpace(orgId))
                     {
-                        orgId = customOrg.ToString();
+                        var orgCheck = await _dataService.GetOrganizationById(orgId);
+                        if (!orgCheck.IsSuccess)
+                        {
+                            orgId = user.OrganizationID;
+                        }
                     }
                     else
                     {
-                        orgId = userResult.Value.OrganizationID;
+                        orgId = user.OrganizationID;
                     }
+
                     if (string.IsNullOrWhiteSpace(orgId))
                     {
                         var defOrg = await _dataService.GetDefaultOrganization();
                         if (defOrg.IsSuccess) orgId = defOrg.Value.ID;
                     }
-                    http.Request.Headers["OrganizationID"] = orgId ?? string.Empty;
-                    http.Request.Headers["OrganizationId"] = orgId ?? string.Empty;
+                    SetVerifiedOrgHeaders(http, orgId);
                     return;
                 }
 
-                // 2b. IT Administrators / MSP Admins
-                if (PermissionResolver.IsOrganizationAdmin(userResult.Value))
+                // 2b. IT Administrators / MSP Admins (validated MSP parent-child switch)
+                string? resolvedOrgId = null;
+                if (PermissionResolver.IsOrganizationAdmin(user))
                 {
-                    string? orgId = null;
-                    if (http.Request.Headers.TryGetValue("X-OrganizationId", out var customOrg) && !string.IsNullOrWhiteSpace(customOrg))
+                    if (!string.IsNullOrWhiteSpace(requestedOrgHeader))
                     {
-                        var requestedOrgId = customOrg.ToString();
-                        var requestedOrgResult = await _dataService.GetOrganizationById(requestedOrgId);
-                        if (requestedOrgResult.IsSuccess && (requestedOrgId == userResult.Value.OrganizationID || requestedOrgResult.Value.ParentOrganizationId == userResult.Value.OrganizationID))
+                        var requestedOrgResult = await _dataService.GetOrganizationById(requestedOrgHeader);
+                        if (requestedOrgResult.IsSuccess &&
+                            (requestedOrgHeader == user.OrganizationID ||
+                             requestedOrgResult.Value.ParentOrganizationId == user.OrganizationID))
                         {
-                            orgId = requestedOrgId;
+                            resolvedOrgId = requestedOrgHeader;
                         }
                     }
-                    if (string.IsNullOrWhiteSpace(orgId))
+
+                    if (string.IsNullOrWhiteSpace(resolvedOrgId))
                     {
-                        orgId = userResult.Value.OrganizationID;
+                        resolvedOrgId = user.OrganizationID;
                     }
-                    if (string.IsNullOrWhiteSpace(orgId))
+                    if (string.IsNullOrWhiteSpace(resolvedOrgId))
                     {
                         var defOrg = await _dataService.GetDefaultOrganization();
-                        if (defOrg.IsSuccess) orgId = defOrg.Value.ID;
+                        if (defOrg.IsSuccess) resolvedOrgId = defOrg.Value.ID;
                     }
-                    http.Request.Headers["OrganizationID"] = orgId ?? string.Empty;
-                    http.Request.Headers["OrganizationId"] = orgId ?? string.Empty;
-                    // Fall through — continue to RBAC tab check
+                }
+                else
+                {
+                    resolvedOrgId = user.OrganizationID;
                 }
 
-                // 3. Self-service paths operate on the current user only — allow any authenticated user
+                // 3. Self-service paths operate on the current user only
                 if (IsSelfServicePath(http.Request.Path.Value ?? string.Empty))
                 {
-                    if (!PermissionResolver.IsOrganizationAdmin(userResult.Value))
-                    {
-                        http.Request.Headers["OrganizationID"] = userResult.Value.OrganizationID;
-                    }
+                    SetVerifiedOrgHeaders(http, resolvedOrgId);
                     return;
                 }
 
-                // 4. tab == null means the path is explicitly unmapped (e.g. GetRolePermissions GET)
-                //    Allow any authenticated user through for these read-only unmapped paths.
+                // 4. Explicitly unmapped read-only routes (e.g., GetRolePermissions)
                 if (tab == null)
                 {
-                    if (!PermissionResolver.IsOrganizationAdmin(userResult.Value))
-                    {
-                        http.Request.Headers["OrganizationID"] = userResult.Value.OrganizationID;
-                    }
+                    SetVerifiedOrgHeaders(http, resolvedOrgId);
                     return;
                 }
 
-                // 5. RBAC matrix check for all non-server-admin users
-                var role = PermissionResolver.ResolveEffectiveRole(userResult.Value);
+                // 5. RBAC matrix check for non-server-admin users
+                var role = PermissionResolver.ResolveEffectiveRole(user);
                 var config = await _dataService.GetRolePermissions();
                 var resolvedPermissions = PermissionResolver.ResolvePermissions(role, isServerAdmin: false, config);
                 bool hasAccess = resolvedPermissions.Contains(tab) ||
@@ -141,43 +154,33 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
                     return;
                 }
 
-                if (!PermissionResolver.IsOrganizationAdmin(userResult.Value))
-                {
-                    http.Request.Headers["OrganizationID"] = userResult.Value.OrganizationID;
-                }
+                SetVerifiedOrgHeaders(http, resolvedOrgId);
                 return;
             }
         }
 
         if (http.Request.Headers.TryGetValue(AppConstants.ApiKeyHeaderName, out var apiHeaderValue))
         {
-            var headerComponents = apiHeaderValue.ToString().Split(":");
+            var headerComponents = apiHeaderValue.ToString().Split(":", 2);
             if (headerComponents.Length < 2)
             {
-                http.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                http.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
                 context.Result = new UnauthorizedResult();
                 return;
-            };
+            }
 
             var keyId = headerComponents[0].Trim();
             var secret = headerComponents[1].Trim();
 
-            var isValid = await _dataService.ValidateApiKey(
-                       keyId,
-                       secret,
-                       http.Request.Path,
-                       $"{http.Connection.RemoteIpAddress}");
-
+            var isValid = await ValidateApiKeyCachedAsync(http, keyId, secret);
             if (isValid)
             {
                 var keyResult = await _dataService.GetApiKey(keyId);
-
-                if (keyResult.IsSuccess)
+                if (keyResult.IsSuccess && keyResult.Value != null)
                 {
                     var apiToken = keyResult.Value;
 
-                    // ME-8: Reject expired tokens.
-                    if (apiToken.ExpiresAt.HasValue && apiToken.ExpiresAt.Value < DateTimeOffset.UtcNow)
+                    if (apiToken.ExpiresAt.HasValue && apiToken.ExpiresAt.Value <= DateTimeOffset.UtcNow)
                     {
                         _logger.LogWarning("API key {KeyId} rejected — token expired at {ExpiresAt}.", keyId, apiToken.ExpiresAt.Value);
                         http.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
@@ -202,17 +205,28 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
                         return;
                     }
 
-                    http.Request.Headers["OrganizationID"] = apiToken.OrganizationID;
+                    if (apiToken.Scope == ApiTokenScope.None)
+                    {
+                        http.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                        context.Result = new ContentResult
+                        {
+                            StatusCode = (int)HttpStatusCode.Forbidden,
+                            Content = "403 Access Forbidden - API token has no granted scopes."
+                        };
+                        return;
+                    }
+
+                    SetVerifiedOrgHeaders(http, apiToken.OrganizationID);
                     http.Items["ValidatedApiToken"] = apiToken;
 
                     var tab = MapPathToTab(http.Request.Path.Value ?? string.Empty);
-
                     if (tab != null)
                     {
-                        var adminOnlyTabs = new HashSet<string>
+                        var adminOnlyTabs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                         {
                             "user-management", "server-config", "server-logs", "organization",
-                            "webhooks", "remediation", "patching", "branding"
+                            "webhooks", "remediation", "patching", "branding",
+                            "self-service-apps", "deploy", "api-keys"
                         };
 
                         if (adminOnlyTabs.Contains(tab))
@@ -227,7 +241,6 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
                         }
                     }
 
-                    // ME-8: Enforce token scope — skip check only for FullAccess tokens.
                     if (apiToken.Scope != ApiTokenScope.FullAccess)
                     {
                         var requiredScope = MapPathToScope(http.Request.Path.Value ?? string.Empty, http.Request.Method);
@@ -259,80 +272,128 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
         };
     }
 
-    private string? MapPathToTab(string path)
+    private async Task<bool> ValidateApiKeyCachedAsync(HttpContext http, string keyId, string secret)
+    {
+        var cacheKey = $"ValidatedApiKeyResult:{keyId}";
+        if (http.Items.TryGetValue(cacheKey, out var cached) && cached is bool b)
+        {
+            return b;
+        }
+
+        var isValid = await _dataService.ValidateApiKey(
+            keyId,
+            secret,
+            http.Request.Path,
+            $"{http.Connection.RemoteIpAddress}");
+        http.Items[cacheKey] = isValid;
+        return isValid;
+    }
+
+    private static void SetVerifiedOrgHeaders(HttpContext http, string? orgId)
+    {
+        var value = orgId ?? string.Empty;
+        http.Request.Headers["OrganizationID"] = value;
+        http.Request.Headers["OrganizationId"] = value;
+    }
+
+    private static string? MapPathToTab(string path)
     {
         var p = path.ToLowerInvariant();
-        if (p.StartsWith("/api/devices") || p.StartsWith("/api/alerts") || p.StartsWith("/api/systeminfo") || p.StartsWith("/api/securityaudit") || p.StartsWith("/api/networkdiag")) return "inventory";
+        if (p.StartsWith("/api/devices") ||
+            p.StartsWith("/api/alerts") ||
+            p.StartsWith("/api/systeminfo") ||
+            p.StartsWith("/api/securityaudit") ||
+            p.StartsWith("/api/networkdiag") ||
+            p.StartsWith("/api/services") ||
+            p.StartsWith("/api/filemanager") ||
+            p.StartsWith("/api/mdm") ||
+            p.StartsWith("/api/eventlogs") ||
+            p.StartsWith("/api/processes") ||
+            p.StartsWith("/api/hardwarehealth") ||
+            p.StartsWith("/api/scheduledtasks") ||
+            p.StartsWith("/api/registry") ||
+            p.StartsWith("/api/software"))
+        {
+            return "inventory";
+        }
         if (p.StartsWith("/api/activities")) return "audit-logs";
         if (p.StartsWith("/api/scripting") || p.StartsWith("/api/scriptsapi") || p.StartsWith("/api/savedscripts") || p.StartsWith("/api/scriptresults")) return "scripts";
-        if (p.StartsWith("/api/remotecontrol")) return "remote-control";
+        if (p.StartsWith("/api/remotecontrol") || p.StartsWith("/api/rtcsignal") || p.StartsWith("/api/recordings")) return "remote-control";
         if (p.StartsWith("/api/clientdownloads")) return "downloads";
         if (p.StartsWith("/api/agentupdate") || p.StartsWith("/api/custombinaries") || p.StartsWith("/api/custom-binaries")) return "deploy";
         if (p.StartsWith("/api/apikeys")) return "api-keys";
-        if (p.StartsWith("/api/selfserviceapps")) return "self-service-apps";
+        if (p.StartsWith("/api/selfserviceapps") || p.StartsWith("/api/filesharing")) return "self-service-apps";
         if (p.StartsWith("/api/serverlogs") || p.StartsWith("/api/maintenancelogs")) return "server-logs";
         if (p.StartsWith("/api/serverconfig")) return "server-config";
         if (p.StartsWith("/api/branding")) return "branding";
         if (p.StartsWith("/api/webhook")) return "webhooks";
         if (p.StartsWith("/api/remediation")) return "remediation";
         if (p.StartsWith("/api/patch")) return "patching";
-        if (p.StartsWith("/api/services")) return "inventory";
         if (p.StartsWith("/api/teammembers")) return "organization";
-        if (p.StartsWith("/api/filemanager")) return "inventory";
-        if (p.StartsWith("/api/recordings")) return "remote-control";
-        if (p.StartsWith("/api/filesharing")) return "self-service-apps";
         if (p.StartsWith("/api/organizationmanagement"))
         {
             if (p.Contains("getorganizationusers") || p.Contains("registeruser") || p.Contains("deleteuser") || p.Contains("updateuserrole") || p.Contains("resetusertwofactor") || p.Contains("generatereseturl"))
                 return "user-management";
             if (p.Contains("saverolepermissions"))
-                return "user-management"; // Only System Admins can save the RBAC matrix
+                return "user-management";
             if (p.Contains("getrolepermissions"))
-                return null; // All authenticated users can read the permissions config
+                return null;
             if (p.Contains("devicegroup") || p.Contains("userdevicegroups"))
-                return "groups"; // Device Group endpoints map to groups tab
+                return "groups";
             return "organization";
         }
         return null;
     }
 
-    private bool IsSelfServicePath(string path)
+    private static bool IsSelfServicePath(string path)
     {
         var p = path.ToLowerInvariant();
         return p.StartsWith("/api/useroptions");
     }
 
-    /// <summary>
-    /// Maps a request path + method to the minimum <see cref="ApiTokenScope"/> required.
-    /// Returns <see cref="ApiTokenScope.None"/> when the route is public or unmapped.
-    /// </summary>
-    private static ApiTokenScope MapPathToScope(string path, string method)
+    internal static ApiTokenScope MapPathToScope(string path, string method)
     {
         var p = path.ToLowerInvariant();
         var isWrite = method is "POST" or "PUT" or "PATCH" or "DELETE";
 
-        if (p.StartsWith("/api/devices") || p.StartsWith("/api/systeminfo") || p.StartsWith("/api/securityaudit") || p.StartsWith("/api/networkdiag") || p.StartsWith("/api/services") || p.StartsWith("/api/filemanager"))
+        if (p.StartsWith("/api/devices") ||
+            p.StartsWith("/api/systeminfo") ||
+            p.StartsWith("/api/securityaudit") ||
+            p.StartsWith("/api/networkdiag") ||
+            p.StartsWith("/api/services") ||
+            p.StartsWith("/api/filemanager") ||
+            p.StartsWith("/api/mdm") ||
+            p.StartsWith("/api/eventlogs") ||
+            p.StartsWith("/api/processes") ||
+            p.StartsWith("/api/hardwarehealth") ||
+            p.StartsWith("/api/scheduledtasks") ||
+            p.StartsWith("/api/registry") ||
+            p.StartsWith("/api/software") ||
+            p.StartsWith("/api/remotecontrol") ||
+            p.StartsWith("/api/rtcsignal") ||
+            p.StartsWith("/api/clientdownloads") ||
+            p.StartsWith("/api/agentupdate") ||
+            p.StartsWith("/api/custombinaries") ||
+            p.StartsWith("/api/custom-binaries"))
+        {
             return isWrite ? ApiTokenScope.DevicesWrite : ApiTokenScope.DevicesRead;
+        }
 
-        if (p.StartsWith("/api/alerts"))
+        if (p.StartsWith("/api/alerts") || p.StartsWith("/api/activities"))
             return isWrite ? ApiTokenScope.AlertsWrite : ApiTokenScope.AlertsRead;
 
         if (p.StartsWith("/api/scripting") || p.StartsWith("/api/scriptsapi") || p.StartsWith("/api/savedscripts"))
             return isWrite ? ApiTokenScope.ScriptsExecute : ApiTokenScope.ScriptsRead;
 
         if (p.StartsWith("/api/scriptresults"))
-            return ApiTokenScope.ScriptsRead;
+            return isWrite ? ApiTokenScope.ScriptsExecute : ApiTokenScope.ScriptsRead;
 
-        if (p.StartsWith("/api/organizationmanagement") || p.StartsWith("/api/teammembers"))
+        if (p.StartsWith("/api/organizationmanagement") || p.StartsWith("/api/teammembers") || p.StartsWith("/api/apikeys"))
             return isWrite ? ApiTokenScope.OrganizationWrite : ApiTokenScope.OrganizationRead;
 
-        if (p.StartsWith("/api/filesharing") || p.StartsWith("/api/selfserviceapps"))
-            return ApiTokenScope.DevicesRead;
+        if (p.StartsWith("/api/filesharing") || p.StartsWith("/api/selfserviceapps") || p.StartsWith("/api/recordings"))
+            return isWrite ? ApiTokenScope.DevicesWrite : ApiTokenScope.DevicesRead;
 
-        if (p.StartsWith("/api/recordings"))
-            return ApiTokenScope.DevicesRead;
-
-        // Public, auth, or unmapped paths — no scope restriction.
         return ApiTokenScope.None;
     }
 }

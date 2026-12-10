@@ -9,4 +9,6 @@ public static class PolicyNames
     public const string FileUpload = nameof(FileUpload);
     public const string RemoteControl = nameof(RemoteControl);
     public const string RtcSignal = nameof(RtcSignal);
+    public const string PublicSupport = nameof(PublicSupport);
+    public const string MdmProtocol = nameof(MdmProtocol);
 }

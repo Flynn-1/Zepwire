@@ -12,6 +12,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Xml;
 using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 using Zepwire.Shared.Entities;
@@ -20,12 +21,18 @@ namespace Zepwire.Server.Services;
 
 public class MdmService
 {
-    private readonly ILogger<MdmService> _logger;
+    private const int MaxDecompressedPkgXmlBytes = 10 * 1024 * 1024; // 10 MB max decompressed metadata XML
 
-    public MdmService(ILogger<MdmService> logger)
+    private readonly ILogger<MdmService> _logger;
+    private readonly ISecretProtectionService _secretProtection;
+
+    public MdmService(ILogger<MdmService> logger, ISecretProtectionService? secretProtection = null)
     {
         _logger = logger;
+        _secretProtection = secretProtection ?? SecretProtectionService.Fallback;
     }
+
+    public ISecretProtectionService SecretProtection => _secretProtection;
 
     private static X509KeyStorageFlags GetKeyStorageFlags() =>
         OperatingSystem.IsMacOS()
@@ -84,8 +91,13 @@ public class MdmService
 
     public void EnsureIdentityCa(MdmConfig config)
     {
-        if (!string.IsNullOrWhiteSpace(config.IdentityCaP12Base64) && !string.IsNullOrWhiteSpace(config.IdentityCaPassword))
+        var existingCaB64 = _secretProtection.Unprotect(config.IdentityCaP12Base64);
+        var existingCaPass = _secretProtection.Unprotect(config.IdentityCaPassword);
+        if (!string.IsNullOrWhiteSpace(existingCaB64) && !string.IsNullOrWhiteSpace(existingCaPass))
         {
+            // Ensure stored values are encrypted at rest
+            config.IdentityCaP12Base64 = _secretProtection.Protect(existingCaB64);
+            config.IdentityCaPassword = _secretProtection.Protect(existingCaPass);
             return;
         }
 
@@ -99,8 +111,8 @@ public class MdmService
         using var caCert = req.CreateSelfSigned(now.AddDays(-1), now.AddYears(10));
         var p12Bytes = caCert.Export(X509ContentType.Pfx, password);
 
-        config.IdentityCaP12Base64 = Convert.ToBase64String(p12Bytes);
-        config.IdentityCaPassword = password;
+        config.IdentityCaP12Base64 = _secretProtection.Protect(Convert.ToBase64String(p12Bytes));
+        config.IdentityCaPassword = _secretProtection.Protect(password);
         config.UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -108,10 +120,12 @@ public class MdmService
     {
         EnsureIdentityCa(config);
 
-        var caP12Bytes = Convert.FromBase64String(config.IdentityCaP12Base64!);
+        var caB64 = _secretProtection.Unprotect(config.IdentityCaP12Base64)!;
+        var caPass = _secretProtection.Unprotect(config.IdentityCaPassword);
+        var caP12Bytes = Convert.FromBase64String(caB64);
         using var caCert = new X509Certificate2(
             caP12Bytes,
-            config.IdentityCaPassword,
+            caPass,
             GetKeyStorageFlags());
 
         var clientPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
@@ -134,12 +148,38 @@ public class MdmService
         return (clientP12, clientPassword, caDer);
     }
 
+    public X509Certificate2? LoadIdentityCaCertificate(MdmConfig? config)
+    {
+        if (config == null || string.IsNullOrWhiteSpace(config.IdentityCaP12Base64))
+        {
+            return null;
+        }
+
+        try
+        {
+            var caB64 = _secretProtection.Unprotect(config.IdentityCaP12Base64);
+            var caPass = _secretProtection.Unprotect(config.IdentityCaPassword);
+            if (string.IsNullOrWhiteSpace(caB64))
+            {
+                return null;
+            }
+            var caBytes = Convert.FromBase64String(caB64);
+            return new X509Certificate2(caBytes, caPass ?? string.Empty, GetKeyStorageFlags());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to load MDM Identity CA certificate.");
+            return null;
+        }
+    }
+
     public string BuildEnrollmentProfile(string serverBaseUrl, string orgId, string pushTopic, byte[] clientP12, string clientPassword, byte[] caCertDer)
     {
         var baseUrl = serverBaseUrl.TrimEnd('/');
-        var orgParam = Uri.EscapeDataString(orgId ?? string.Empty);
-        var checkInUrl = $"{baseUrl}/api/mdm/checkin?orgId={orgParam}";
-        var serverUrl = $"{baseUrl}/api/mdm/server?orgId={orgParam}";
+        var enrollToken = _secretProtection.SignToken(orgId ?? string.Empty);
+        var tokenParam = Uri.EscapeDataString(enrollToken);
+        var checkInUrl = $"{baseUrl}/api/mdm/checkin?enrollToken={tokenParam}";
+        var serverUrl = $"{baseUrl}/api/mdm/server?enrollToken={tokenParam}";
 
         var identityPayloadUuid = Guid.NewGuid().ToString().ToUpperInvariant();
         var caPayloadUuid = Guid.NewGuid().ToString().ToUpperInvariant();
@@ -225,7 +265,7 @@ public class MdmService
             <key>ServerURL</key>
             <string>{SecurityElement.Escape(serverUrl)}</string>
             <key>SignMessage</key>
-            <false/>
+            <true/>
             <key>Topic</key>
             <string>{SecurityElement.Escape(pushTopic)}</string>
         </dict>
@@ -844,12 +884,51 @@ public class MdmService
 """;
     }
 
+    private static async Task<string?> ReadBoundedUtf8Async(Stream stream, int maxBytes = MaxDecompressedPkgXmlBytes)
+    {
+        using var ms = new MemoryStream();
+        var buf = new byte[16384];
+        int total = 0;
+        while (true)
+        {
+            int read = await stream.ReadAsync(buf, 0, buf.Length);
+            if (read <= 0) break;
+            total += read;
+            if (total > maxBytes)
+            {
+                return null;
+            }
+            ms.Write(buf, 0, read);
+        }
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+    }
+
+    private static XDocument ParseXmlSafely(string xml, DtdProcessing dtdProcessing = DtdProcessing.Prohibit)
+    {
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = dtdProcessing,
+            XmlResolver = null,
+            MaxCharactersFromEntities = 1024,
+            MaxCharactersInDocument = MaxDecompressedPkgXmlBytes
+        };
+        using var stringReader = new StringReader(xml);
+        using var xmlReader = XmlReader.Create(stringReader, settings);
+        return XDocument.Load(xmlReader);
+    }
+
     public static async Task<(string? BundleId, string? Version, string? Title)> TryExtractPkgMetadataAsync(string pkgUrl)
     {
         try
         {
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            using var req = new HttpRequestMessage(HttpMethod.Get, pkgUrl);
+            var (isValidUrl, _, validatedUri) = await SafeOutboundHttpValidator.ValidateUrlAsync(pkgUrl, requireHttps: true);
+            if (!isValidUrl || validatedUri == null)
+            {
+                return (null, null, null);
+            }
+
+            using var client = SafeOutboundHttpValidator.CreateSafeHttpClient(TimeSpan.FromSeconds(15));
+            using var req = new HttpRequestMessage(HttpMethod.Get, validatedUri);
             req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 524287);
             using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
             if (!resp.IsSuccessStatusCode) return (null, null, null);
@@ -881,19 +960,21 @@ public class MdmService
             }
 
             var headerSize = ReadU16(bytes, 4);
-            var tocCompLen = (int)ReadU64(bytes, 8);
+            var tocCompLenLong = ReadU64(bytes, 8);
+            if (tocCompLenLong == 0 || tocCompLenLong > (ulong)bytes.Length) return (null, null, null);
+            var tocCompLen = (int)tocCompLenLong;
             var heapStart = headerSize + tocCompLen;
             if (heapStart > bytes.Length || tocCompLen <= 0) return (null, null, null);
 
-            string tocXml;
+            string? tocXml;
             using (var tocSlice = new MemoryStream(bytes, headerSize, tocCompLen))
             using (var z = new ZLibStream(tocSlice, CompressionMode.Decompress))
-            using (var sr = new StreamReader(z, Encoding.UTF8))
             {
-                tocXml = await sr.ReadToEndAsync();
+                tocXml = await ReadBoundedUtf8Async(z, MaxDecompressedPkgXmlBytes);
             }
+            if (string.IsNullOrWhiteSpace(tocXml)) return (null, null, null);
 
-            var tocDoc = XDocument.Parse(tocXml);
+            var tocDoc = ParseXmlSafely(tocXml, DtdProcessing.Ignore);
             var files = tocDoc.Descendants("file").ToList();
             string? foundBundleId = null;
             string? foundVersion = null;
@@ -906,7 +987,8 @@ public class MdmService
                 if (dataEl == null) continue;
 
                 if (!int.TryParse(dataEl.Element("offset")?.Value, out var offset) ||
-                    !int.TryParse(dataEl.Element("length")?.Value, out var length))
+                    !int.TryParse(dataEl.Element("length")?.Value, out var length) ||
+                    length <= 0)
                 {
                     continue;
                 }
@@ -915,32 +997,30 @@ public class MdmService
                 if (absStart < 0 || absStart + length > bytes.Length) continue;
 
                 var encodingStyle = dataEl.Element("encoding")?.Attribute("style")?.Value ?? string.Empty;
-                string xmlContent;
+                string? xmlContent;
                 using (var slice = new MemoryStream(bytes, absStart, length))
                 {
                     if (encodingStyle.Contains("gzip", StringComparison.OrdinalIgnoreCase) || encodingStyle.Contains("zlib", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (bytes[absStart] == 0x1f && bytes[absStart + 1] == 0x8b)
+                        if (length >= 2 && bytes[absStart] == 0x1f && bytes[absStart + 1] == 0x8b)
                         {
                             using var gz = new GZipStream(slice, CompressionMode.Decompress);
-                            using var sr = new StreamReader(gz, Encoding.UTF8);
-                            xmlContent = await sr.ReadToEndAsync();
+                            xmlContent = await ReadBoundedUtf8Async(gz, MaxDecompressedPkgXmlBytes);
                         }
                         else
                         {
                             using var zs = new ZLibStream(slice, CompressionMode.Decompress);
-                            using var sr = new StreamReader(zs, Encoding.UTF8);
-                            xmlContent = await sr.ReadToEndAsync();
+                            xmlContent = await ReadBoundedUtf8Async(zs, MaxDecompressedPkgXmlBytes);
                         }
                     }
                     else
                     {
-                        using var sr = new StreamReader(slice, Encoding.UTF8);
-                        xmlContent = await sr.ReadToEndAsync();
+                        xmlContent = await ReadBoundedUtf8Async(slice, MaxDecompressedPkgXmlBytes);
                     }
                 }
+                if (string.IsNullOrWhiteSpace(xmlContent)) continue;
 
-                var doc = XDocument.Parse(xmlContent);
+                var doc = ParseXmlSafely(xmlContent, DtdProcessing.Ignore);
                 if (targetName == "Distribution")
                 {
                     foundTitle ??= doc.Descendants("title").FirstOrDefault()?.Value;
@@ -1062,10 +1142,16 @@ public class MdmService
 
         try
         {
-            var p12Bytes = Convert.FromBase64String(config.PushCertP12Base64);
+            var pushCertB64 = _secretProtection.Unprotect(config.PushCertP12Base64);
+            var pushCertPass = _secretProtection.Unprotect(config.PushCertPassword);
+            if (string.IsNullOrWhiteSpace(pushCertB64))
+            {
+                return (false, "APNs Push Certificate could not be decrypted.");
+            }
+            var p12Bytes = Convert.FromBase64String(pushCertB64);
             using var pushCert = new X509Certificate2(
                 p12Bytes,
-                config.PushCertPassword ?? string.Empty,
+                pushCertPass ?? string.Empty,
                 GetKeyStorageFlags());
 
             var tokenHex = Convert.ToHexString(Convert.FromBase64String(device.DeviceTokenBase64)).ToLowerInvariant();
@@ -1114,7 +1200,7 @@ public class MdmService
 
     public static Dictionary<string, object?> ParsePlistDict(string xml)
     {
-        var doc = XDocument.Parse(xml);
+        var doc = ParseXmlSafely(xml, DtdProcessing.Ignore);
         var rootDict = doc.Root?.Element("dict");
         if (rootDict == null) return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         return ParseDictElement(rootDict);

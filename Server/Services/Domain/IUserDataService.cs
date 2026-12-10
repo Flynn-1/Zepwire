@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Zepwire.Server.Models;
 using Zepwire.Shared.Entities;
+using Zepwire.Shared.Enums;
 using Zepwire.Shared.Models;
 
 namespace Zepwire.Server.Services.Domain;
@@ -29,7 +30,7 @@ public interface IUserDataService
     Task SetIsL1Technician(string targetUserId, bool isL1Tech, string callerUserId);
     Task<bool> TempPasswordSignIn(string email, string password);
     List<string> GetServerAdmins();
-    Task<Result<ApiToken>> CreateApiToken(string userName, string tokenName, string secretHash, string? organizationId = null);
+    Task<Result<ApiToken>> CreateApiToken(string userName, string tokenName, string secretHash, string? organizationId = null, ApiTokenScope scope = ApiTokenScope.None, DateTimeOffset? expiresAt = null);
     Task<Result> DeleteApiToken(string userName, string tokenId, string? organizationId = null);
     ApiToken[] GetAllApiTokens(string userId, string? organizationId = null);
     Task<Result<ApiToken>> GetApiKey(string keyId);

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Zepwire.Server.Data;
@@ -23,7 +25,7 @@ public class WebhookDispatcherService : BackgroundService, IWebhookDispatcherSer
         _serviceProvider = serviceProvider;
         _logger = logger;
         _channel = Channel.CreateUnbounded<WebhookEvent>();
-        _httpClient = new HttpClient();
+        _httpClient = SafeOutboundHttpValidator.CreateSafeHttpClient(TimeSpan.FromSeconds(15));
     }
 
     public void EnqueueEvent(string organizationId, string eventType, object payload)
@@ -33,13 +35,15 @@ public class WebhookDispatcherService : BackgroundService, IWebhookDispatcherSer
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var secretProtection = _serviceProvider.GetService<ISecretProtectionService>() ?? SecretProtectionService.Fallback;
+
         await foreach (var webhookEvent in _channel.Reader.ReadAllAsync(stoppingToken))
         {
             try
             {
                 using var scope = _serviceProvider.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-                
+
                 var endpoints = db.WebhookEndpoints
                     .Where(x => x.OrganizationID == webhookEvent.OrganizationId && x.IsEnabled)
                     .ToList();
@@ -59,6 +63,14 @@ public class WebhookDispatcherService : BackgroundService, IWebhookDispatcherSer
 
                 foreach (var endpoint in endpoints)
                 {
+                    var (isSafeUrl, urlError, _) = await SafeOutboundHttpValidator.ValidateUrlAsync(endpoint.Url, requireHttps: false, stoppingToken);
+                    if (!isSafeUrl)
+                    {
+                        _logger.LogWarning("Blocked outbound webhook delivery to unsafe URL {Url}: {Error}", endpoint.Url, urlError);
+                        continue;
+                    }
+
+                    var plainSecret = secretProtection.Unprotect(endpoint.SecretToken);
                     var deliveryId = Guid.NewGuid().ToString();
                     var maxAttempts = 3;
                     var success = false;
@@ -67,18 +79,18 @@ public class WebhookDispatcherService : BackgroundService, IWebhookDispatcherSer
                     {
                         try
                         {
-                            var content = new StringContent(jsonPayload, System.Text.Encoding.UTF8, "application/json");
+                            using var content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
                             content.Headers.Add("X-Zepwire-Delivery-ID", deliveryId);
 
-                            if (!string.IsNullOrWhiteSpace(endpoint.SecretToken))
+                            if (!string.IsNullOrWhiteSpace(plainSecret))
                             {
                                 var signaturePayload = $"t={nowTimestamp}.{jsonPayload}";
-                                using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(endpoint.SecretToken));
-                                var hash = Convert.ToHexString(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(signaturePayload))).ToLowerInvariant();
+                                using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(plainSecret));
+                                var hash = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(signaturePayload))).ToLowerInvariant();
                                 content.Headers.Add("X-Zepwire-Signature", $"t={nowTimestamp},v1={hash}");
                             }
 
-                            var response = await _httpClient.PostAsync(endpoint.Url, content, stoppingToken);
+                            using var response = await _httpClient.PostAsync(endpoint.Url, content, stoppingToken);
 
                             if (response.IsSuccessStatusCode)
                             {

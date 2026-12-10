@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,24 +22,27 @@ public interface ISessionRecordingSink
 
 public class SessionRecordingSink : ISessionRecordingSink
 {
-    private readonly ILogger<SessionRecordingSink> _logger;
-    private static readonly byte[] MasterSalt = Encoding.UTF8.GetBytes("Zepwire-Recording-Encryption-Master-Salt-v1");
+    public const long MaxRecordingBytesPerSession = 536_870_912; // 512 MB cap per session
 
-    public SessionRecordingSink(ILogger<SessionRecordingSink> logger)
+    private static readonly byte[] V2Magic = Encoding.ASCII.GetBytes("ZREC_V2\0"); // 8 bytes
+    private static readonly byte[] LegacyMasterSalt = Encoding.UTF8.GetBytes("Zepwire-Recording-Encryption-Master-Salt-v1");
+    private const int MaxFramePlainBytes = 262_144; // 256 KB per GCM frame
+    private const int NonceSize = 12;
+    private const int TagSize = 16;
+
+    private readonly ILogger<SessionRecordingSink> _logger;
+    private readonly ISecretProtectionService _secretProtection;
+
+    public SessionRecordingSink(
+        ILogger<SessionRecordingSink> logger,
+        ISecretProtectionService? secretProtection = null)
     {
         _logger = logger;
+        _secretProtection = secretProtection ?? SecretProtectionService.Fallback;
     }
 
-    public static string RecordingsDirectory
-    {
-        get
-        {
-            return Path.Combine(
-                AppDomain.CurrentDomain.BaseDirectory,
-                "AppData",
-                "recordings");
-        }
-    }
+    public static string RecordingsDirectory =>
+        Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "AppData", "recordings");
 
     public string GetOrgRecordingsDirectory(string orgId)
     {
@@ -56,12 +60,11 @@ public class SessionRecordingSink : ISessionRecordingSink
             var targetDir = Path.Combine(orgDir, dateFolder);
             _ = Directory.CreateDirectory(targetDir);
 
-            // Format: {yyyy-MM-dd_HH-mm-ss}_{HostnameOrSerial}_{TechnicianName}.webm.enc
             var timeStamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
             var deviceIdentifier = !string.IsNullOrWhiteSpace(session.MachineName)
                 ? session.MachineName
                 : (!string.IsNullOrWhiteSpace(session.SerialNumber) ? session.SerialNumber : (!string.IsNullOrWhiteSpace(session.DeviceId) ? session.DeviceId : "UnknownDevice"));
-            
+
             var technician = !string.IsNullOrWhiteSpace(session.RequesterUserName)
                 ? session.RequesterUserName
                 : (!string.IsNullOrWhiteSpace(session.RequesterName) ? session.RequesterName : "Technician");
@@ -71,35 +74,59 @@ public class SessionRecordingSink : ISessionRecordingSink
             var fileName = $"{timeStamp}_{safeDevice}_{safeTechnician}.webm.enc";
             var filePath = Path.Combine(targetDir, fileName);
 
-            // Derive organization-scoped AES-256 key
-            var key = DeriveOrgKey(orgId);
-
-            // Generate cryptographically secure random 16-byte IV
-            var iv = RandomNumberGenerator.GetBytes(16);
+            var key = DeriveV2OrgKey(orgId);
+            long totalPlainBytes = 0;
 
             await using var fileStream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true);
-            // Write 16-byte IV at file header
-            await fileStream.WriteAsync(iv.AsMemory(0, iv.Length));
+            await fileStream.WriteAsync(V2Magic);
 
-            using var aes = Aes.Create();
-            aes.Key = key;
-            aes.IV = iv;
-            aes.Mode = CipherMode.CBC;
-            aes.Padding = PaddingMode.PKCS7;
+            using var aesGcm = new AesGcm(key, TagSize);
+            var headerBuf = new byte[4 + NonceSize + TagSize];
 
-            await using (var cryptoStream = new CryptoStream(fileStream, aes.CreateEncryptor(), CryptoStreamMode.Write, leaveOpen: false))
+            await foreach (var chunk in webmStream)
             {
-                await foreach (var chunk in webmStream)
+                if (chunk == null || chunk.Length == 0)
                 {
-                    if (chunk != null && chunk.Length > 0)
-                    {
-                        await cryptoStream.WriteAsync(chunk.AsMemory(0, chunk.Length));
-                    }
+                    continue;
                 }
-                await cryptoStream.FlushFinalBlockAsync();
+
+                if (totalPlainBytes + chunk.Length > MaxRecordingBytesPerSession)
+                {
+                    _logger.LogWarning(
+                        "Session recording exceeded {MaxBytes} bytes cap for session {SessionId}; truncating stream.",
+                        MaxRecordingBytesPerSession,
+                        session.UnattendedSessionId);
+                    break;
+                }
+
+                int offset = 0;
+                while (offset < chunk.Length)
+                {
+                    int sliceLen = Math.Min(MaxFramePlainBytes, chunk.Length - offset);
+                    var plainSlice = chunk.AsSpan(offset, sliceLen);
+                    var cipherBuf = new byte[sliceLen];
+
+                    BinaryPrimitives.WriteInt32LittleEndian(headerBuf.AsSpan(0, 4), sliceLen);
+                    var nonceSpan = headerBuf.AsSpan(4, NonceSize);
+                    var tagSpan = headerBuf.AsSpan(4 + NonceSize, TagSize);
+                    RandomNumberGenerator.Fill(nonceSpan);
+
+                    aesGcm.Encrypt(nonceSpan, plainSlice, cipherBuf, tagSpan);
+
+                    await fileStream.WriteAsync(headerBuf);
+                    await fileStream.WriteAsync(cipherBuf);
+
+                    offset += sliceLen;
+                    totalPlainBytes += sliceLen;
+                }
             }
 
-            _logger.LogInformation("Successfully saved encrypted session recording: {fileName} for org {orgId}", fileName, orgId);
+            // Write 4-byte zero-length sentinel marking clean EOF
+            var eof = new byte[4];
+            await fileStream.WriteAsync(eof);
+            await fileStream.FlushAsync();
+
+            _logger.LogInformation("Successfully saved encrypted v2 session recording: {fileName} for org {orgId}", fileName, orgId);
         }
         catch (OperationCanceledException)
         {
@@ -118,33 +145,42 @@ public class SessionRecordingSink : ISessionRecordingSink
             throw new FileNotFoundException("Recording file not found.", fullPath);
         }
 
-        // If file is legacy unencrypted .webm (not .webm.enc), open raw
         if (fullPath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
         {
             return new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
         }
 
-        var key = DeriveOrgKey(orgId);
         var fileStream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
-
         try
         {
-            // Read 16-byte IV from header
+            var probe = new byte[8];
+            int probeRead = ReadExact(fileStream, probe, 0, 8);
+            if (probeRead == 8 && probe.AsSpan().SequenceEqual(V2Magic))
+            {
+                var v2Key = DeriveV2OrgKey(orgId);
+                return new AesGcmRecordingReadStream(fileStream, v2Key);
+            }
+
+            // Fallback to legacy v1 AES-256-CBC format (first 16 bytes = IV)
             var iv = new byte[16];
-            int read = fileStream.Read(iv, 0, 16);
-            if (read < 16)
+            if (probeRead > 0)
+            {
+                Buffer.BlockCopy(probe, 0, iv, 0, probeRead);
+            }
+            int remainingIv = ReadExact(fileStream, iv, probeRead, 16 - probeRead);
+            if (probeRead + remainingIv < 16)
             {
                 fileStream.Dispose();
                 throw new InvalidDataException("Invalid encrypted recording file header.");
             }
 
+            var legacyKey = DeriveLegacyOrgKey(orgId);
             var aes = Aes.Create();
-            aes.Key = key;
+            aes.Key = legacyKey;
             aes.IV = iv;
             aes.Mode = CipherMode.CBC;
             aes.Padding = PaddingMode.PKCS7;
 
-            // CryptoStream with CryptoStreamMode.Read allows streaming playback without reading entire file into memory
             return new CryptoStream(fileStream, aes.CreateDecryptor(), CryptoStreamMode.Read, leaveOpen: false);
         }
         catch
@@ -154,11 +190,28 @@ public class SessionRecordingSink : ISessionRecordingSink
         }
     }
 
-    private static byte[] DeriveOrgKey(string orgId)
+    private byte[] DeriveV2OrgKey(string orgId)
+    {
+        return _secretProtection.DeriveSubkey($"zepwire:recording:aes256gcm:v2:{orgId}");
+    }
+
+    private static byte[] DeriveLegacyOrgKey(string orgId)
     {
         var rawKeyBytes = Encoding.UTF8.GetBytes($"Zepwire-Org-Recording-AES256-Secret-{orgId}");
-        using var hmac = new HMACSHA256(MasterSalt);
-        return hmac.ComputeHash(rawKeyBytes); // 32 bytes (256-bit AES key)
+        using var hmac = new HMACSHA256(LegacyMasterSalt);
+        return hmac.ComputeHash(rawKeyBytes);
+    }
+
+    private static int ReadExact(Stream stream, byte[] buffer, int offset, int count)
+    {
+        int total = 0;
+        while (total < count)
+        {
+            int n = stream.Read(buffer, offset + total, count - total);
+            if (n <= 0) break;
+            total += n;
+        }
+        return total;
     }
 
     private static string SanitizeFileName(string input)
@@ -167,5 +220,143 @@ public class SessionRecordingSink : ISessionRecordingSink
         var invalid = new string(Path.GetInvalidFileNameChars()) + new string(Path.GetInvalidPathChars());
         var sanitized = Regex.Replace(input, "[" + Regex.Escape(invalid) + "]", "_");
         return sanitized.Trim();
+    }
+
+    private sealed class AesGcmRecordingReadStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly byte[] _key;
+        private byte[] _currentPlain = Array.Empty<byte>();
+        private int _currentOffset;
+        private int _currentLength;
+        private bool _eof;
+        private bool _disposed;
+
+        public AesGcmRecordingReadStream(Stream inner, byte[] key)
+        {
+            _inner = inner;
+            _key = key;
+        }
+
+        public override bool CanRead => !_disposed;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            return ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (buffer.Length == 0 || _eof)
+            {
+                return 0;
+            }
+
+            if (_currentOffset >= _currentLength)
+            {
+                var loaded = await LoadNextChunkAsync(cancellationToken);
+                if (!loaded)
+                {
+                    _eof = true;
+                    return 0;
+                }
+            }
+
+            int toCopy = Math.Min(buffer.Length, _currentLength - _currentOffset);
+            _currentPlain.AsMemory(_currentOffset, toCopy).CopyTo(buffer);
+            _currentOffset += toCopy;
+            return toCopy;
+        }
+
+        private async Task<bool> LoadNextChunkAsync(CancellationToken ct)
+        {
+            var lenBuf = new byte[4];
+            int r = await ReadExactAsync(_inner, lenBuf, ct);
+            if (r == 0)
+            {
+                return false;
+            }
+            if (r < 4)
+            {
+                throw new InvalidDataException("Truncated recording frame header.");
+            }
+
+            int plainLen = BinaryPrimitives.ReadInt32LittleEndian(lenBuf);
+            if (plainLen == 0)
+            {
+                return false;
+            }
+            if (plainLen < 0 || plainLen > MaxFramePlainBytes * 4)
+            {
+                throw new InvalidDataException("Invalid recording frame size.");
+            }
+
+            var meta = new byte[NonceSize + TagSize];
+            if (await ReadExactAsync(_inner, meta, ct) < meta.Length)
+            {
+                throw new InvalidDataException("Truncated recording frame metadata.");
+            }
+
+            var cipher = new byte[plainLen];
+            if (await ReadExactAsync(_inner, cipher, ct) < plainLen)
+            {
+                throw new InvalidDataException("Truncated recording ciphertext.");
+            }
+
+            if (_currentPlain.Length < plainLen)
+            {
+                _currentPlain = new byte[plainLen];
+            }
+
+            using var aesGcm = new AesGcm(_key, TagSize);
+            aesGcm.Decrypt(
+                meta.AsSpan(0, NonceSize),
+                cipher,
+                meta.AsSpan(NonceSize, TagSize),
+                _currentPlain.AsSpan(0, plainLen));
+
+            _currentOffset = 0;
+            _currentLength = plainLen;
+            return true;
+        }
+
+        private static async Task<int> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
+        {
+            int total = 0;
+            while (total < buffer.Length)
+            {
+                int n = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), ct);
+                if (n <= 0) break;
+                total += n;
+            }
+            return total;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!_disposed)
+            {
+                if (disposing)
+                {
+                    _inner.Dispose();
+                    CryptographicOperations.ZeroMemory(_key);
+                }
+                _disposed = true;
+            }
+            base.Dispose(disposing);
+        }
     }
 }

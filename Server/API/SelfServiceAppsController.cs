@@ -5,6 +5,9 @@ using Zepwire.Server.Auth;
 using Zepwire.Server.Data;
 using Zepwire.Server.Services;
 using Zepwire.Server.Hubs;
+using System.Security.Cryptography;
+using System.Text;
+using Zepwire.Shared;
 using Zepwire.Shared.Entities;
 using Zepwire.Shared.Interfaces;
 using Zepwire.Server.Extensions;
@@ -68,6 +71,20 @@ public class SelfServiceAppsController : ControllerBase
         _dataService = dataService;
     }
 
+    private bool VerifyDeviceTokenHeader(Device device)
+    {
+        if (!Request.Headers.TryGetValue(AppConstants.DeviceVerificationTokenHeaderName, out var tokenHeader) ||
+            string.IsNullOrWhiteSpace(tokenHeader) ||
+            string.IsNullOrWhiteSpace(device.ServerVerificationToken))
+        {
+            return false;
+        }
+
+        var expected = Encoding.UTF8.GetBytes(device.ServerVerificationToken);
+        var actual = Encoding.UTF8.GetBytes(tokenHeader.ToString().Trim());
+        return expected.Length == actual.Length && CryptographicOperations.FixedTimeEquals(expected, actual);
+    }
+
     [HttpGet]
     public async Task<ActionResult<IEnumerable<SelfServiceApp>>> Get(
         [FromQuery] string? deviceId = null,
@@ -80,12 +97,27 @@ public class SelfServiceAppsController : ControllerBase
         string? effectiveOs = os;
         string? effectiveArch = arch;
 
+        var userRes = await _authService.GetUser();
+        var isAuthenticatedUser = userRes.IsSuccess && userRes.Value != null;
+
         if (!string.IsNullOrEmpty(deviceId))
         {
             var device = await dbContext.Devices.FindAsync(deviceId);
             if (device == null)
             {
-                return NotFound("Device not found.");
+                return Unauthorized("Invalid device credentials.");
+            }
+
+            if (isAuthenticatedUser)
+            {
+                if (!_dataService.DoesUserHaveAccessToDevice(deviceId, userRes.Value!))
+                {
+                    return Forbid();
+                }
+            }
+            else if (!VerifyDeviceTokenHeader(device))
+            {
+                return Unauthorized("Device verification credentials are required.");
             }
 
             var deviceOrgId = device.OrganizationID;
@@ -105,34 +137,38 @@ public class SelfServiceAppsController : ControllerBase
         }
         else
         {
-            string? effectiveOrgId = null;
+            if (!isAuthenticatedUser)
+            {
+                return Unauthorized("Authentication or verified deviceId is required.");
+            }
+
+            var caller = userRes.Value!;
+            string effectiveOrgId = caller.OrganizationID;
+
             if (Request.Headers.TryGetOrganizationId(out var headerOrgId) && !string.IsNullOrWhiteSpace(headerOrgId))
             {
-                effectiveOrgId = headerOrgId;
-            }
-            else if (!string.IsNullOrWhiteSpace(organizationId))
-            {
-                effectiveOrgId = organizationId;
-            }
-            else
-            {
-                var userRes = await _authService.GetUser();
-                if (userRes.IsSuccess && !string.IsNullOrEmpty(userRes.Value.OrganizationID))
+                if (caller.IsServerAdmin)
                 {
-                    effectiveOrgId = userRes.Value.OrganizationID;
+                    effectiveOrgId = headerOrgId;
+                }
+                else if (PermissionResolver.IsOrganizationAdmin(caller))
+                {
+                    var org = await dbContext.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.ID == headerOrgId);
+                    if (org != null && (org.ID == caller.OrganizationID || org.ParentOrganizationId == caller.OrganizationID))
+                    {
+                        effectiveOrgId = headerOrgId;
+                    }
                 }
             }
 
-            if (!string.IsNullOrEmpty(effectiveOrgId))
+            if (string.IsNullOrWhiteSpace(effectiveOrgId))
             {
-                apps = await dbContext.SelfServiceApps
-                    .Where(x => x.OrganizationID == effectiveOrgId)
-                    .ToListAsync();
+                return Forbid();
             }
-            else
-            {
-                apps = await dbContext.SelfServiceApps.ToListAsync();
-            }
+
+            apps = await dbContext.SelfServiceApps
+                .Where(x => x.OrganizationID == effectiveOrgId)
+                .ToListAsync();
         }
 
         if (!string.IsNullOrWhiteSpace(effectiveOs) || !string.IsNullOrWhiteSpace(effectiveArch))
@@ -305,7 +341,7 @@ public class SelfServiceAppsController : ControllerBase
             }
         }
 
-        // Clean up physical file if it was uploaded locally
+        // Clean up physical file strictly within SelfServiceInstallers directory
         if (!string.IsNullOrEmpty(existing.DownloadUrl) && existing.DownloadUrl.StartsWith("/Content/SelfServiceInstallers/", StringComparison.OrdinalIgnoreCase))
         {
             try
@@ -315,14 +351,19 @@ public class SelfServiceAppsController : ControllerBase
                 {
                     webRoot = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
                 }
-                
+
+                var allowedRoot = Path.GetFullPath(Path.Combine(webRoot, "Content", "SelfServiceInstallers"));
                 var relativePath = existing.DownloadUrl.TrimStart('/');
-                var filePath = Path.Combine(webRoot, relativePath);
-                
-                if (System.IO.File.Exists(filePath))
+                var candidatePath = Path.GetFullPath(Path.Combine(webRoot, relativePath));
+
+                if (!candidatePath.StartsWith(allowedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 {
-                    System.IO.File.Delete(filePath);
-                    _logger.LogInformation("Deleted installer binary file from disk: {FilePath}", filePath);
+                    _logger.LogWarning("Blocked path traversal attempt in SelfServiceAppsController.Delete: {Url}", existing.DownloadUrl);
+                }
+                else if (System.IO.File.Exists(candidatePath))
+                {
+                    System.IO.File.Delete(candidatePath);
+                    _logger.LogInformation("Deleted installer binary file from disk: {FilePath}", candidatePath);
                 }
             }
             catch (Exception ex)
@@ -337,10 +378,28 @@ public class SelfServiceAppsController : ControllerBase
     }
 
     [HttpGet("progress")]
-    public IActionResult GetProgress([FromQuery] string deviceId, [FromQuery] string appName)
+    public async Task<IActionResult> GetProgress([FromQuery] string deviceId, [FromQuery] string appName)
     {
         if (string.IsNullOrEmpty(deviceId) || string.IsNullOrEmpty(appName))
             return BadRequest("deviceId and appName are required");
+
+        var userRes = await _authService.GetUser();
+        if (userRes.IsSuccess && userRes.Value != null)
+        {
+            if (!_dataService.DoesUserHaveAccessToDevice(deviceId, userRes.Value))
+            {
+                return Forbid();
+            }
+        }
+        else
+        {
+            using var dbContext = _appDbFactory.GetContext();
+            var device = await dbContext.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.ID == deviceId);
+            if (device == null || !VerifyDeviceTokenHeader(device))
+            {
+                return Unauthorized();
+            }
+        }
 
         if (AgentHub.AppProgressCache.TryGetValue($"{deviceId}_{appName}", out int progress))
         {
@@ -369,11 +428,10 @@ public class SelfServiceAppsController : ControllerBase
             return NotFound("Target device not found.");
         }
 
-        // 1. Dual Identity Verification: Technician Session vs. Workstation Self-Service
+        // 1. Dual Identity Verification: Technician Session vs. Workstation Self-Service (fail closed)
         var userRes = await _authService.GetUser();
         if (userRes.IsSuccess && userRes.Value != null)
         {
-            // Authenticated Technician: verify user has RBAC access to target device
             if (!_dataService.DoesUserHaveAccessToDevice(request.DeviceId, userRes.Value))
             {
                 return StatusCode(StatusCodes.Status403Forbidden, "Access denied to target device.");
@@ -381,17 +439,9 @@ public class SelfServiceAppsController : ControllerBase
         }
         else
         {
-            // Workstation Self-Service Client: Verify optional device verification token header if present
-            if (Request.Headers.TryGetValue("X-Device-Verification-Token", out var tokenHeader) &&
-                !string.IsNullOrWhiteSpace(tokenHeader))
+            if (!VerifyDeviceTokenHeader(device))
             {
-                if (!string.IsNullOrEmpty(device.ServerVerificationToken) &&
-                    !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
-                        System.Text.Encoding.UTF8.GetBytes(device.ServerVerificationToken),
-                        System.Text.Encoding.UTF8.GetBytes(tokenHeader.ToString())))
-                {
-                    return StatusCode(StatusCodes.Status403Forbidden, "Invalid device verification credentials.");
-                }
+                return StatusCode(StatusCodes.Status403Forbidden, "Invalid device verification credentials.");
             }
         }
 
@@ -432,7 +482,11 @@ public class SelfServiceAppsController : ControllerBase
             var url = app.DownloadUrl;
             if (url.StartsWith("/"))
             {
-                url = $"{Request.Scheme}://{Request.Host}{url}";
+                var settings = await _dataService.GetSettings();
+                var baseUrl = !string.IsNullOrWhiteSpace(settings.ServerUrl)
+                    ? settings.ServerUrl.TrimEnd('/')
+                    : $"{Request.Scheme}://{Request.Host}";
+                url = $"{baseUrl}{url}";
             }
 
             // STRICT SECURITY GUARANTEE: Deploy strictly verified catalog values (app.Name, url, app.SHA256Hash)
@@ -473,16 +527,9 @@ public class SelfServiceAppsController : ControllerBase
         }
         else
         {
-            if (Request.Headers.TryGetValue("X-Device-Verification-Token", out var tokenHeader) &&
-                !string.IsNullOrWhiteSpace(tokenHeader))
+            if (!VerifyDeviceTokenHeader(device))
             {
-                if (!string.IsNullOrEmpty(device.ServerVerificationToken) &&
-                    !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
-                        System.Text.Encoding.UTF8.GetBytes(device.ServerVerificationToken),
-                        System.Text.Encoding.UTF8.GetBytes(tokenHeader.ToString())))
-                {
-                    return StatusCode(StatusCodes.Status403Forbidden, "Invalid device verification credentials.");
-                }
+                return StatusCode(StatusCodes.Status403Forbidden, "Invalid device verification credentials.");
             }
         }
 
@@ -529,8 +576,8 @@ public class SelfServiceAppsController : ControllerBase
     [HttpPost("upload")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("self-service-apps")]
-    [DisableRequestSizeLimit]
-    [RequestFormLimits(MultipartBodyLengthLimit = 2_147_483_648, ValueLengthLimit = int.MaxValue, MultipartHeadersLengthLimit = int.MaxValue)]
+    [RequestSizeLimit(AppConstants.MaxUploadFileSize)]
+    [RequestFormLimits(MultipartBodyLengthLimit = AppConstants.MaxUploadFileSize, ValueLengthLimit = int.MaxValue, MultipartHeadersLengthLimit = int.MaxValue)]
     public async Task<IActionResult> UploadInstaller([FromForm] IFormFile file)
     {
         try
@@ -606,6 +653,8 @@ public class SelfServiceAppsController : ControllerBase
     }
 
     [HttpPost("sync-icon")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("self-service-apps")]
     public async Task<IActionResult> SyncIcon([FromBody] SyncIconRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.AppName) && string.IsNullOrWhiteSpace(request.AppId))
@@ -651,6 +700,7 @@ public class SelfServiceAppsController : ControllerBase
             }
 
             using var dbContext = _appDbFactory.GetContext();
+            Request.Headers.TryGetOrganizationId(out var authorizedOrgId);
             SelfServiceApp? targetApp = null;
             if (!string.IsNullOrWhiteSpace(request.AppId))
             {
@@ -661,7 +711,16 @@ public class SelfServiceAppsController : ControllerBase
             {
                 var appNameLower = request.AppName.Trim().ToLowerInvariant();
                 targetApp = await dbContext.SelfServiceApps
-                    .FirstOrDefaultAsync(x => x.Name.ToLower() == appNameLower);
+                    .FirstOrDefaultAsync(x => x.Name.ToLower() == appNameLower &&
+                                              (string.IsNullOrEmpty(authorizedOrgId) || x.OrganizationID == authorizedOrgId));
+            }
+
+            if (targetApp != null &&
+                !string.IsNullOrWhiteSpace(authorizedOrgId) &&
+                !string.IsNullOrWhiteSpace(targetApp.OrganizationID) &&
+                !string.Equals(targetApp.OrganizationID, authorizedOrgId, StringComparison.Ordinal))
+            {
+                return Forbid();
             }
 
             var fileName = targetApp != null ? $"{targetApp.ID}.png" : $"{SanitizeFileName(request.AppName)}.png";

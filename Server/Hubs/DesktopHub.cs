@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Zepwire.Server.Enums;
 using Zepwire.Server.Models;
 using Zepwire.Server.Services;
@@ -56,6 +58,11 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public async Task DisconnectViewer(string viewerID, bool notifyViewer)
     {
+        if (!ViewerList.Contains(viewerID))
+        {
+            return;
+        }
+
         ViewerList.Remove(viewerID);
 
         if (notifyViewer)
@@ -131,9 +138,15 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public Task NotifyViewersRelaunchedScreenCasterReady(string[] viewerIDs)
     {
+        var validViewerIds = viewerIDs.Where(id => ViewerList.Contains(id)).ToArray();
+        if (validViewerIds.Length == 0)
+        {
+            return Task.CompletedTask;
+        }
+
         SessionInfo.DesktopConnectionId = Context.ConnectionId;
         return _viewerHub.Clients
-            .Clients(viewerIDs)
+            .Clients(validViewerIds)
             .RelaunchedScreenCasterReady(
                 SessionInfo.UnattendedSessionId,
                 SessionInfo.AccessKey);
@@ -178,6 +191,11 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public async Task<Result<string>> PingViewer(string viewerConnectionId)
     {
+        if (!ViewerList.Contains(viewerConnectionId))
+        {
+            return Result.Fail<string>("Viewer is not attached to this session.");
+        }
+
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -202,15 +220,28 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public Task<Result> ReceiveUnattendedSessionInfo(Guid unattendedSessionId, string accessKey, string machineName, string requesterName, string organizationName)
     {
-        if (_sessionCache.TryGetValue($"{unattendedSessionId}", out var existingSession) &&
-            !string.IsNullOrWhiteSpace(existingSession.AccessKey) &&
-            accessKey != existingSession.AccessKey)
+        if (string.IsNullOrWhiteSpace(accessKey))
         {
-            _logger.LogWarning(
-                "A desktop session tried to take over an existing session, " +
-                "but the access key didn't match.");
-            var result = Result.Fail("SessionId already exists on the server.");
-            return Task.FromResult(result);
+            return Task.FromResult(Result.Fail("Access key is required."));
+        }
+
+        if (_sessionCache.TryGetValue($"{unattendedSessionId}", out var existingSession))
+        {
+            if (string.IsNullOrWhiteSpace(existingSession.AccessKey))
+            {
+                return Task.FromResult(Result.Fail("Session access key is not initialized."));
+            }
+
+            var a = Encoding.UTF8.GetBytes(existingSession.AccessKey);
+            var b = Encoding.UTF8.GetBytes(accessKey);
+            if (a.Length != b.Length || !CryptographicOperations.FixedTimeEquals(a, b))
+            {
+                _logger.LogWarning(
+                    "A desktop session tried to take over an existing session, " +
+                    "but the access key didn't match.");
+                var result = Result.Fail("SessionId already exists on the server.");
+                return Task.FromResult(result);
+            }
         }
 
         SessionInfo = _sessionCache.GetOrAdd($"{unattendedSessionId}", (key) => SessionInfo);
@@ -229,17 +260,25 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public Task SendConnectionFailedToViewers(List<string> viewerIDs)
     {
-        return _viewerHub.Clients.Clients(viewerIDs).ConnectionFailed();
+        var validIds = viewerIDs.Where(id => ViewerList.Contains(id)).ToList();
+        if (validIds.Count == 0) return Task.CompletedTask;
+        return _viewerHub.Clients.Clients(validIds).ConnectionFailed();
     }
 
     public Task SendConnectionRequestDenied(string viewerID)
     {
+        if (!ViewerList.Contains(viewerID)) return Task.CompletedTask;
         return _viewerHub.Clients.Client(viewerID).ConnectionRequestDenied();
     }
 
     public async Task SendDesktopStream(IAsyncEnumerable<byte[]> stream, Guid streamId)
     {
-        using var signaler = _streamCache.GetOrAdd(streamId, key => new StreamSignaler(streamId));
+        if (!_streamCache.TryGetValue(streamId, out var existingSignaler) &&
+            SessionInfo.StreamId != streamId)
+        {
+            return;
+        }
+        using var signaler = existingSignaler ?? _streamCache.GetOrAdd(streamId, key => new StreamSignaler(streamId));
         signaler.DesktopConnectionId = Context.ConnectionId;
 
         try
@@ -259,11 +298,13 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public Task SendDtoToViewer(byte[] dto, string viewerId)
     {
+        if (!ViewerList.Contains(viewerId)) return Task.CompletedTask;
         return _viewerHub.Clients.Client(viewerId).SendDtoToViewer(dto);
     }
 
     public Task SendMessageToViewer(string viewerId, string message)
     {
+        if (!ViewerList.Contains(viewerId)) return Task.CompletedTask;
         return _viewerHub.Clients.Client(viewerId).ShowMessage(message);
     }
 

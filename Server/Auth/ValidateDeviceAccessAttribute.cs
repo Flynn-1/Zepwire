@@ -68,20 +68,7 @@ public class ValidateDeviceAccessFilter : IAsyncActionFilter
         {
             using var db = _dbFactory.GetContext();
 
-            // A. Check for Server Admin API Key with FullAccess scope
-            var isServerAdminOrg = await db.Organizations
-                .AnyAsync(o => o.ID == apiToken.OrganizationID && o.IsDefaultOrganization);
-
-            if (isServerAdminOrg && apiToken.Scope == ApiTokenScope.FullAccess)
-            {
-                if (await db.Devices.AnyAsync(d => d.ID == deviceId))
-                {
-                    await next();
-                    return;
-                }
-            }
-
-            // B. Enforce Standard Tenant Demarcation & MSP Parent-Child Hierarchy
+            // Strictly enforce single-tenant demarcation & MSP Parent-Child hierarchy for API keys
             var hasAccess = await db.Devices.AnyAsync(d => 
                 d.ID == deviceId && 
                 (d.OrganizationID == apiToken.OrganizationID || 

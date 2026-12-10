@@ -12,6 +12,8 @@ public interface ISessionRevocationService
 {
     bool IsRevoked(string sessionId);
     Task RevokeSessionAsync(string sessionId);
+    bool IsUserSessionRevoked(string userId, DateTimeOffset? issuedUtc);
+    Task RevokeUserSessionsAsync(string userId);
 }
 
 /// <summary>
@@ -29,7 +31,9 @@ public interface IBloomFilterRevocationService : ISessionRevocationService
 public class SessionRevocationService : BackgroundService, ISessionRevocationService, IBloomFilterRevocationService
 {
     private const string ChannelName = "zepwire:session:revocation";
+    private const string UserRevokePrefix = "user_cutoff:";
     private readonly ConcurrentDictionary<string, DateTime> _revokedSessions = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _userRevocationCutoffs = new();
     private readonly IConnectionMultiplexer? _redis;
     private readonly ILogger<SessionRevocationService> _logger;
 
@@ -76,6 +80,43 @@ public class SessionRevocationService : BackgroundService, ISessionRevocationSer
         }
     }
 
+    public bool IsUserSessionRevoked(string userId, DateTimeOffset? issuedUtc)
+    {
+        if (string.IsNullOrEmpty(userId)) return false;
+
+        if (_userRevocationCutoffs.TryGetValue(userId, out var cutoff))
+        {
+            if (!issuedUtc.HasValue || issuedUtc.Value <= cutoff)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public async Task RevokeUserSessionsAsync(string userId)
+    {
+        if (string.IsNullOrEmpty(userId)) return;
+
+        var now = DateTimeOffset.UtcNow;
+        _userRevocationCutoffs[userId] = now;
+
+        if (_redis != null && _redis.IsConnected)
+        {
+            try
+            {
+                var sub = _redis.GetSubscriber();
+                await sub.PublishAsync(
+                    RedisChannel.Literal(ChannelName),
+                    $"{UserRevokePrefix}{userId}:{now.ToUnixTimeMilliseconds()}");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to publish user revocation cutoff to Redis Pub/Sub for user {UserId}", userId);
+            }
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (_redis == null || !_redis.IsConnected)
@@ -89,12 +130,24 @@ public class SessionRevocationService : BackgroundService, ISessionRevocationSer
             var sub = _redis.GetSubscriber();
             await sub.SubscribeAsync(RedisChannel.Literal(ChannelName), (channel, message) =>
             {
-                var sessionId = message.ToString();
-                if (!string.IsNullOrEmpty(sessionId))
+                var payload = message.ToString();
+                if (string.IsNullOrEmpty(payload)) return;
+
+                if (payload.StartsWith(UserRevokePrefix, StringComparison.Ordinal))
                 {
-                    _revokedSessions[sessionId] = DateTime.UtcNow.AddHours(25);
-                    _logger.LogDebug("Received session revocation signal for {SessionId}", sessionId);
+                    var rest = payload.Substring(UserRevokePrefix.Length);
+                    var sep = rest.LastIndexOf(':');
+                    if (sep > 0 &&
+                        long.TryParse(rest.Substring(sep + 1), out var ms))
+                    {
+                        var uid = rest.Substring(0, sep);
+                        _userRevocationCutoffs[uid] = DateTimeOffset.FromUnixTimeMilliseconds(ms);
+                    }
+                    return;
                 }
+
+                _revokedSessions[payload] = DateTime.UtcNow.AddHours(25);
+                _logger.LogDebug("Received session revocation signal for {SessionId}", payload);
             });
         }
         catch (Exception ex)

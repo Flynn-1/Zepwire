@@ -13,7 +13,7 @@ using Zepwire.Server.Extensions;
 
 namespace Zepwire.Server.API;
 
-[Authorize]
+[ServiceFilter(typeof(ApiAuthorizationFilter))]
 [ApiController]
 [Route("api/[controller]")]
 public class ScriptsApiController : ControllerBase
@@ -54,6 +54,7 @@ public class ScriptsApiController : ControllerBase
     }
 
     [HttpGet("{scriptId}")]
+    [RequiresPermission("scripts:view")]
     public async Task<ActionResult<SavedScript>> GetSavedScript(Guid scriptId)
     {
         var userResult = await _dataService.GetUserByName($"{User.Identity?.Name}");
@@ -90,17 +91,37 @@ public class ScriptsApiController : ControllerBase
         if (script.Id == Guid.Empty)
         {
             script.CreatorId = userResult.Value.Id;
+            script.OrganizationID = userResult.Value.OrganizationID;
         }
         else
         {
-            // Verify permission to modify
-            if (script.CreatorId != userResult.Value.Id && !userResult.Value.IsAdministrator)
+            var existingResult = await _dataService.GetSavedScript(userResult.Value.Id, script.Id);
+            if (!existingResult.IsSuccess || existingResult.Value is null)
+            {
+                return NotFound();
+            }
+
+            var existing = existingResult.Value;
+            if (!userResult.Value.IsServerAdmin &&
+                !string.Equals(existing.OrganizationID, userResult.Value.OrganizationID, StringComparison.Ordinal))
+            {
+                return Forbid("Cannot modify scripts belonging to another organization.");
+            }
+
+            if (existing.CreatorId != userResult.Value.Id && !userResult.Value.IsAdministrator && !userResult.Value.IsServerAdmin)
             {
                 return Forbid("You can't modify other people's scripts.");
             }
+
+            script.CreatorId = existing.CreatorId;
+            script.OrganizationID = existing.OrganizationID;
         }
 
-        await _dataService.AddOrUpdateSavedScript(script, userResult.Value.Id);
+        var saveResult = await _dataService.AddOrUpdateSavedScript(script, userResult.Value.Id);
+        if (!saveResult.IsSuccess)
+        {
+            return Forbid(saveResult.Reason);
+        }
         return Ok(new { Message = "Script saved successfully." });
     }
 
@@ -373,7 +394,7 @@ public class ScriptsApiController : ControllerBase
         public string[] DeviceIds { get; set; } = Array.Empty<string>();
         public string[] DeviceGroupIds { get; set; } = Array.Empty<string>();
         public bool RunOnNextConnect { get; set; }
-        public bool RunAsSystem { get; set; } = true;
+        public bool RunAsSystem { get; set; } = false;
         /// <summary>Optional: SignalR ViewerHub connection ID of the requesting user, used to stream live output back to the React UI.</summary>
         public string? ViewerConnectionId { get; set; }
     }

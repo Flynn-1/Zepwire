@@ -9,11 +9,14 @@ using Zepwire.Shared.Models;
 using Zepwire.Shared.Utilities;
 using Bitbound.SimpleMessenger;
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using Zepwire.Server.Auth;
 
 namespace Zepwire.Server.Hubs;
 
+[Authorize]
 public class ViewerHub : Hub<IViewerHubClient>
 {
     private readonly IHubContext<DesktopHub, IDesktopHubClient> _desktopHub;
@@ -46,6 +49,34 @@ public class ViewerHub : Hub<IViewerHubClient>
         _agentSessionCache = agentSessionCache;
         _expiringTokenService = expiringTokenService;
         _logger = logger;
+    }
+
+    private async Task<bool> CallerHasPermissionAsync(string permissionId)
+    {
+        if (Context.User?.Identity?.IsAuthenticated != true)
+        {
+            return false;
+        }
+
+        var userId = Context.UserIdentifier ?? Context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        Zepwire.Shared.Entities.ZepwireUser? user = null;
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            var res = await _dataService.GetUserById(userId);
+            if (res.IsSuccess) user = res.Value;
+        }
+        if (user is null && !string.IsNullOrWhiteSpace(Context.User.Identity.Name))
+        {
+            var res = await _dataService.GetUserByName(Context.User.Identity.Name);
+            if (res.IsSuccess) user = res.Value;
+        }
+        if (user is null) return false;
+        if (user.IsServerAdmin) return true;
+
+        var role = PermissionResolver.ResolveEffectiveRole(user);
+        var config = await _dataService.GetRolePermissions();
+        var perms = PermissionResolver.ResolvePermissions(role, isServerAdmin: false, config);
+        return perms.Contains(permissionId);
     }
 
     private async Task<bool> CallerHasAccessToDeviceAsync(string deviceId)
@@ -188,6 +219,13 @@ public class ViewerHub : Hub<IViewerHubClient>
             return;
         }
 
+        if (!await CallerHasPermissionAsync("scripts:run"))
+        {
+            await Clients.Client(Context.ConnectionId).TerminalOutput(
+                "ERROR: Permission denied. 'scripts:run' permission is required.", "text-danger");
+            return;
+        }
+
         if (!_dataService.DoesUserHaveAccessToDevice(deviceId, userId))
         {
             _logger.LogWarning("Terminal command rejected: unauthorized user {userId} for device ID: {deviceId}.", userId, deviceId);
@@ -214,7 +252,10 @@ public class ViewerHub : Hub<IViewerHubClient>
             return;
         }
 
-        var authTokenForUploadingResults = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+        var authTokenForUploadingResults = _expiringTokenService.GetToken(
+            Time.Now.AddMinutes(5),
+            userResult.Value.OrganizationID,
+            deviceId);
         var senderUsername = !string.IsNullOrWhiteSpace(userResult.Value.Email)
             ? userResult.Value.Email
             : (Context.User?.Identity?.Name ?? "ReactUI");
@@ -264,6 +305,13 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task StartInteractiveTerminal(string deviceId, string shellMode)
     {
+        if (!await CallerHasPermissionAsync("remote-control:terminal"))
+        {
+            await Clients.Client(Context.ConnectionId).TerminalDataReceived(
+                "ERROR: Permission denied. 'remote-control:terminal' permission is required.\r\n");
+            return;
+        }
+
         if (!await CallerHasAccessToDeviceAsync(deviceId))
         {
             _logger.LogWarning("StartInteractiveTerminal rejected: unauthorized caller for device {deviceId}.", deviceId);
@@ -315,7 +363,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task SendTerminalInput(string deviceId, string sessionId, string base64Data)
     {
-        if (!await CallerHasAccessToDeviceAsync(deviceId))
+        if (!await CallerHasAccessToDeviceAsync(deviceId) || !await CallerHasPermissionAsync("remote-control:terminal"))
         {
             await Clients.Client(Context.ConnectionId).TerminalDataReceived("ERROR: Access denied.\r\n");
             return;
@@ -377,6 +425,13 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task<RemoteControlViewerOptions> GetViewerOptions()
     {
+        if (Context.User?.Identity?.IsAuthenticated != true ||
+            string.IsNullOrWhiteSpace(SessionInfo.DeviceId) ||
+            !SessionInfo.ViewerList.Contains(Context.ConnectionId))
+        {
+            return new RemoteControlViewerOptions { ShouldRecordSession = false, Platform = "Windows" };
+        }
+
         var settings = await _dataService.GetSettings();
         var platform = "Windows";
         if (!string.IsNullOrWhiteSpace(SessionInfo.DeviceId))
@@ -402,6 +457,11 @@ public class ViewerHub : Hub<IViewerHubClient>
         };
     }
 
+    private static readonly HashSet<string> AllowedDiagnosticTools = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "taskmgr", "eventvwr", "services", "perfmon", "resmon", "devmgmt", "cmd", "powershell"
+    };
+
     public async Task<Result> LaunchDiagnosticTool(string toolName, bool asSystem = false)
     {
         try
@@ -410,6 +470,28 @@ public class ViewerHub : Hub<IViewerHubClient>
             {
                 _logger.LogWarning("LaunchDiagnosticTool rejected: unauthorized caller for device {DeviceId}.", SessionInfo?.DeviceId);
                 return Result.Fail("Access denied to target device.");
+            }
+
+            if (SessionInfo.ViewOnly)
+            {
+                return Result.Fail("Diagnostic tools are disabled in View-Only mode.");
+            }
+
+            if (string.IsNullOrWhiteSpace(toolName) || !AllowedDiagnosticTools.Contains(toolName.Trim()))
+            {
+                return Result.Fail("Unsupported diagnostic tool.");
+            }
+
+            if (asSystem || toolName.Equals("cmd", StringComparison.OrdinalIgnoreCase) || toolName.Equals("powershell", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!await CallerHasPermissionAsync("scripts:run"))
+                {
+                    return Result.Fail("Permission 'scripts:run' is required to launch elevated or shell tools.");
+                }
+            }
+            else if (!await CallerHasPermissionAsync("remote-control:connect"))
+            {
+                return Result.Fail("Permission 'remote-control:connect' is required.");
             }
 
             bool dispatched = false;
@@ -481,6 +563,11 @@ public class ViewerHub : Hub<IViewerHubClient>
             {
                 _logger.LogWarning("RebootDevice rejected: unauthorized caller for device {DeviceId}.", SessionInfo?.DeviceId);
                 return Result.Fail("Access denied to target device.");
+            }
+
+            if (!await CallerHasPermissionAsync("inventory:edit"))
+            {
+                return Result.Fail("Permission 'inventory:edit' is required to reboot devices.");
             }
 
             var agentConnId = SessionInfo.AgentConnectionId;
@@ -586,7 +673,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public Task SendDtoToClient(byte[] dtoWrapper)
     {
-        if (string.IsNullOrWhiteSpace(SessionInfo.DesktopConnectionId))
+        if (string.IsNullOrWhiteSpace(SessionInfo.DesktopConnectionId) || SessionInfo.ViewOnly)
         {
             return Task.CompletedTask;
         }
@@ -700,6 +787,15 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task StoreSessionRecording(IAsyncEnumerable<byte[]> webmStream)
     {
+        if (Context.User?.Identity?.IsAuthenticated != true ||
+            string.IsNullOrWhiteSpace(SessionInfo.DeviceId) ||
+            !SessionInfo.ViewerList.Contains(Context.ConnectionId) ||
+            !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
+        {
+            _logger.LogWarning("Rejected unauthorized StoreSessionRecording attempt on connection {ConnectionId}.", Context.ConnectionId);
+            return;
+        }
+
         try
         {
             await _sessionRecordingSink.SinkWebmStream(webmStream, SessionInfo);
@@ -821,9 +917,9 @@ public class ViewerHub : Hub<IViewerHubClient>
             }
         }
 
-        if (!hasAccess)
+        if (!hasAccess || !await CallerHasPermissionAsync("remote-control:file-transfer"))
         {
-            _logger.LogWarning("File transfer rejected: unauthorized user or device not found. Device ID: {deviceId}.", deviceId);
+            _logger.LogWarning("File transfer rejected: unauthorized user or missing permission. Device ID: {deviceId}.", deviceId);
             return false;
         }
 
@@ -833,7 +929,8 @@ public class ViewerHub : Hub<IViewerHubClient>
             return false;
         }
 
-        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+        var devOrgId = _agentSessionCache.TryGetByDeviceId(deviceId, out var onlineDev) ? onlineDev.OrganizationID : null;
+        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(5), devOrgId, deviceId);
 
         await _agentHub.Clients
             .Client(connectionId)
@@ -850,9 +947,9 @@ public class ViewerHub : Hub<IViewerHubClient>
     public async Task UninstallAgents(string[] deviceIds)
     {
         var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        if (string.IsNullOrWhiteSpace(userId))
+        if (string.IsNullOrWhiteSpace(userId) || !await CallerHasPermissionAsync("inventory:uninstall-agent"))
         {
-            _logger.LogWarning("Uninstall agents request rejected: unauthorized user.");
+            _logger.LogWarning("Uninstall agents request rejected: unauthorized user or missing inventory:uninstall-agent permission.");
             return;
         }
 

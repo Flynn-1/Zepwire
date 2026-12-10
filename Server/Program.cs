@@ -27,6 +27,8 @@ using Zepwire.Shared.Entities;
 using Zepwire.Shared.Services;
 using Serilog;
 using System.Net;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 using RatePolicyNames = Zepwire.Server.RateLimiting.PolicyNames;
 using Zepwire.Server.Filters;
 
@@ -52,18 +54,6 @@ var appOptions = configuration
     .Get<ApplicationOptions>();
 
 
-
-services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
-{
-    options.ValueLengthLimit = int.MaxValue;
-    options.MultipartBodyLengthLimit = 5_368_709_120; // 5 GB
-    options.MultipartHeadersLengthLimit = int.MaxValue;
-});
-
-builder.WebHost.ConfigureKestrel(options =>
-{
-    options.Limits.MaxRequestBodySize = 5_368_709_120; // 5 GB
-});
 
 services.AddRazorPages();
 
@@ -259,6 +249,7 @@ services.AddSingleton<ISessionRevocationService>(sp => sp.GetRequiredService<Ses
 services.AddSingleton<IBloomFilterRevocationService>(sp => sp.GetRequiredService<SessionRevocationService>());
 services.AddHostedService(sp => sp.GetRequiredService<SessionRevocationService>());
 services.AddSingleton<Microsoft.AspNetCore.Authentication.Cookies.ITicketStore, DistributedTicketStore>();
+services.AddSingleton<ISecretProtectionService, SecretProtectionService>();
 
 builder.Services.AddAuthentication(options =>
 {
@@ -281,6 +272,22 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.SameSite = builder.Environment.IsDevelopment()
         ? SameSiteMode.Lax
         : SameSiteMode.Strict;
+    options.Events.OnValidatePrincipal = context =>
+    {
+        var revocation = context.HttpContext.RequestServices.GetService<ISessionRevocationService>();
+        if (revocation != null && context.Principal != null)
+        {
+            var sid = context.Principal.FindFirst("sid")?.Value;
+            var userId = context.Principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if ((!string.IsNullOrEmpty(sid) && revocation.IsRevoked(sid)) ||
+                (!string.IsNullOrEmpty(userId) && revocation.IsUserSessionRevoked(userId, context.Properties.IssuedUtc)))
+            {
+                context.RejectPrincipal();
+                return System.Threading.Tasks.Task.CompletedTask;
+            }
+        }
+        return System.Threading.Tasks.Task.CompletedTask;
+    };
     options.Events.OnRedirectToLogin = context =>
     {
         if (context.Request.Path.StartsWithSegments("/api"))
@@ -379,17 +386,19 @@ if (settings.UseHttpLogging)
 
 services.AddCors(options =>
 {
-    options.AddPolicy("TrustedOriginPolicy", builder => 
+    options.AddPolicy("TrustedOriginPolicy", corsBuilder =>
     {
         var origins = settings.TrustedCorsOrigins?.ToList() ?? new List<string>();
-        // Always allow both common local dev ports
-        foreach (var devOrigin in new[] { "http://localhost:3000", "http://localhost:5173", "http://localhost:5174" })
+        if (builder.Environment.IsDevelopment())
         {
-            if (!origins.Contains(devOrigin))
-                origins.Add(devOrigin);
+            foreach (var devOrigin in new[] { "http://localhost:3000", "http://localhost:5173", "http://localhost:5174" })
+            {
+                if (!origins.Contains(devOrigin))
+                    origins.Add(devOrigin);
+            }
         }
-        
-        builder
+
+        corsBuilder
             .WithOrigins(origins.ToArray())
             .AllowAnyHeader()
             .AllowAnyMethod()
@@ -399,13 +408,9 @@ services.AddCors(options =>
 
 services.Configure<ForwardedHeadersOptions>(options =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.All;
-    // Bound the number of forwarded hops we trust.  An unbounded limit (null)
-    // lets any downstream hop spoof the client IP, defeating IP-based rate
-    // limiting, ban lists, and audit attribution.
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     options.ForwardLimit = 2;
 
-    // Default Docker host. We want to allow forwarded headers from this address.
     if (IPAddress.TryParse(appOptions?.DockerGatewayIp, out var dockerGatewayIp))
     {
         options.KnownProxies.Add(dockerGatewayIp);
@@ -426,7 +431,7 @@ services.Configure<ForwardedHeadersOptions>(options =>
 var signalRBuilder = services.AddSignalR(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
-    options.MaximumReceiveMessageSize = 8_000_000_000; // Allow large files (up to 5GB base64 encoded)
+    options.MaximumReceiveMessageSize = Zepwire.Shared.AppConstants.MaxSignalRMessageSize;
 })
     .AddJsonProtocol(options =>
     {
@@ -455,6 +460,12 @@ if (!string.IsNullOrEmpty(redisConn))
     // instance.  Without this, multi-instance deployments lose auth state.
     builder.Services.AddDataProtection()
         .PersistKeysToStackExchangeRedis(redisMultiplexer, "Zepwire_DataProtection_Keys");
+
+    builder.Services.AddOptions<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme)
+        .Configure<Microsoft.AspNetCore.Authentication.Cookies.ITicketStore>((cookieOpts, ticketStore) =>
+        {
+            cookieOpts.SessionStore = ticketStore;
+        });
 }
 else
 {
@@ -478,51 +489,74 @@ builder.WebHost.ConfigureKestrel(serverOptions =>
 
 services.AddRateLimiter(options =>
 {
-    options.AddFixedWindowLimiter(RatePolicyNames.Login, fixedOptions =>
-    {
-        // 5 attempts per 60-second window per IP.
-        // Prevents brute-force while allowing normal retry of mistyped passwords.
-        fixedOptions.PermitLimit = 5;
-        fixedOptions.Window = TimeSpan.FromSeconds(60);
-        fixedOptions.QueueLimit = 0;
-    });
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    // Public registration is disabled by default; this policy guards the
-    // endpoint against abuse when an administrator re-enables it.
-    options.AddFixedWindowLimiter(RatePolicyNames.Register, fixedOptions =>
-    {
-        fixedOptions.PermitLimit = 5;
-        fixedOptions.Window = TimeSpan.FromMinutes(10);
-        fixedOptions.QueueLimit = 0;
-    });
+    static string GetClientIpKey(HttpContext context) =>
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-    options.AddFixedWindowLimiter(RatePolicyNames.Scripting, fixedOptions =>
-    {
-        fixedOptions.PermitLimit = 60;
-        fixedOptions.Window = TimeSpan.FromMinutes(1);
-        fixedOptions.QueueLimit = 0;
-    });
+    options.AddPolicy(RatePolicyNames.Login, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIpKey(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromSeconds(60),
+            QueueLimit = 0
+        }));
 
-    options.AddFixedWindowLimiter(RatePolicyNames.FileUpload, fixedOptions =>
-    {
-        fixedOptions.PermitLimit = 20;
-        fixedOptions.Window = TimeSpan.FromMinutes(1);
-        fixedOptions.QueueLimit = 0;
-    });
+    options.AddPolicy(RatePolicyNames.Register, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIpKey(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(10),
+            QueueLimit = 0
+        }));
 
-    options.AddFixedWindowLimiter(RatePolicyNames.RemoteControl, fixedOptions =>
-    {
-        fixedOptions.PermitLimit = 30;
-        fixedOptions.Window = TimeSpan.FromMinutes(1);
-        fixedOptions.QueueLimit = 0;
-    });
+    options.AddPolicy(RatePolicyNames.Scripting, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIpKey(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 60,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
 
-    options.AddFixedWindowLimiter(RatePolicyNames.RtcSignal, fixedOptions =>
-    {
-        fixedOptions.PermitLimit = 100;
-        fixedOptions.Window = TimeSpan.FromMinutes(1);
-        fixedOptions.QueueLimit = 0;
-    });
+    options.AddPolicy(RatePolicyNames.FileUpload, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIpKey(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+
+    options.AddPolicy(RatePolicyNames.RemoteControl, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIpKey(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 30,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+
+    options.AddPolicy(RatePolicyNames.RtcSignal, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIpKey(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 100,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+
+    options.AddPolicy(RatePolicyNames.PublicSupport, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIpKey(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(5),
+            QueueLimit = 0
+        }));
+
+    options.AddPolicy(RatePolicyNames.MdmProtocol, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetClientIpKey(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 120,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
 
     options.AddConcurrencyLimiter(RatePolicyNames.AgentUpdateDownloads, clOptions =>
     {
@@ -776,17 +810,25 @@ app.Use(async (context, next) =>
         var isPublicAuthRoute = path.Equals("/api/Login", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Login/Register", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Login/VerifyResetEmail", StringComparison.OrdinalIgnoreCase) ||
-                                path.Equals("/api/Login/ResetPassword", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Mdm/checkin", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Mdm/server", StringComparison.OrdinalIgnoreCase);
 
         if (!isPublicAuthRoute)
         {
-            if (!context.Request.Headers.TryGetValue("X-Requested-With", out var requestWith) || 
-                !string.Equals(requestWith.ToString(), "XMLHttpRequest", StringComparison.OrdinalIgnoreCase))
+            var hasXRequestedWith = context.Request.Headers.TryGetValue("X-Requested-With", out var requestWith) &&
+                                    string.Equals(requestWith.ToString(), "XMLHttpRequest", StringComparison.OrdinalIgnoreCase);
+
+            if (!hasXRequestedWith)
             {
-                if (!context.Request.Headers.ContainsKey(Zepwire.Shared.AppConstants.ApiKeyHeaderName) &&
-                    !context.Request.Headers.ContainsKey(Zepwire.Shared.AppConstants.ExpiringTokenHeaderName))
+                var hasAuthCookie = context.Request.Cookies.ContainsKey("ZepwireAuthSession");
+                var hasNonCookieToken =
+                    !hasAuthCookie &&
+                    ((context.Request.Headers.TryGetValue(Zepwire.Shared.AppConstants.ApiKeyHeaderName, out var apiKeyVal) &&
+                      !string.IsNullOrWhiteSpace(apiKeyVal)) ||
+                     (context.Request.Headers.TryGetValue(Zepwire.Shared.AppConstants.ExpiringTokenHeaderName, out var expVal) &&
+                      !string.IsNullOrWhiteSpace(expVal)));
+
+                if (!hasNonCookieToken)
                 {
                     context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
                     await context.Response.WriteAsync("Bad Request - CSRF validation failed. Missing X-Requested-With header.");

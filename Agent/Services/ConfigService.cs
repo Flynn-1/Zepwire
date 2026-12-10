@@ -7,6 +7,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace Zepwire.Agent.Services;
@@ -42,7 +45,7 @@ public class ConfigService : IConfigService
                 _commandLineArgs = new Dictionary<string, string>();
                 var args = Environment.GetCommandLineArgs();
 
-                for (var i = 1; i < args.Length; i += 2)
+                for (var i = 1; i + 1 < args.Length; i += 2)
                 {
                     var key = args[i];
                     if (key != null)
@@ -51,10 +54,9 @@ public class ConfigService : IConfigService
                         var value = args[i + 1];
                         if (value != null)
                         {
-                            _commandLineArgs[key] = args[i + 1].Trim();
+                            _commandLineArgs[key] = value.Trim();
                         }
                     }
-
                 }
             }
             return _commandLineArgs;
@@ -94,11 +96,10 @@ public class ConfigService : IConfigService
             {
                 lock (_fileLock)
                 {
-                    // TIER 1 (PRIMARY): OS-Level Persistent Keystore (%ProgramData%\Zepwire on Windows, /etc/zepwire on Linux, /Library/Application Support/Zepwire on macOS)
-                    // This location survives all installer upgrades (MSI, EXE, PKG, DMG, SH, PS1) and binary replacements.
+                    // TIER 1 (PRIMARY): OS-Level Persistent Keystore (%ProgramData%\Zepwire\identity.dat on Windows, /etc/zepwire/identity.json on Linux, /Library/Application Support/Zepwire/identity.json on macOS)
                     _connectionInfo = TryLoadFromPersistentKeystore();
 
-                    // TIER 2: Try Windows Registry (written by MSI / Setup installers)
+                    // TIER 2: Try Windows Registry (legacy / MSI installer metadata)
                     if (_connectionInfo == null && OperatingSystem.IsWindows())
                     {
                         _connectionInfo = TryLoadFromRegistry();
@@ -110,7 +111,7 @@ public class ConfigService : IConfigService
                         _connectionInfo = TryLoadFromLocalJson();
                     }
 
-                    // TIER 4: Try EmbeddedServerData (from running binary path or downloaded package filename in Downloads)
+                    // TIER 4: Try EmbeddedServerData (from current executable path only)
                     if (_connectionInfo == null || string.IsNullOrWhiteSpace(_connectionInfo.Host) || _connectionInfo.Host.Contains("localhost:5000"))
                     {
                         var dynamicInfo = TryLoadFromEmbeddedServerData();
@@ -120,7 +121,7 @@ public class ConfigService : IConfigService
                         }
                     }
 
-                    // If loaded from legacy or dynamic source, promote and persist to the primary OS-level keystore
+                    // Promote to primary OS-level keystore and scrub plaintext secrets from legacy locations
                     if (_connectionInfo != null)
                     {
                         SaveConnectionInfo(_connectionInfo);
@@ -153,30 +154,39 @@ public class ConfigService : IConfigService
         {
             _connectionInfo = connectionInfo;
 
-            // 1. Save to OS-Level Persistent Keystore (Survives all MSI / PKG / SH upgrades)
-            SaveToPersistentKeystore(connectionInfo);
+            // 1. Save full identity (including secrets) to OS-Level Persistent Keystore
+            bool persistedKeystore = SaveToPersistentKeystore(connectionInfo);
 
-            // 2. On Windows, also persist to Windows Registry
+            // 2. On Windows, persist non-secret DeviceID to Registry and scrub ServerVerificationToken once stored in identity.dat
             if (OperatingSystem.IsWindows())
             {
-                EnsureDeviceIdPersisted(connectionInfo);
+                EnsureDeviceIdPersisted(connectionInfo, scrubSecretToken: persistedKeystore);
             }
 
-            // 3. Save to local ConnectionInfo.json for backwards compatibility
+            // 3. Save sanitized non-secret metadata to local ConnectionInfo.json (for unprivileged Tray/Branding discovery)
             try
             {
                 var connectionInfoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ConnectionInfo.json");
-                var json = JsonSerializer.Serialize(connectionInfo, new JsonSerializerOptions { WriteIndented = true });
+                var sanitizedInfo = new ConnectionInfo
+                {
+                    DeviceID = connectionInfo.DeviceID,
+                    Host = connectionInfo.Host,
+                    OrganizationID = connectionInfo.OrganizationID,
+                    EnableP2PCache = connectionInfo.EnableP2PCache,
+                    ServerVerificationToken = persistedKeystore ? null : connectionInfo.ServerVerificationToken,
+                    P2PHmacKey = null
+                };
+                var json = JsonSerializer.Serialize(sanitizedInfo, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(connectionInfoPath, json);
 
                 if (!OperatingSystem.IsWindows())
                 {
-                    EnsurePosixPermissions(connectionInfoPath, false);
+                    EnsurePosixPermissions(connectionInfoPath, isDirectory: false);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Could not write local ConnectionInfo.json fallback.");
+                _logger.LogWarning(ex, "Could not write local ConnectionInfo.json metadata.");
             }
         }
     }
@@ -219,15 +229,14 @@ public class ConfigService : IConfigService
 
             if (OperatingSystem.IsWindows())
             {
-                // Protected using DPAPI (LocalMachine scope)
                 var encryptedBytes = File.ReadAllBytes(path);
                 if (encryptedBytes.Length == 0) return null;
 
                 var decryptedBytes = System.Security.Cryptography.ProtectedData.Unprotect(
-                    encryptedBytes, 
-                    null, 
+                    encryptedBytes,
+                    null,
                     System.Security.Cryptography.DataProtectionScope.LocalMachine);
-                
+
                 var json = System.Text.Encoding.UTF8.GetString(decryptedBytes);
                 var info = JsonSerializer.Deserialize<ConnectionInfo>(json);
                 if (info != null && !string.IsNullOrWhiteSpace(info.Host) && !string.IsNullOrWhiteSpace(info.OrganizationID))
@@ -238,11 +247,15 @@ public class ConfigService : IConfigService
             }
             else
             {
-                // POSIX (Linux/macOS) with 0600 root-only permissions
                 var json = File.ReadAllText(path);
                 var info = JsonSerializer.Deserialize<ConnectionInfo>(json);
                 if (info != null && !string.IsNullOrWhiteSpace(info.Host) && !string.IsNullOrWhiteSpace(info.OrganizationID))
                 {
+                    EnsurePosixPermissions(path, isDirectory: false);
+                    if (OperatingSystem.IsLinux())
+                    {
+                        EnsurePosixPermissions(GetPersistentKeystoreDirectory(), isDirectory: true);
+                    }
                     _logger.LogInformation("Loaded connection identity from secure OS Keystore ({Path}).", path);
                     return info;
                 }
@@ -255,7 +268,7 @@ public class ConfigService : IConfigService
         return null;
     }
 
-    private void SaveToPersistentKeystore(ConnectionInfo info)
+    private bool SaveToPersistentKeystore(ConnectionInfo info)
     {
         try
         {
@@ -267,25 +280,100 @@ public class ConfigService : IConfigService
 
             if (OperatingSystem.IsWindows())
             {
-                // Encrypt with DPAPI LocalMachine so all local background services running as SYSTEM can read it
+                ApplyStrictWindowsDirectoryAcl(dir);
+                var logsDir = Path.Combine(dir, "Logs");
+                Directory.CreateDirectory(logsDir);
+                ApplyStrictWindowsDirectoryAcl(logsDir);
+
                 var rawBytes = System.Text.Encoding.UTF8.GetBytes(json);
                 var encryptedBytes = System.Security.Cryptography.ProtectedData.Protect(
-                    rawBytes, 
-                    null, 
+                    rawBytes,
+                    null,
                     System.Security.Cryptography.DataProtectionScope.LocalMachine);
 
                 File.WriteAllBytes(path, encryptedBytes);
+                ApplyStrictWindowsFileAcl(path);
+                return true;
             }
             else
             {
+                if (OperatingSystem.IsLinux())
+                {
+                    EnsurePosixPermissions(dir, isDirectory: true);
+                }
+
                 File.WriteAllText(path, json);
-                EnsurePosixPermissions(path, false);
-                EnsurePosixPermissions(dir, true);
+                EnsurePosixPermissions(path, isDirectory: false);
+                return true;
             }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to persist identity to OS Keystore.");
+            return false;
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static void ApplyStrictWindowsDirectoryAcl(string directoryPath)
+    {
+        try
+        {
+            if (!Directory.Exists(directoryPath))
+            {
+                Directory.CreateDirectory(directoryPath);
+            }
+
+            var dirInfo = new DirectoryInfo(directoryPath);
+            var security = new DirectorySecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+
+            var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+
+            security.AddAccessRule(new FileSystemAccessRule(
+                systemSid,
+                FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow));
+
+            security.AddAccessRule(new FileSystemAccessRule(
+                adminsSid,
+                FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow));
+
+            dirInfo.SetAccessControl(security);
+        }
+        catch
+        {
+            // Non-elevated test context may lack SeSecurityPrivilege / ownership
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static void ApplyStrictWindowsFileAcl(string filePath)
+    {
+        try
+        {
+            if (!File.Exists(filePath)) return;
+
+            var fileInfo = new FileInfo(filePath);
+            var security = new FileSecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+
+            var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+
+            security.AddAccessRule(new FileSystemAccessRule(systemSid, FileSystemRights.FullControl, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(adminsSid, FileSystemRights.FullControl, AccessControlType.Allow));
+
+            fileInfo.SetAccessControl(security);
+        }
+        catch
+        {
         }
     }
 
@@ -322,7 +410,6 @@ public class ConfigService : IConfigService
                     var info = JsonSerializer.Deserialize<ConnectionInfo>(json);
                     if (info != null && !string.IsNullOrWhiteSpace(info.Host) && !string.IsNullOrWhiteSpace(info.OrganizationID))
                     {
-                        NormalizeHostScheme(info);
                         _logger.LogInformation("Loaded connection info from {Path}.", connectionInfoPath);
                         return info;
                     }
@@ -336,45 +423,42 @@ public class ConfigService : IConfigService
         return null;
     }
 
-    private static void NormalizeHostScheme(ConnectionInfo info)
-    {
-        if (string.IsNullOrWhiteSpace(info.Host)) return;
-        var host = info.Host.Trim().TrimEnd('/');
-        if (Uri.TryCreate(host, UriKind.Absolute, out var hostUri))
-        {
-            if (hostUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5000)
-            {
-                info.Host = $"http://{hostUri.Host}:5000";
-            }
-            else if (hostUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5001)
-            {
-                info.Host = $"https://{hostUri.Host}:5001";
-            }
-        }
-    }
-
     private static void EnsurePosixPermissions(string path, bool isDirectory)
     {
         try
         {
             if (!OperatingSystem.IsWindows())
             {
-                var mode = isDirectory ? "755" : "644";
-                var chmodPsi = new ProcessStartInfo
+                var mode = isDirectory ? "700" : "600";
+                try
                 {
-                    FileName = "chmod",
-                    ArgumentList = { mode, path },
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using var proc = Process.Start(chmodPsi);
-                proc?.WaitForExit(2000);
+                    if (isDirectory)
+                    {
+                        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    }
+                    else
+                    {
+                        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    }
+                }
+                catch
+                {
+                    var chmodPsi = new ProcessStartInfo
+                    {
+                        FileName = "chmod",
+                        ArgumentList = { mode, path },
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    using var proc = Process.Start(chmodPsi);
+                    proc?.WaitForExit(2000);
+                }
             }
         }
         catch { }
     }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    [SupportedOSPlatform("windows")]
     private ConnectionInfo? TryLoadFromRegistry()
     {
         try
@@ -416,8 +500,8 @@ public class ConfigService : IConfigService
         return null;
     }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private void EnsureDeviceIdPersisted(ConnectionInfo info)
+    [SupportedOSPlatform("windows")]
+    private void EnsureDeviceIdPersisted(ConnectionInfo info, bool scrubSecretToken)
     {
         try
         {
@@ -432,15 +516,16 @@ public class ConfigService : IConfigService
                     using var key = baseKey.OpenSubKey(@"Software\Zepwire", writable: true);
                     if (key == null) continue;
 
-                    if (key.GetValue("DeviceId") == null || string.IsNullOrWhiteSpace(key.GetValue("DeviceId")?.ToString()))
+                    if (!string.IsNullOrWhiteSpace(info.DeviceID) &&
+                        (key.GetValue("DeviceId") == null || string.IsNullOrWhiteSpace(key.GetValue("DeviceId")?.ToString())))
                     {
                         key.SetValue("DeviceId", info.DeviceID);
                         _logger.LogInformation("Persisted DeviceID to registry ({View}): {DeviceID}", view, info.DeviceID);
                     }
 
-                    if (!string.IsNullOrWhiteSpace(info.ServerVerificationToken))
+                    if (scrubSecretToken)
                     {
-                        key.SetValue("ServerVerificationToken", info.ServerVerificationToken);
+                        key.DeleteValue("ServerVerificationToken", throwOnMissingValue: false);
                     }
                 }
                 catch { }
@@ -448,7 +533,7 @@ public class ConfigService : IConfigService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not persist DeviceID/token to registry.");
+            _logger.LogWarning(ex, "Could not update DeviceID/scrub token in registry.");
         }
     }
 
@@ -456,48 +541,15 @@ public class ConfigService : IConfigService
     {
         try
         {
+            // SECURITY: Only inspect the current executable's own path/embedded trailer.
+            // Never scan /Users/*/Downloads or world-writable directories.
             var processPath = Environment.ProcessPath ?? Environment.GetCommandLineArgs().FirstOrDefault() ?? string.Empty;
-            var embedded = EmbeddedServerDataProvider.Instance.TryGetEmbeddedData(processPath);
-
-            if (!embedded.IsSuccess && OperatingSystem.IsMacOS())
+            if (string.IsNullOrWhiteSpace(processPath) || !File.Exists(processPath))
             {
-                var searchDirs = new List<string>();
-                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                if (!string.IsNullOrEmpty(home)) searchDirs.Add(Path.Combine(home, "Downloads"));
-
-                if (Directory.Exists("/Users"))
-                {
-                    foreach (var u in Directory.GetDirectories("/Users"))
-                    {
-                        var d = Path.Combine(u, "Downloads");
-                        if (Directory.Exists(d) && !searchDirs.Contains(d))
-                        {
-                            searchDirs.Add(d);
-                        }
-                    }
-                }
-
-                foreach (var dir in searchDirs)
-                {
-                    if (!Directory.Exists(dir)) continue;
-                    var candidates = Directory.GetFiles(dir, "*Zepwire*")
-                        .Where(f => f.Contains('[') && f.Contains(']'))
-                        .OrderByDescending(File.GetLastWriteTimeUtc);
-
-                    foreach (var candidate in candidates)
-                    {
-                        embedded = EmbeddedServerDataProvider.Instance.TryGetEmbeddedData(candidate);
-                        if (embedded.IsSuccess)
-                        {
-                            _logger.LogInformation("Discovered dynamic connection info from downloaded macOS package: {Path}", candidate);
-                            break;
-                        }
-                    }
-
-                    if (embedded.IsSuccess) break;
-                }
+                return null;
             }
 
+            var embedded = EmbeddedServerDataProvider.Instance.TryGetEmbeddedData(processPath);
             if (embedded.IsSuccess)
             {
                 var host = embedded.Value.ServerUrl.AbsoluteUri.TrimEnd('/');

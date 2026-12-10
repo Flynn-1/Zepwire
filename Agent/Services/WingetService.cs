@@ -3,6 +3,7 @@ using Zepwire.Shared.Entities;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System;
 using System.Text.RegularExpressions;
@@ -26,47 +27,59 @@ public class WingetService : IWingetService
 
     public string ResolveWingetPath()
     {
-        if (!OperatingSystem.IsWindows()) return "winget";
+        if (!OperatingSystem.IsWindows())
+        {
+            return string.Empty;
+        }
 
         try
         {
-            var winAppsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
-            if (Directory.Exists(winAppsDir))
+            // SECURITY: Execute winget.exe EXCLUSIVELY from the TrustedInstaller-protected
+            // C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_* directory.
+            // Never search C:\Users\*\AppData\Local\Microsoft\WindowsApps or unverified PATH entries.
+            var candidateRoots = new List<string>();
+            var progW6432 = Environment.GetEnvironmentVariable("ProgramW6432");
+            if (!string.IsNullOrWhiteSpace(progW6432))
             {
-                var candidates = Directory.GetDirectories(winAppsDir, "Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe");
+                candidateRoots.Add(Path.Combine(progW6432, "WindowsApps"));
+            }
+
+            var progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            if (!string.IsNullOrWhiteSpace(progFiles))
+            {
+                var pfWinApps = Path.Combine(progFiles, "WindowsApps");
+                if (!candidateRoots.Contains(pfWinApps, StringComparer.OrdinalIgnoreCase))
+                {
+                    candidateRoots.Add(pfWinApps);
+                }
+            }
+
+            foreach (var winAppsDir in candidateRoots)
+            {
+                if (!Directory.Exists(winAppsDir))
+                {
+                    continue;
+                }
+
+                var candidates = Directory.GetDirectories(winAppsDir, "Microsoft.DesktopAppInstaller_*")
+                    .OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase);
+
                 foreach (var dir in candidates)
                 {
                     var exe = Path.Combine(dir, "winget.exe");
-                    if (File.Exists(exe)) return exe;
+                    if (File.Exists(exe))
+                    {
+                        return exe;
+                    }
                 }
             }
         }
-        catch {}
-
-        try
+        catch (Exception ex)
         {
-            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var userWinget = Path.Combine(localAppData, "Microsoft", "WindowsApps", "winget.exe");
-            if (File.Exists(userWinget)) return userWinget;
+            _logger.LogDebug(ex, "Could not enumerate WindowsApps directory for winget.exe.");
         }
-        catch {}
 
-        try
-        {
-            var root = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
-            var usersDir = Path.Combine(root, "Users");
-            if (Directory.Exists(usersDir))
-            {
-                foreach (var uDir in Directory.GetDirectories(usersDir))
-                {
-                    var uWinget = Path.Combine(uDir, "AppData", "Local", "Microsoft", "WindowsApps", "winget.exe");
-                    if (File.Exists(uWinget)) return uWinget;
-                }
-            }
-        }
-        catch {}
-
-        return "winget";
+        return string.Empty;
     }
 
     public async Task<List<DevicePatch>> ScanForPatchesAsync()
@@ -78,6 +91,12 @@ public class WingetService : IWingetService
             if (!OperatingSystem.IsWindows()) return patches;
 
             var wingetExe = ResolveWingetPath();
+            if (string.IsNullOrWhiteSpace(wingetExe) || !File.Exists(wingetExe))
+            {
+                _logger.LogDebug("TrustedInstaller winget.exe not found under Program Files\\WindowsApps; skipping Winget patch scan.");
+                return patches;
+            }
+
             _logger.LogInformation("Scanning for patches via Winget ({Path})...", wingetExe);
 
             var startInfo = new ProcessStartInfo

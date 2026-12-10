@@ -174,24 +174,27 @@ public class DataService : IDataService
 
         if (device is null)
         {
-            // Re-enrollment check: deduplicate by SerialNumber or DeviceName+Manufacturer.
-            // We intentionally do NOT filter by OrganizationID here — in single-tenant mode
-            // the agent's stored org ID may differ from the server's (e.g. debug vs real ID).
-            // Hardware identity is the correct deduplication key.
-            if (!string.IsNullOrWhiteSpace(deviceDto.SerialNumber) && 
-                deviceDto.SerialNumber.ToUpper() != "TO BE FILLED BY O.E.M." && 
-                deviceDto.SerialNumber.ToUpper() != "DEFAULT STRING")
+            // Re-enrollment check: deduplicate strictly within the target OrganizationID
+            // by SerialNumber or DeviceName+Manufacturer to prevent cross-tenant device hijacking.
+            if (!string.IsNullOrWhiteSpace(deviceDto.OrganizationID))
             {
-                device = await dbContext.Devices.FirstOrDefaultAsync(d => 
-                    d.SerialNumber == deviceDto.SerialNumber);
-            }
+                if (!string.IsNullOrWhiteSpace(deviceDto.SerialNumber) &&
+                    deviceDto.SerialNumber.ToUpper() != "TO BE FILLED BY O.E.M." &&
+                    deviceDto.SerialNumber.ToUpper() != "DEFAULT STRING")
+                {
+                    device = await dbContext.Devices.FirstOrDefaultAsync(d =>
+                        d.OrganizationID == deviceDto.OrganizationID &&
+                        d.SerialNumber == deviceDto.SerialNumber);
+                }
 
-            if (device is null && !string.IsNullOrWhiteSpace(deviceDto.DeviceName))
-            {
-                device = await dbContext.Devices.FirstOrDefaultAsync(d => 
-                    d.DeviceName != null &&
-                    d.DeviceName.ToLower() == deviceDto.DeviceName.ToLower() && 
-                    d.Manufacturer == deviceDto.Manufacturer);
+                if (device is null && !string.IsNullOrWhiteSpace(deviceDto.DeviceName))
+                {
+                    device = await dbContext.Devices.FirstOrDefaultAsync(d =>
+                        d.OrganizationID == deviceDto.OrganizationID &&
+                        d.DeviceName != null &&
+                        d.DeviceName.ToLower() == deviceDto.DeviceName.ToLower() &&
+                        d.Manufacturer == deviceDto.Manufacturer);
+                }
             }
 
             if (device != null)
@@ -479,19 +482,42 @@ public class DataService : IDataService
     {
         using var dbContext = _appDbFactory.GetContext();
 
-        dbContext.SavedScripts.Update(script);
-
-        if (script.Creator is null)
+        var user = await dbContext.Users.FindAsync(userId);
+        if (user is null)
         {
-            var user = await dbContext.Users.FindAsync(userId);
-            if (user is null)
+            return Result.Fail("User not found.");
+        }
+
+        SavedScript? existing = null;
+        if (script.Id != Guid.Empty)
+        {
+            existing = await dbContext.SavedScripts.FirstOrDefaultAsync(s => s.Id == script.Id);
+        }
+
+        if (existing is not null)
+        {
+            if (!user.IsServerAdmin &&
+                !string.Equals(existing.OrganizationID, user.OrganizationID, StringComparison.Ordinal))
             {
-                return Result.Fail("User not found.");
+                return Result.Fail("Cannot modify a saved script belonging to another organization.");
             }
 
+            existing.Content = script.Content;
+            existing.FolderPath = script.FolderPath;
+            existing.GenerateAlertOnError = script.GenerateAlertOnError;
+            existing.IsPublic = script.IsPublic;
+            existing.IsQuickScript = script.IsQuickScript;
+            existing.Name = script.Name;
+            existing.SendEmailOnError = script.SendEmailOnError;
+            existing.SendErrorEmailTo = script.SendErrorEmailTo;
+            existing.Shell = script.Shell;
+        }
+        else
+        {
             script.CreatorId = user.Id;
             script.Creator = user;
             script.OrganizationID = user.OrganizationID;
+            await dbContext.SavedScripts.AddAsync(script);
         }
 
         await dbContext.SaveChangesAsync();
@@ -813,7 +839,13 @@ public class DataService : IDataService
         }
     }
 
-    public async Task<Result<ApiToken>> CreateApiToken(string userName, string tokenName, string secretHash, string? organizationId = null)
+    public async Task<Result<ApiToken>> CreateApiToken(
+        string userName,
+        string tokenName,
+        string secretHash,
+        string? organizationId = null,
+        ApiTokenScope scope = ApiTokenScope.None,
+        DateTimeOffset? expiresAt = null)
     {
         using var dbContext = _appDbFactory.GetContext();
 
@@ -825,12 +857,14 @@ public class DataService : IDataService
         }
 
         var targetOrgId = !string.IsNullOrWhiteSpace(organizationId) ? organizationId : user.OrganizationID;
-        
+
         var newToken = new ApiToken()
         {
             Name = tokenName,
             OrganizationID = targetOrgId,
-            Secret = secretHash
+            Secret = secretHash,
+            Scope = scope,
+            ExpiresAt = expiresAt
         };
         dbContext.ApiTokens.Add(newToken);
         await dbContext.SaveChangesAsync();
@@ -1204,6 +1238,10 @@ public class DataService : IDataService
 
         using var dbContext = _appDbFactory.GetContext();
 
+        var hasInventoryView = UserHasPermission(zepwireUser, "inventory:view");
+        var userHasAssignedGroups = dbContext.DeviceGroups
+            .Any(g => g.OrganizationID == zepwireUser.OrganizationID && g.Users.Any(u => u.Id == zepwireUser.Id));
+
         return dbContext.Devices.Any(device =>
             device.ID == deviceId &&
             (zepwireUser.IsServerAdmin ||
@@ -1211,9 +1249,9 @@ public class DataService : IDataService
              (zepwireUser.IsAdministrator && dbContext.Organizations.Any(o => o.ID == device.OrganizationID && o.ParentOrganizationId == zepwireUser.OrganizationID))) &&
             (zepwireUser.IsAdministrator ||
              zepwireUser.IsServerAdmin ||
-             UserHasPermission(zepwireUser, "inventory:view") ||
              (device.DeviceGroup != null &&
-              device.DeviceGroup.Users.Any(user => user.Id == zepwireUser.Id))));
+              device.DeviceGroup.Users.Any(user => user.Id == zepwireUser.Id)) ||
+             (hasInventoryView && !userHasAssignedGroups && device.DeviceGroupID == null)));
     }
 
     public bool DoesUserHaveAccessToDevice(string deviceId, string zepwireUserId)
@@ -1235,6 +1273,8 @@ public class DataService : IDataService
         using var dbContext = _appDbFactory.GetContext();
 
         var hasInventoryView = UserHasPermission(zepwireUser, "inventory:view");
+        var userHasAssignedGroups = dbContext.DeviceGroups
+            .Any(g => g.OrganizationID == zepwireUser.OrganizationID && g.Users.Any(u => u.Id == zepwireUser.Id));
 
         return dbContext.Devices
             .Include(x => x.DeviceGroup)
@@ -1247,10 +1287,9 @@ public class DataService : IDataService
                 (
                     zepwireUser.IsAdministrator ||
                     zepwireUser.IsServerAdmin ||
-                    hasInventoryView ||
                     (device.DeviceGroup != null &&
-                     device.DeviceGroup.Users.Any(user => user.Id == zepwireUser.Id
-                    ))))
+                     device.DeviceGroup.Users.Any(user => user.Id == zepwireUser.Id)) ||
+                    (hasInventoryView && !userHasAssignedGroups && device.DeviceGroupID == null)))
             .Select(x => x.ID)
             .ToArray();
     }
@@ -1479,6 +1518,14 @@ public class DataService : IDataService
         if (brandingInfo != null)
         {
             return Result.Ok(brandingInfo);
+        }
+
+        var orgExists = await dbContext.Organizations
+            .AsNoTracking()
+            .AnyAsync(o => o.ID == organizationId);
+        if (!orgExists)
+        {
+            return Result.Fail<BrandingInfo>("Organization not found.");
         }
 
         try
@@ -1715,6 +1762,8 @@ public class DataService : IDataService
         }
 
         var hasInventoryView = UserHasPermission(user, "inventory:view");
+        var userHasAssignedGroups = dbContext.DeviceGroups
+            .Any(g => g.OrganizationID == user.OrganizationID && g.Users.Any(u => u.Id == user.Id));
 
         return dbContext.Devices
             .Include(x => x.DeviceGroup)
@@ -1723,9 +1772,9 @@ public class DataService : IDataService
                 x.OrganizationID == user.OrganizationID &&
                 (user.IsAdministrator ||
                  user.IsServerAdmin ||
-                 hasInventoryView ||
                  (x.DeviceGroup != null &&
-                  x.DeviceGroup.Users.Any(groupUser => groupUser.Id == user.Id))))
+                  x.DeviceGroup.Users.Any(groupUser => groupUser.Id == user.Id)) ||
+                 (hasInventoryView && !userHasAssignedGroups && x.DeviceGroupID == null)))
             .ToArray();
     }
 
@@ -2000,6 +2049,11 @@ public class DataService : IDataService
 
             using var dbContext = _appDbFactory.GetContext();
             var settings = await dbContext.GetAppSettings();
+            var secretProtection = _serviceProvider?.GetService<ISecretProtectionService>() ?? SecretProtectionService.Fallback;
+            if (!string.IsNullOrEmpty(settings.SmtpPassword))
+            {
+                settings.SmtpPassword = secretProtection.Unprotect(settings.SmtpPassword) ?? string.Empty;
+            }
             _settingsCache.Set(SettingsModel.DbKey, settings, TimeSpan.FromMinutes(5));
             return settings;
         }
@@ -2269,7 +2323,14 @@ public class DataService : IDataService
                 await dbContext.KeyValueRecords.AddAsync(record);
                 await dbContext.SaveChangesAsync();
             }
-            record.Value = JsonSerializer.Serialize(settings);
+            var secretProtection = _serviceProvider?.GetService<ISecretProtectionService>() ?? SecretProtectionService.Fallback;
+            var serializedJson = JsonSerializer.Serialize(settings);
+            var settingsToPersist = JsonSerializer.Deserialize<SettingsModel>(serializedJson) ?? new SettingsModel();
+            if (!string.IsNullOrEmpty(settingsToPersist.SmtpPassword))
+            {
+                settingsToPersist.SmtpPassword = secretProtection.Protect(settingsToPersist.SmtpPassword) ?? string.Empty;
+            }
+            record.Value = JsonSerializer.Serialize(settingsToPersist);
             await dbContext.SaveChangesAsync();
             _settingsCache.Remove(SettingsModel.DbKey);
         }
@@ -2381,28 +2442,58 @@ public class DataService : IDataService
 
     public async Task<bool> TempPasswordSignIn(string email, string password)
     {
-        if (string.IsNullOrWhiteSpace(password))
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
         {
             return false;
         }
-
-        var userResult = await GetUserByName(email);
-
-        if (!userResult.IsSuccess)
-        {
-            return false;
-        }
-
-        var user = userResult.Value;
 
         using var dbContext = _appDbFactory.GetContext();
+        var user = await dbContext.Users
+            .FirstOrDefaultAsync(x => x.UserName == email || x.Email == email);
 
-        if (user.TempPassword != password)
+        if (user is null || string.IsNullOrEmpty(user.TempPassword))
         {
             return false;
         }
 
+        if (user.LockoutEnabled && user.LockoutEnd.HasValue && user.LockoutEnd.Value > DateTimeOffset.UtcNow)
+        {
+            return false;
+        }
+
+        if (user.TempPasswordExpiresAt.HasValue && user.TempPasswordExpiresAt.Value < DateTimeOffset.UtcNow)
+        {
+            return false;
+        }
+
+        bool isMatch;
+        if (user.TempPassword.StartsWith("AQAAAA", StringComparison.Ordinal))
+        {
+            var hasher = new PasswordHasher<ZepwireUser>();
+            isMatch = hasher.VerifyHashedPassword(user, user.TempPassword, password) != PasswordVerificationResult.Failed;
+        }
+        else
+        {
+            var a = System.Text.Encoding.UTF8.GetBytes(user.TempPassword);
+            var b = System.Text.Encoding.UTF8.GetBytes(password);
+            isMatch = a.Length == b.Length && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(a, b);
+        }
+
+        if (!isMatch)
+        {
+            user.AccessFailedCount++;
+            if (user.AccessFailedCount >= 5)
+            {
+                user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(15);
+            }
+            await dbContext.SaveChangesAsync();
+            return false;
+        }
+
+        user.AccessFailedCount = 0;
+        user.LockoutEnd = null;
         user.TempPassword = string.Empty;
+        user.TempPasswordExpiresAt = null;
         await dbContext.SaveChangesAsync();
         return true;
     }
@@ -2615,18 +2706,20 @@ public class DataService : IDataService
         var hasher = new PasswordHasher<string>();
         var token = await dbContext.ApiTokens.FirstOrDefaultAsync(x => x.ID == keyId);
 
-        var isValid = 
+        var isNotExpired = token is not null && (!token.ExpiresAt.HasValue || token.ExpiresAt.Value > DateTimeOffset.UtcNow);
+        var isValid =
+            isNotExpired &&
             !string.IsNullOrWhiteSpace(token?.Secret) &&
-            hasher.VerifyHashedPassword(string.Empty, token.Secret, apiSecret) == PasswordVerificationResult.Success;
+            hasher.VerifyHashedPassword(string.Empty, token.Secret, apiSecret) != PasswordVerificationResult.Failed;
 
-        if (token is not null)
+        if (isValid && token is not null)
         {
-            token.LastUsed = DateTimeOffset.Now;
+            token.LastUsed = DateTimeOffset.UtcNow;
             await dbContext.SaveChangesAsync();
         }
 
         _logger.LogInformation(
-            "API token used.  Token: {keyId}.  Path: {requestPath}.  Validated: {isValid}.  Remote IP: {remoteIP}", 
+            "API token used.  Token: {keyId}.  Path: {requestPath}.  Validated: {isValid}.  Remote IP: {remoteIP}",
             keyId,
             requestPath,
             isValid,

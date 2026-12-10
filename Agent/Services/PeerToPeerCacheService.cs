@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;
@@ -6,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,19 +15,24 @@ namespace Zepwire.Agent.Services;
 
 public interface IPeerToPeerCacheService : IHostedService
 {
-    Task<string?> QueryAndDownload(string fileUrl, string destinationPath, CancellationToken cancellationToken);
-    Task StoreInCache(string fileUrl, string sourcePath);
+    Task<string?> QueryAndDownload(string expectedSha256Hash, string destinationPath, CancellationToken cancellationToken);
+    Task StoreInCache(string expectedSha256Hash, string sourcePath);
 }
 
 public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
 {
     private const int Port = 53489;
+    private static readonly Regex Sha256HexRegex = new("^[a-fA-F0-9]{64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private readonly IConfigService _configService;
     private readonly ILogger<PeerToPeerCacheService> _logger;
     private readonly string _cacheDir;
     private UdpClient? _udpListener;
 
-    public PeerToPeerCacheService(ILogger<PeerToPeerCacheService> logger)
+    [ActivatorUtilitiesConstructor]
+    public PeerToPeerCacheService(IConfigService configService, ILogger<PeerToPeerCacheService> logger)
     {
+        _configService = configService;
         _logger = logger;
         _cacheDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -35,84 +42,165 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
         Directory.CreateDirectory(_cacheDir);
     }
 
+    public static bool IsValidSha256Hex(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && Sha256HexRegex.IsMatch(value);
+
+    private bool TryGetSafeCacheFilePath(string? fileHash, out string fullCacheFilePath)
+    {
+        fullCacheFilePath = string.Empty;
+        if (!IsValidSha256Hex(fileHash))
+        {
+            return false;
+        }
+
+        var normalizedHash = fileHash!.ToLowerInvariant();
+        var cacheRoot = Path.GetFullPath(_cacheDir)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var candidate = Path.GetFullPath(Path.Combine(_cacheDir, normalizedHash));
+
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (!candidate.StartsWith(cacheRoot, comparison))
+        {
+            return false;
+        }
+
+        fullCacheFilePath = candidate;
+        return true;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Starting Peer-to-Peer Cache UDP listener on port {Port}.", Port);
-        try
-        {
-            _udpListener = new UdpClient(Port);
-        }
-        catch (SocketException ex)
-        {
-            _logger.LogWarning(ex, "Failed to bind to P2P port {Port}. Peer-to-Peer cache will be disabled.", Port);
-            return;
-        }
+        bool loggedDisabled = false;
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                var connInfo = _configService.GetConnectionInfo();
+                if (!connInfo.EnableP2PCache || string.IsNullOrWhiteSpace(connInfo.P2PHmacKey))
+                {
+                    if (_udpListener != null)
+                    {
+                        _logger.LogInformation("Peer-to-Peer Cache disabled; closing UDP listener on port {Port}.", Port);
+                        _udpListener.Dispose();
+                        _udpListener = null;
+                    }
+                    else if (!loggedDisabled)
+                    {
+                        _logger.LogInformation("Peer-to-Peer Cache is disabled by default; UDP port {Port} will not be bound.", Port);
+                        loggedDisabled = true;
+                    }
+
+                    await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+                    continue;
+                }
+
+                if (_udpListener == null)
+                {
+                    _logger.LogInformation("Starting Peer-to-Peer Cache UDP listener on port {Port}.", Port);
+                    try
+                    {
+                        _udpListener = new UdpClient(Port);
+                        loggedDisabled = false;
+                    }
+                    catch (SocketException ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to bind to P2P port {Port}. Peer-to-Peer cache will remain inactive.", Port);
+                        return;
+                    }
+                }
+
                 var result = await _udpListener.ReceiveAsync(stoppingToken);
+                connInfo = _configService.GetConnectionInfo();
+                if (!connInfo.EnableP2PCache || string.IsNullOrWhiteSpace(connInfo.P2PHmacKey))
+                {
+                    continue;
+                }
+
                 var message = Encoding.UTF8.GetString(result.Buffer);
 
-                // Format: QUERY:<fileHash>:<hmacSignature>
-                if (message.StartsWith("QUERY:"))
+                // Strict authenticated format ONLY: QUERY:<64-hex-sha256>:<64-hex-hmac>
+                if (!message.StartsWith("QUERY:", StringComparison.Ordinal))
                 {
-                    var payload = message["QUERY:".Length..];
-                    var parts = payload.Split(':');
+                    continue;
+                }
 
-                    string fileHash;
-                    if (parts.Length >= 2)
+                var payload = message["QUERY:".Length..];
+                var parts = payload.Split(':');
+                if (parts.Length != 2)
+                {
+                    _logger.LogWarning("P2P query rejected: missing or malformed HMAC fields from {endpoint}", result.RemoteEndPoint);
+                    continue;
+                }
+
+                var fileHash = parts[0];
+                var sig = parts[1];
+
+                if (!IsValidSha256Hex(fileHash))
+                {
+                    _logger.LogWarning("P2P query rejected: invalid SHA-256 hash format from {endpoint}", result.RemoteEndPoint);
+                    continue;
+                }
+
+                if (!VerifyHmacSignature(fileHash.ToLowerInvariant(), sig, connInfo.P2PHmacKey) &&
+                    !VerifyHmacSignature(fileHash, sig, connInfo.P2PHmacKey))
+                {
+                    _logger.LogWarning("P2P query rejected: invalid HMAC signature from {endpoint}", result.RemoteEndPoint);
+                    continue;
+                }
+
+                if (!TryGetSafeCacheFilePath(fileHash, out var cacheFilePath))
+                {
+                    _logger.LogWarning("P2P query rejected: path containment check failed from {endpoint}", result.RemoteEndPoint);
+                    continue;
+                }
+
+                if (File.Exists(cacheFilePath))
+                {
+                    var normalizedHash = fileHash.ToLowerInvariant();
+                    _logger.LogInformation("P2P Query Match! Found cached file for SHA-256 {hash}. Starting TCP server.", normalizedHash);
+                    var tcpListener = new TcpListener(IPAddress.Any, 0);
+                    tcpListener.Start();
+                    var servePort = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
+
+                    var respSig = ComputeHmacSignature($"{servePort}:{normalizedHash}", connInfo.P2PHmacKey);
+                    var responseBytes = Encoding.UTF8.GetBytes($"RESPONSE:{servePort}:{normalizedHash}:{respSig}");
+                    await _udpListener.SendAsync(responseBytes, responseBytes.Length, result.RemoteEndPoint);
+
+                    var safePathToServe = cacheFilePath;
+                    _ = Task.Run(async () =>
                     {
-                        fileHash = parts[0];
-                        var sig = parts[1];
-                        if (!VerifyHmacSignature(fileHash, sig))
+                        try
                         {
-                            _logger.LogWarning("P2P query rejected: invalid HMAC signature from {endpoint}", result.RemoteEndPoint);
-                            continue;
+                            var cacheRoot = Path.GetFullPath(_cacheDir)
+                                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                            var comparison = OperatingSystem.IsWindows()
+                                ? StringComparison.OrdinalIgnoreCase
+                                : StringComparison.Ordinal;
+                            if (!Path.GetFullPath(safePathToServe).StartsWith(cacheRoot, comparison))
+                            {
+                                return;
+                            }
+
+                            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                            using var client = await tcpListener.AcceptTcpClientAsync(cts.Token);
+                            using var stream = client.GetStream();
+                            using var fileStream = File.OpenRead(safePathToServe);
+                            await fileStream.CopyToAsync(stream, cts.Token);
+                            _logger.LogInformation("Successfully served file SHA-256 {hash} via TCP port {port} to peer.", normalizedHash, servePort);
                         }
-                    }
-                    else
-                    {
-                        // Unsigned legacy query — log warning and accept during grace period
-                        fileHash = payload;
-                        _logger.LogDebug("P2P query received without HMAC signature from legacy peer {endpoint}", result.RemoteEndPoint);
-                    }
-
-                    var cacheFilePath = Path.Combine(_cacheDir, fileHash);
-
-                    if (File.Exists(cacheFilePath))
-                    {
-                        _logger.LogInformation("P2P Query Match! Found cached file for hash {hash}. Starting TCP server.", fileHash);
-                        var tcpListener = new TcpListener(IPAddress.Any, 0);
-                        tcpListener.Start();
-                        var servePort = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
-
-                        var sig = ComputeHmacSignature($"{servePort}:{fileHash}");
-                        var responseBytes = Encoding.UTF8.GetBytes($"RESPONSE:{servePort}:{fileHash}:{sig}");
-                        await _udpListener.SendAsync(responseBytes, responseBytes.Length, result.RemoteEndPoint);
-
-                        _ = Task.Run(async () =>
+                        catch (Exception ex)
                         {
-                            try
-                            {
-                                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                                using var client = await tcpListener.AcceptTcpClientAsync(cts.Token);
-                                using var stream = client.GetStream();
-                                using var fileStream = File.OpenRead(cacheFilePath);
-                                await fileStream.CopyToAsync(stream, cts.Token);
-                                _logger.LogInformation("Successfully served file hash {hash} via TCP port {port} to peer.", fileHash, servePort);
-                            }
-                            catch (Exception ex)
-                            {
-                                _logger.LogError(ex, "Error while serving cached file via TCP.");
-                            }
-                            finally
-                            {
-                                tcpListener.Stop();
-                            }
-                        });
-                    }
+                            _logger.LogError(ex, "Error while serving cached file via TCP.");
+                        }
+                        finally
+                        {
+                            tcpListener.Stop();
+                        }
+                    }, CancellationToken.None);
                 }
             }
             catch (OperationCanceledException)
@@ -127,17 +215,41 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
         }
     }
 
-    public async Task<string?> QueryAndDownload(string fileUrl, string destinationPath, CancellationToken cancellationToken)
+    public async Task<string?> QueryAndDownload(string expectedSha256Hash, string destinationPath, CancellationToken cancellationToken)
     {
+        var connInfo = _configService.GetConnectionInfo();
+        if (!connInfo.EnableP2PCache || string.IsNullOrWhiteSpace(connInfo.P2PHmacKey))
+        {
+            return null;
+        }
+
+        if (!IsValidSha256Hex(expectedSha256Hash))
+        {
+            return null;
+        }
+
+        var normalizedHash = expectedSha256Hash.ToLowerInvariant();
+        var hmacKey = connInfo.P2PHmacKey;
+
+        // Serve directly from local cache if already present and valid
+        if (TryGetSafeCacheFilePath(normalizedHash, out var localCached) && File.Exists(localCached))
+        {
+            if (await VerifyFileSha256Async(localCached, normalizedHash, cancellationToken))
+            {
+                File.Copy(localCached, destinationPath, overwrite: true);
+                return destinationPath;
+            }
+            try { File.Delete(localCached); } catch { }
+        }
+
         try
         {
-            var hash = GetStringHash(fileUrl);
-            var sig = ComputeHmacSignature(hash);
-            _logger.LogInformation("Broadcasting P2P query for hash {hash} of URL {url}.", hash, fileUrl);
+            var sig = ComputeHmacSignature(normalizedHash, hmacKey);
+            _logger.LogInformation("Broadcasting P2P query for content SHA-256 {hash}.", normalizedHash);
 
             using var udpSender = new UdpClient();
             udpSender.EnableBroadcast = true;
-            var queryBytes = Encoding.UTF8.GetBytes($"QUERY:{hash}:{sig}");
+            var queryBytes = Encoding.UTF8.GetBytes($"QUERY:{normalizedHash}:{sig}");
             await udpSender.SendAsync(queryBytes, queryBytes.Length, new IPEndPoint(IPAddress.Broadcast, Port));
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -150,44 +262,55 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
                 {
                     var result = udpSender.Receive(ref targetEndpoint);
                     var response = Encoding.UTF8.GetString(result);
-                    if (response.StartsWith("RESPONSE:"))
+                    if (response.StartsWith("RESPONSE:", StringComparison.Ordinal))
                     {
                         var parts = response.Split(':');
-                        // Format: RESPONSE:<servePort>:<fileHash>:<hmacSignature>
-                        if (parts.Length >= 4 && int.TryParse(parts[1], out var servePort) && parts[2] == hash)
+                        // Strict authenticated format ONLY: RESPONSE:<servePort>:<fileHash>:<hmacSignature>
+                        if (parts.Length == 4 &&
+                            int.TryParse(parts[1], out var servePort) &&
+                            servePort > 0 && servePort <= 65535 &&
+                            IsValidSha256Hex(parts[2]) &&
+                            string.Equals(parts[2], normalizedHash, StringComparison.OrdinalIgnoreCase))
                         {
                             var respSig = parts[3];
-                            if (!VerifyHmacSignature($"{servePort}:{parts[2]}", respSig))
+                            if (!VerifyHmacSignature($"{servePort}:{parts[2]}", respSig, hmacKey))
                             {
                                 _logger.LogWarning("P2P response rejected: invalid HMAC signature from {endpoint}", targetEndpoint);
                                 continue;
                             }
 
-                            _logger.LogInformation("P2P response received from peer {ip}:{port} for file hash {hash}!", targetEndpoint.Address, servePort, hash);
+                            _logger.LogInformation("Authenticated P2P response received from peer {ip}:{port} for SHA-256 {hash}.", targetEndpoint.Address, servePort, normalizedHash);
 
-                            using var tcpClient = new TcpClient();
-                            await tcpClient.ConnectAsync(targetEndpoint.Address, servePort, cancellationToken);
-                            using var stream = tcpClient.GetStream();
-                            using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
-                            await stream.CopyToAsync(fileStream, cancellationToken);
+                            var tempDownloadPath = $"{destinationPath}.p2p.{Guid.NewGuid():N}.tmp";
+                            try
+                            {
+                                using (var tcpClient = new TcpClient())
+                                {
+                                    await tcpClient.ConnectAsync(targetEndpoint.Address, servePort, cancellationToken);
+                                    using var stream = tcpClient.GetStream();
+                                    using var fileStream = new FileStream(tempDownloadPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
+                                    await stream.CopyToAsync(fileStream, cancellationToken);
+                                }
 
-                            _logger.LogInformation("P2P cache download completed successfully for file hash {hash}!", hash);
-                            await StoreInCache(fileUrl, destinationPath);
-                            return destinationPath;
-                        }
-                        else if (parts.Length == 3 && int.TryParse(parts[1], out var legacyPort) && parts[2] == hash)
-                        {
-                            _logger.LogInformation("P2P response (legacy) received from peer {ip}:{port} for file hash {hash}!", targetEndpoint.Address, legacyPort, hash);
+                                if (!await VerifyFileSha256Async(tempDownloadPath, normalizedHash, cancellationToken))
+                                {
+                                    _logger.LogWarning("P2P payload from peer {ip}:{port} failed SHA-256 verification (expected {hash}). Discarding.", targetEndpoint.Address, servePort, normalizedHash);
+                                    try { File.Delete(tempDownloadPath); } catch { }
+                                    continue;
+                                }
 
-                            using var tcpClient = new TcpClient();
-                            await tcpClient.ConnectAsync(targetEndpoint.Address, legacyPort, cancellationToken);
-                            using var stream = tcpClient.GetStream();
-                            using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
-                            await stream.CopyToAsync(fileStream, cancellationToken);
-
-                            _logger.LogInformation("P2P cache download completed successfully for file hash {hash}!", hash);
-                            await StoreInCache(fileUrl, destinationPath);
-                            return destinationPath;
+                                File.Move(tempDownloadPath, destinationPath, overwrite: true);
+                                _logger.LogInformation("P2P cache download verified and completed for SHA-256 {hash}.", normalizedHash);
+                                await StoreInCache(normalizedHash, destinationPath);
+                                return destinationPath;
+                            }
+                            finally
+                            {
+                                if (File.Exists(tempDownloadPath))
+                                {
+                                    try { File.Delete(tempDownloadPath); } catch { }
+                                }
+                            }
                         }
                     }
                 }
@@ -202,33 +325,48 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
         return null;
     }
 
-    private static string ComputeHmacSignature(string data)
-    {
-        var secret = Encoding.UTF8.GetBytes("Zepwire_P2P_Cache_SecretKey_v1");
-        using var hmac = new System.Security.Cryptography.HMACSHA256(secret);
-        var bytes = Encoding.UTF8.GetBytes(data);
-        var hashBytes = hmac.ComputeHash(bytes);
-        return Convert.ToHexString(hashBytes).ToLowerInvariant();
-    }
-
-    private static bool VerifyHmacSignature(string data, string signature)
-    {
-        var expected = ComputeHmacSignature(data);
-        return string.Equals(expected, signature, StringComparison.OrdinalIgnoreCase);
-    }
-
-    public async Task StoreInCache(string fileUrl, string sourcePath)
+    public async Task StoreInCache(string expectedSha256Hash, string sourcePath)
     {
         try
         {
-            var hash = GetStringHash(fileUrl);
-            var cacheFilePath = Path.Combine(_cacheDir, hash);
+            var connInfo = _configService.GetConnectionInfo();
+            if (!connInfo.EnableP2PCache || string.IsNullOrWhiteSpace(connInfo.P2PHmacKey))
+            {
+                return;
+            }
+
+            if (!TryGetSafeCacheFilePath(expectedSha256Hash, out var cacheFilePath) || !File.Exists(sourcePath))
+            {
+                return;
+            }
+
+            var normalizedHash = expectedSha256Hash.ToLowerInvariant();
+            if (!await VerifyFileSha256Async(sourcePath, normalizedHash, CancellationToken.None))
+            {
+                _logger.LogWarning("Refusing to store file {path} in P2P cache: content SHA-256 does not match {hash}.", sourcePath, normalizedHash);
+                return;
+            }
+
             if (!File.Exists(cacheFilePath))
             {
-                using var sourceStream = File.OpenRead(sourcePath);
-                using var destStream = File.Create(cacheFilePath);
-                await sourceStream.CopyToAsync(destStream);
-                _logger.LogInformation("Stored file {path} in P2P cache under hash {hash}.", sourcePath, hash);
+                var tempCacheFile = $"{cacheFilePath}.{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    using (var sourceStream = File.OpenRead(sourcePath))
+                    using (var destStream = new FileStream(tempCacheFile, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, true))
+                    {
+                        await sourceStream.CopyToAsync(destStream);
+                    }
+                    File.Move(tempCacheFile, cacheFilePath, overwrite: false);
+                    _logger.LogInformation("Stored verified file in P2P cache under SHA-256 {hash}.", normalizedHash);
+                }
+                finally
+                {
+                    if (File.Exists(tempCacheFile))
+                    {
+                        try { File.Delete(tempCacheFile); } catch { }
+                    }
+                }
             }
         }
         catch (Exception ex)
@@ -237,21 +375,55 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
         }
     }
 
-    private static string GetStringHash(string input)
+    private static async Task<bool> VerifyFileSha256Async(string filePath, string expectedHexHash, CancellationToken cancellationToken)
     {
-        var inputBytes = Encoding.UTF8.GetBytes(input);
-        var hashBytes = SHA256.HashData(inputBytes);
-        var sb = new StringBuilder();
-        foreach (var b in hashBytes)
+        if (!IsValidSha256Hex(expectedHexHash) || !File.Exists(filePath))
         {
-            sb.Append(b.ToString("x2"));
+            return false;
         }
-        return sb.ToString();
+
+        var expectedBytes = Convert.FromHexString(expectedHexHash);
+        using var fs = File.OpenRead(filePath);
+        var actualBytes = await SHA256.HashDataAsync(fs, cancellationToken);
+        return CryptographicOperations.FixedTimeEquals(actualBytes, expectedBytes);
+    }
+
+    private static string ComputeHmacSignature(string data, string p2pHmacKey)
+    {
+        var keyBytes = Encoding.UTF8.GetBytes(p2pHmacKey);
+        var dataBytes = Encoding.UTF8.GetBytes(data);
+        var digest = HMACSHA256.HashData(keyBytes, dataBytes);
+        return Convert.ToHexString(digest).ToLowerInvariant();
+    }
+
+    private static bool VerifyHmacSignature(string data, string hexSignature, string? p2pHmacKey)
+    {
+        if (string.IsNullOrWhiteSpace(p2pHmacKey) || !IsValidSha256Hex(hexSignature))
+        {
+            return false;
+        }
+
+        byte[] providedBytes;
+        try
+        {
+            providedBytes = Convert.FromHexString(hexSignature);
+        }
+        catch
+        {
+            return false;
+        }
+
+        var keyBytes = Encoding.UTF8.GetBytes(p2pHmacKey);
+        var dataBytes = Encoding.UTF8.GetBytes(data);
+        var expectedBytes = HMACSHA256.HashData(keyBytes, dataBytes);
+
+        return CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
     }
 
     public override Task StopAsync(CancellationToken cancellationToken)
     {
         _udpListener?.Dispose();
+        _udpListener = null;
         return base.StopAsync(cancellationToken);
     }
 }

@@ -101,23 +101,29 @@ export function scrubSensitiveUrlParams(secretKeys: string[] = ['accessKey', 'ot
     const lowerSecrets = new Set(secretKeys.map(k => k.toLowerCase()));
     let changed = false;
 
-    for (const key of Array.from(url.searchParams.keys())) {
+    const searchKeysToDelete: string[] = [];
+    url.searchParams.forEach((_, key) => {
       if (lowerSecrets.has(key.toLowerCase())) {
-        url.searchParams.delete(key);
-        changed = true;
+        searchKeysToDelete.push(key);
       }
+    });
+    for (const key of searchKeysToDelete) {
+      url.searchParams.delete(key);
+      changed = true;
     }
 
     if (url.hash) {
       const hashParams = new URLSearchParams(url.hash.slice(1));
-      let hashChanged = false;
-      for (const key of Array.from(hashParams.keys())) {
+      const hashKeysToDelete: string[] = [];
+      hashParams.forEach((_, key) => {
         if (lowerSecrets.has(key.toLowerCase())) {
-          hashParams.delete(key);
-          hashChanged = true;
+          hashKeysToDelete.push(key);
         }
+      });
+      for (const key of hashKeysToDelete) {
+        hashParams.delete(key);
       }
-      if (hashChanged) {
+      if (hashKeysToDelete.length > 0) {
         const nextHash = hashParams.toString();
         url.hash = nextHash ? `#${nextHash}` : '';
         changed = true;

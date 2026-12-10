@@ -17,6 +17,7 @@ export interface CustomSelectProps {
   value: string;
   options: CustomSelectOption[];
   onChange: (value: string) => void;
+  label?: string;
   placeholder?: string;
   className?: string;
   buttonClassName?: string;
@@ -34,6 +35,7 @@ export default function CustomSelect({
   value,
   options,
   onChange,
+  label,
   placeholder = 'Select...',
   className = '',
   buttonClassName = '',
@@ -73,7 +75,7 @@ export default function CustomSelect({
 
       // Position above if space below is limited AND space above is greater
       const isFlipped = spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow;
-      const width = rect.width;
+      const width = rect.width > 0 ? rect.width : 200;
 
       // Keep within horizontal viewport boundaries
       let left = rect.left;
@@ -177,6 +179,11 @@ export default function CustomSelect({
 
   return (
     <div className={`relative w-full ${className}`}>
+      {label && (
+        <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1.5">
+          {label}
+        </label>
+      )}
       <button
         ref={buttonRef}
         type="button"
@@ -203,7 +210,7 @@ export default function CustomSelect({
         />
       </button>
 
-      {isOpen && menuCoords && menuCoords.width > 0 &&
+      {isOpen && menuCoords &&
         createPortal(
           <div
             id={portalIdRef.current!}

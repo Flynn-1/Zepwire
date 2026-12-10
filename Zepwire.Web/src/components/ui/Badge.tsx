@@ -69,6 +69,7 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
             <span
               className={cn(
                 'relative inline-flex h-1.5 w-1.5 rounded-full',
+                dotPulse && 'animate-pulse',
                 dotColors[variant],
                 dotClassName
               )}

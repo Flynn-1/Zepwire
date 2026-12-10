@@ -11,8 +11,7 @@ import {
   ChevronRight, 
   Layers, 
   CheckCircle2, 
-  RefreshCw, 
-  Sparkles
+  RefreshCw
 } from 'lucide-react';
 
 export default function ServerTenantsView({ adminUser }: { adminUser: AdminUser }) {

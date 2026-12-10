@@ -101,7 +101,7 @@ export default function Sidebar({
     return sorted.slice(0, 5);
   })();
 
-  const filterItem = (item: { id: string; label: string; icon: any }) => {
+  const filterItem = (item: { id: string; label: string; icon: React.ComponentType<{ size?: number; className?: string }> }) => {
     if (!adminUser.isServerAdmin && (item.id === 'server-logs' || item.id === 'server-config' || item.id === 'server-tenants')) {
       return false;
     }

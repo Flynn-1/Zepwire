@@ -26,7 +26,6 @@ import {
   X,
   ChevronRight,
   Package,
-  Layers,
   Send,
   FileCode2,
   CloudCog,
@@ -151,18 +150,16 @@ function MacSwitch({
       </div>
       <span
         aria-hidden="true"
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 ease-out motion-reduce:transition-none ${
-          checked
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 ease-out motion-reduce:transition-none ${checked
             ? 'bg-[var(--accent)] border-transparent'
             : 'bg-[var(--bg-surface)] border-[var(--border)]'
-        }`}
+          }`}
       >
         <span
-          className={`inline-block h-3.5 w-3.5 rounded-full shadow-xs transition-transform duration-150 ease-out motion-reduce:transition-none ${
-            checked
+          className={`inline-block h-3.5 w-3.5 rounded-full shadow-xs transition-transform duration-150 ease-out motion-reduce:transition-none ${checked
               ? 'translate-x-4 bg-[var(--accent-fg)]'
               : 'translate-x-0.5 bg-[var(--text-muted)]'
-          }`}
+            }`}
         />
       </span>
     </button>
@@ -322,8 +319,8 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   const [pkgUrl, setPkgUrl] = useState('');
   const [pkgTitle, setPkgTitle] = useState('');
   const [pkgBundleId, setPkgBundleId] = useState('');
-  const [pkgVersion, setPkgVersion] = useState('1.0');
-  const [pkgSha256, setPkgSha256] = useState('');
+  const [pkgVersion] = useState('1.0');
+  const [pkgSha256] = useState('');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [installedAppsSearch, setInstalledAppsSearch] = useState('');
   const [catalogCategory, setCatalogCategory] = useState<string>('All');
@@ -426,7 +423,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     } finally {
       setIsLoading(false);
     }
-  }, [activeOrgId, adminUser?.organizationId, selectedUdid, targetUdidForGlobalPush, loadCommands]);
+  }, [activeOrgId, adminUser, selectedUdid, targetUdidForGlobalPush, loadCommands]);
 
   useEffect(() => {
     sessionStorage.setItem('zepwire_mdm_rail', railSection);
@@ -527,7 +524,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     } catch {
       return [];
     }
-  }, [activeDevice?.installedProfilesJson]);
+  }, [activeDevice]);
 
   const availableUpdates = useMemo(() => {
     if (!activeDevice?.availableUpdatesJson) return [];
@@ -536,7 +533,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     } catch {
       return [];
     }
-  }, [activeDevice?.availableUpdatesJson]);
+  }, [activeDevice]);
 
   const localUsers = useMemo(() => {
     if (!activeDevice?.usersJson) return [];
@@ -545,7 +542,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     } catch {
       return [];
     }
-  }, [activeDevice?.usersJson]);
+  }, [activeDevice]);
 
   const installedApps = useMemo(() => {
     if (!activeDevice?.installedAppsJson) return [];
@@ -554,7 +551,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     } catch {
       return [];
     }
-  }, [activeDevice?.installedAppsJson]);
+  }, [activeDevice]);
 
   const filteredInstalledApps = useMemo(() => {
     const q = installedAppsSearch.trim().toLowerCase();
@@ -581,7 +578,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
       // ignore malformed JSON
     }
     return map;
-  }, [activeDevice?.managedAppsJson]);
+  }, [activeDevice]);
 
   const installedCerts = useMemo(() => {
     if (!activeDevice?.installedCertsJson) return [];
@@ -590,7 +587,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     } catch {
       return [];
     }
-  }, [activeDevice?.installedCertsJson]);
+  }, [activeDevice]);
 
   const exportComplianceCsv = () => {
     const headers = [
@@ -649,15 +646,15 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
     badge?: string | number;
     badgeTone?: 'neutral' | 'amber';
   }> = [
-    { id: 'devices', label: 'Enrolled Devices', icon: Laptop, badge: devices.length, badgeTone: 'neutral' },
-    { id: 'enrollment', label: 'Enrollment & ABM', icon: CloudCog },
-    { id: 'profiles', label: 'Profiles & Policies', icon: Sliders, badge: templates.length || undefined, badgeTone: 'neutral' },
-    { id: 'apps', label: 'Apps & PKG Deploy', icon: Package },
-    { id: 'updates', label: 'OS Updates', icon: ArrowUpCircle },
-    { id: 'security', label: 'Security & Compliance', icon: ShieldCheck, badge: securityAlertCount || undefined, badgeTone: 'amber' },
-    { id: 'certs', label: 'Certificates & SCEP', icon: Award },
-    { id: 'logs', label: 'MDM Audit & Logs', icon: History },
-  ];
+      { id: 'devices', label: 'Enrolled Devices', icon: Laptop, badge: devices.length, badgeTone: 'neutral' },
+      { id: 'enrollment', label: 'Enrollment & ABM', icon: CloudCog },
+      { id: 'profiles', label: 'Profiles & Policies', icon: Sliders, badge: templates.length || undefined, badgeTone: 'neutral' },
+      { id: 'apps', label: 'Apps & PKG Deploy', icon: Package },
+      { id: 'updates', label: 'OS Updates', icon: ArrowUpCircle },
+      { id: 'security', label: 'Security & Compliance', icon: ShieldCheck, badge: securityAlertCount || undefined, badgeTone: 'amber' },
+      { id: 'certs', label: 'Certificates & SCEP', icon: Award },
+      { id: 'logs', label: 'MDM Audit & Logs', icon: History },
+    ];
 
   const deviceDetailTabs: Array<{ id: DeviceDetailTab; label: string; icon: React.ComponentType<any>; count?: number }> = [
     { id: 'policies', label: 'Policies & Profiles', icon: Sliders },
@@ -685,11 +682,10 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
             <div className="text-[11px] text-[var(--text-muted)]">Global Configuration</div>
           </div>
           <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-medium ${
-              config?.hasPushCert
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-medium ${config?.hasPushCert
                 ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
                 : 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400'
-            }`}
+              }`}
           >
             <span
               className={`w-1.5 h-1.5 rounded-full ${config?.hasPushCert ? 'bg-emerald-500' : 'bg-amber-500'}`}
@@ -713,11 +709,10 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                   setRailSection(item.id);
                   setSelectedUdid(null);
                 }}
-                className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${
-                  active
+                className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${active
                     ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/60'
-                }`}
+                  }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon
@@ -728,11 +723,10 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                 </span>
                 {item.badge !== undefined ? (
                   <span
-                    className={`font-mono text-[11px] px-1.5 py-0.5 rounded tabular-nums ${
-                      item.badgeTone === 'amber'
+                    className={`font-mono text-[11px] px-1.5 py-0.5 rounded tabular-nums ${item.badgeTone === 'amber'
                         ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                         : 'bg-[var(--input-bg)] text-[var(--text-primary)]'
-                    }`}
+                      }`}
                   >
                     {item.badge}
                   </span>
@@ -765,11 +759,10 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
         {banner && (
           <div
             role="alert"
-            className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-3 ${
-              banner.type === 'success'
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-3 ${banner.type === 'success'
                 ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400'
                 : 'bg-rose-500/10 border-rose-500/25 text-rose-700 dark:text-rose-400'
-            }`}
+              }`}
           >
             <span>{banner.text}</span>
             <button
@@ -1033,11 +1026,10 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                       type="button"
                       aria-selected={active}
                       onClick={() => setDeviceTab(tab.id)}
-                      className={`relative shrink-0 h-11 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                        active
+                      className={`relative shrink-0 h-11 px-3 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${active
                           ? 'text-[var(--text-primary)] after:content-[""] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--accent)]'
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
+                        }`}
                     >
                       <Icon size={14} />
                       <span>{tab.label}</span>
@@ -1070,11 +1062,10 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                             key={sub.id}
                             type="button"
                             onClick={() => setPolicySubTab(sub.id as any)}
-                            className={`squircle shrink-0 h-8 px-3 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
-                              active
+                            className={`squircle shrink-0 h-8 px-3 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${active
                                 ? 'bg-[var(--accent)] text-[var(--accent-fg)] border-transparent'
                                 : 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text-primary)]'
-                            }`}
+                              }`}
                           >
                             <SubIcon size={13} />
                             <span>{sub.label}</span>
@@ -1792,11 +1783,10 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                         type="button"
                         aria-pressed={statusFilter === f.id}
                         onClick={() => setStatusFilter(f.id as any)}
-                        className={`h-7 px-2.5 rounded-[7px] text-[11px] font-medium transition-colors cursor-pointer ${
-                          statusFilter === f.id
+                        className={`h-7 px-2.5 rounded-[7px] text-[11px] font-medium transition-colors cursor-pointer ${statusFilter === f.id
                             ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] shadow-2xs'
                             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                        }`}
+                          }`}
                       >
                         {f.label}
                       </button>
@@ -2092,9 +2082,8 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                           key={sub.id}
                           type="button"
                           onClick={() => setPolicySubTab(sub.id as any)}
-                          className={`squircle h-8 px-3 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
-                            active ? 'bg-[var(--accent)] text-[var(--accent-fg)] border-transparent' : 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]'
-                          }`}
+                          className={`squircle h-8 px-3 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${active ? 'bg-[var(--accent)] text-[var(--accent-fg)] border-transparent' : 'bg-[var(--input-bg)] text-[var(--text-muted)] border-[var(--border)]'
+                            }`}
                         >
                           <SubIcon size={13} />
                           <span>{sub.label}</span>
@@ -2398,11 +2387,10 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                               key={cat}
                               type="button"
                               onClick={() => setCatalogCategory(cat)}
-                              className={`squircle shrink-0 h-7 px-2.5 rounded-[8px] text-[11px] font-medium border cursor-pointer transition-colors ${
-                                active
+                              className={`squircle shrink-0 h-7 px-2.5 rounded-[8px] text-[11px] font-medium border cursor-pointer transition-colors ${active
                                   ? 'bg-[var(--accent)] text-[var(--accent-fg)] border-transparent'
                                   : 'bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border)] hover:text-[var(--text-primary)]'
-                              }`}
+                                }`}
                             >
                               {cat}
                             </button>
@@ -2422,9 +2410,8 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                           return (
                             <div
                               key={app.id}
-                              className={`p-3.5 flex items-center justify-between gap-3 transition-colors ${
-                                isSelected ? 'bg-[var(--accent)]/5' : 'hover:bg-[var(--input-bg)]/60'
-                              }`}
+                              className={`p-3.5 flex items-center justify-between gap-3 transition-colors ${isSelected ? 'bg-[var(--accent)]/5' : 'hover:bg-[var(--input-bg)]/60'
+                                }`}
                             >
                               <div className="min-w-0 space-y-0.5">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -2488,7 +2475,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
                 <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
                   {enrolledDevices.map(dev => {
                     let updates: any[] = [];
-                    try { updates = dev.availableUpdatesJson ? JSON.parse(dev.availableUpdatesJson) : []; } catch {}
+                    try { updates = dev.availableUpdatesJson ? JSON.parse(dev.availableUpdatesJson) : []; } catch { /* ignore invalid JSON */ }
                     return (
                       <div key={dev.udid} className="p-3.5 flex items-center justify-between gap-3">
                         <div>

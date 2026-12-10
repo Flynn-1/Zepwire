@@ -1112,3 +1112,5 @@ class PiiMaskingEnricher : Serilog.Core.ILogEventEnricher
         }
     }
 }
+
+public partial class Program { }

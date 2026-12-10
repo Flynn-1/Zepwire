@@ -171,6 +171,12 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
     {
         try
         {
+            if (Zepwire.Desktop.Native.Windows.Win32Interop.IsCurrentProcessSystem())
+            {
+                ExportStatus = "Disabled when running as SYSTEM for security.";
+                return;
+            }
+
             var logsPath = FileLoggerDefaults.LogsFolderPath;
             if (!Directory.Exists(logsPath))
             {

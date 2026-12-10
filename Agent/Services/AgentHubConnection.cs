@@ -16,7 +16,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Timers;
@@ -163,23 +165,23 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 var host = _connectionInfo.Host.Trim().TrimEnd('/');
                 if (Uri.TryCreate(host, UriKind.Absolute, out var hostUri))
                 {
-                    if (hostUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5000)
-                    {
-                        _logger.LogWarning("Host was set to https with port 5000. Port 5000 is HTTP on Zepwire Server; automatically switching to http://{Host}:5000", hostUri.Host);
-                        host = $"http://{hostUri.Host}:5000";
-                    }
-                    else if (hostUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5001)
+                    if (hostUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5001)
                     {
                         _logger.LogWarning("Host was set to http with port 5001. Port 5001 is HTTPS on Zepwire Server; automatically switching to https://{Host}:5001", hostUri.Host);
                         host = $"https://{hostUri.Host}:5001";
                     }
                 }
 
-                var hubUrl = $"{host}/hubs/service?token={Uri.EscapeDataString(_connectionInfo.ServerVerificationToken ?? string.Empty)}&deviceId={Uri.EscapeDataString(_connectionInfo.DeviceID ?? string.Empty)}";
+                _isServerVerified = false;
+                var hubUrl = $"{host}/hubs/service?deviceId={Uri.EscapeDataString(_connectionInfo.DeviceID ?? string.Empty)}";
                 _hubConnection = new HubConnectionBuilder()
                     .WithUrl(hubUrl, options =>
                     {
                         options.Headers.Add("ngrok-skip-browser-warning", "true");
+                        if (!string.IsNullOrWhiteSpace(_connectionInfo.ServerVerificationToken))
+                        {
+                            options.Headers[AppConstants.DeviceVerificationTokenHeaderName] = _connectionInfo.ServerVerificationToken;
+                        }
                         options.HttpMessageHandlerFactory = handler =>
                         {
                             if (handler is HttpClientHandler clientHandler)
@@ -239,6 +241,8 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     continue;
                 }
 
+                await SyncP2PConfigAsync();
+
                 if (await CheckForServerMigration())
                 {
                     continue;
@@ -273,6 +277,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public async Task DeleteLogs()
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("DeleteLogs attempted before server was verified.");
+            return;
+        }
         try
         {
             await _fileLogsManager.DeleteLogs(_appLifetime.ApplicationStopping);
@@ -424,6 +433,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public async Task GetLogs(string senderConnectionId)
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("GetLogs attempted before server was verified.");
+            return;
+        }
         try
         {
             EnsureHubConnection();
@@ -449,6 +463,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public async Task GetPowerShellCompletions(string inputText, int currentIndex, CompletionIntent intent, bool? forward, string senderConnectionId)
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("GetPowerShellCompletions attempted before server was verified.");
+            return;
+        }
         try
         {
             EnsureHubConnection();
@@ -538,13 +557,19 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     "safeboot" => $"\"{Path.Combine(systemDir, "cmd.exe")}\" /c bcdedit /set {{current}} safeboot minimal & \"{Path.Combine(systemDir, "shutdown.exe")}\" /r /t 0",
                     "sleep" => $"\"{Path.Combine(systemDir, "rundll32.exe")}\" powrprof.dll,SetSuspendState 0,1,0",
                     "hibernate" => $"\"{Path.Combine(systemDir, "shutdown.exe")}\" /h",
-                    _ => toolName
+                    _ => string.Empty
                 };
+
+                if (string.IsNullOrEmpty(cmdLine))
+                {
+                    _logger.LogWarning("Refused to launch unknown interactive tool '{toolName}'.", toolName);
+                    return Task.CompletedTask;
+                }
 
                 if (!string.IsNullOrEmpty(cmdLine))
                 {
                     _logger.LogInformation("Launching interactive tool {toolName} (asSystem: {asSystem}) via Win32: {cmdLine}", toolName, asSystem, cmdLine);
-                    bool launched = false;
+                    bool launched;
                     if (asSystem)
                     {
                         launched = Win32Interop.CreateInteractiveSystemProcess(cmdLine, targetSessionId: -1, hiddenWindow: false, out _);
@@ -556,26 +581,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     else
                     {
                         launched = Win32Interop.CreateInteractiveUserProcess(cmdLine, targetSessionId: -1, hiddenWindow: false, out _);
-                        if (!launched)
-                        {
-                            launched = Win32Interop.CreateInteractiveSystemProcess(cmdLine, targetSessionId: -1, hiddenWindow: false, out _);
-                        }
                     }
 
                     if (!launched)
                     {
-                        try
-                        {
-                            var parts = cmdLine.Split(new[] { ' ' }, 2);
-                            var fileName = parts[0].Trim('"');
-                            var args = parts.Length > 1 ? parts[1] : string.Empty;
-                            var psi = new ProcessStartInfo(fileName, args) { UseShellExecute = true };
-                            Process.Start(psi);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogWarning(ex, "Fallback process start failed for {CmdLine}", cmdLine);
-                        }
+                        _logger.LogWarning("Failed to launch interactive tool {toolName} (asSystem: {asSystem}).", toolName, asSystem);
                     }
                 }
             }
@@ -828,6 +838,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public async Task ReinstallAgent()
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("ReinstallAgent attempted before server was verified.");
+            return;
+        }
         try
         {
             await _updater.InstallLatestVersion();
@@ -1086,6 +1101,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public Task StartInteractiveTerminal(string sessionId, string shellMode, string viewerConnectionId)
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("StartInteractiveTerminal attempted before server was verified.");
+            return Task.CompletedTask;
+        }
         if (_hubConnection != null)
         {
             return _interactiveTerminalService.StartSession(sessionId, shellMode, viewerConnectionId, _hubConnection);
@@ -1095,24 +1115,44 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public Task SendTerminalInput(string sessionId, string base64Data)
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("SendTerminalInput attempted before server was verified.");
+            return Task.CompletedTask;
+        }
         _interactiveTerminalService.WriteInput(sessionId, base64Data);
         return Task.CompletedTask;
     }
 
     public Task ResizeTerminal(string sessionId, int cols, int rows)
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("ResizeTerminal attempted before server was verified.");
+            return Task.CompletedTask;
+        }
         _interactiveTerminalService.ResizeTerminal(sessionId, cols, rows);
         return Task.CompletedTask;
     }
 
     public Task StopInteractiveTerminal(string sessionId)
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("StopInteractiveTerminal attempted before server was verified.");
+            return Task.CompletedTask;
+        }
         _interactiveTerminalService.StopSession(sessionId);
         return Task.CompletedTask;
     }
 
     public Task UninstallAgent()
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("UninstallAgent attempted before server was verified.");
+            return Task.CompletedTask;
+        }
         try
         {
             _uninstaller.UninstallAgent();
@@ -1126,6 +1166,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public async Task WakeDevice(string macAddress)
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("WakeDevice attempted before server was verified.");
+            return;
+        }
         try
         {
             _logger.LogInformation(
@@ -1139,14 +1184,57 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
     }
 
+    private static string GetSecureStagingDirectory()
+    {
+        string dir;
+        if (OperatingSystem.IsWindows())
+        {
+            dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "Zepwire",
+                "work");
+        }
+        else if (OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst())
+        {
+            dir = "/Library/Application Support/Zepwire/work";
+        }
+        else
+        {
+            dir = "/var/lib/zepwire/work";
+        }
+
+        Directory.CreateDirectory(dir);
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            catch { }
+        }
+        return dir;
+    }
+
     public async Task InstallSelfServiceApp(string appName, string downloadUrl, string? expectedHash = null)
     {
+        if (!_isServerVerified)
+        {
+            _logger.LogWarning("InstallSelfServiceApp attempted before server was verified.");
+            return;
+        }
+
+        string? tempPath = null;
         try
         {
-            if (!string.IsNullOrWhiteSpace(expectedHash))
+            if (!PeerToPeerCacheService.IsValidSha256Hex(expectedHash))
             {
-                _logger.LogInformation("Verifying install of {appName} with SHA256 {expectedHash}.", appName, expectedHash);
+                _logger.LogError("Refusing to install self-service app {appName}: missing or invalid SHA-256 expectedHash.", appName);
+                try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 0); } catch { }
+                return;
             }
+
+            var normalizedExpectedHash = expectedHash!.ToLowerInvariant();
+            _logger.LogInformation("Verifying install of {appName} with SHA256 {expectedHash}.", appName, normalizedExpectedHash);
 
             if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || 
 #if !DEBUG
@@ -1162,13 +1250,20 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
             _logger.LogInformation("Starting elevated self-service installation of {appName} from {downloadUrl}", appName, downloadUrl);
 
-            var tempPath = Path.Combine(Path.GetTempPath(), Path.GetFileName(new Uri(downloadUrl).LocalPath));
-            if (string.IsNullOrEmpty(Path.GetFileName(tempPath)))
+            var stagingDir = GetSecureStagingDirectory();
+            var rawFileName = Path.GetFileName(uri.LocalPath);
+            if (string.IsNullOrWhiteSpace(rawFileName))
             {
-                tempPath = Path.Combine(Path.GetTempPath(), $"{appName.Replace(" ", "")}_setup.exe");
+                var safeAppBase = string.Concat(appName.Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_'));
+                rawFileName = $"{safeAppBase}_setup.exe";
             }
+            else
+            {
+                rawFileName = string.Concat(rawFileName.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
+            }
+            tempPath = Path.Combine(stagingDir, $"{Guid.NewGuid():N}_{rawFileName}");
 
-            var p2pResult = await _p2pCache.QueryAndDownload(downloadUrl, tempPath, CancellationToken.None);
+            var p2pResult = await _p2pCache.QueryAndDownload(normalizedExpectedHash, tempPath, CancellationToken.None);
             if (p2pResult == null)
             {
                 _logger.LogInformation("P2P cache miss. Downloading {appName} from WAN.", appName);
@@ -1185,7 +1280,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 {
                     response.EnsureSuccessStatusCode();
                     using (var contentStream = await response.Content.ReadAsStreamAsync())
-                    using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true))
+                    using (var fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, true))
                     {
                         var totalBytes = response.Content.Headers.ContentLength ?? -1L;
                         var buffer = new byte[8192];
@@ -1210,34 +1305,29 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                         }
                     }
                 }
-                await _p2pCache.StoreInCache(downloadUrl, tempPath);
             }
             else
             {
-                _logger.LogInformation("P2P cache hit. Installed {appName} via peer-to-peer cache.", appName);
+                _logger.LogInformation("P2P cache hit. Downloaded {appName} via peer-to-peer cache.", appName);
                 try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 100); } catch { }
             }
 
             _logger.LogInformation("Verifying cryptographic hash of {appName}...", appName);
-            using var sha256 = System.Security.Cryptography.SHA256.Create();
-            using var stream = System.IO.File.OpenRead(tempPath);
-            var hash = sha256.ComputeHash(stream);
-            var hashStr = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+            using var sha256 = SHA256.Create();
+            using var stream = File.OpenRead(tempPath);
+            var hash = await sha256.ComputeHashAsync(stream);
+            stream.Dispose();
+            var hashStr = Convert.ToHexString(hash).ToLowerInvariant();
 
-            if (!string.IsNullOrWhiteSpace(expectedHash))
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(hashStr), Encoding.ASCII.GetBytes(normalizedExpectedHash)))
             {
-                if (!hashStr.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
-                {
-                    _logger.LogError("Hash mismatch for {appName}. Expected: {expectedHash}, Actual: {hashStr}. Aborting installation.", appName, expectedHash, hashStr);
-                    System.IO.File.Delete(tempPath);
-                    return;
-                }
-                _logger.LogInformation("Hash verification successful.");
+                _logger.LogError("Hash mismatch for {appName}. Expected: {expectedHash}, Actual: {hashStr}. Aborting installation.", appName, normalizedExpectedHash, hashStr);
+                File.Delete(tempPath);
+                try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 0); } catch { }
+                return;
             }
-            else
-            {
-                _logger.LogInformation("No expected hash provided for {appName}. Proceeding with payload installation.", appName);
-            }
+            _logger.LogInformation("Hash verification successful.");
+            await _p2pCache.StoreInCache(normalizedExpectedHash, tempPath);
 
             _logger.LogInformation("Installer downloaded successfully to {tempPath}. Running process...", tempPath);
 
@@ -1368,11 +1458,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 }
                 else if (tempPath.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
                 {
+                    var dmgMountBase = Path.Combine(stagingDir, $"dmg_{Guid.NewGuid():N}");
                     startInfo.FileName = "sh";
                     startInfo.ArgumentList.Add("-c");
-                    startInfo.ArgumentList.Add("MDIR=$(mktemp -d /tmp/zepwire_dmg_XXXXXX) && hdiutil attach \"$1\" -mountpoint \"$MDIR\" -nobrowse -quiet && (if ls \"$MDIR\"/*.app >/dev/null 2>&1; then cp -R \"$MDIR\"/*.app /Applications/; fi; if ls \"$MDIR\"/*.pkg >/dev/null 2>&1; then for p in \"$MDIR\"/*.pkg; do installer -pkg \"$p\" -target /; done; fi) && hdiutil detach \"$MDIR\" -force -quiet && rm -rf \"$MDIR\"");
+                    startInfo.ArgumentList.Add("mkdir -m 0700 -p \"$2\" && hdiutil attach \"$1\" -mountpoint \"$2\" -nobrowse -quiet && (if ls \"$2\"/*.app >/dev/null 2>&1; then cp -R \"$2\"/*.app /Applications/; fi; if ls \"$2\"/*.pkg >/dev/null 2>&1; then for p in \"$2\"/*.pkg; do installer -pkg \"$p\" -target /; done; fi) && hdiutil detach \"$2\" -force -quiet && rm -rf \"$2\"");
                     startInfo.ArgumentList.Add("_");
                     startInfo.ArgumentList.Add(tempPath);
+                    startInfo.ArgumentList.Add(dmgMountBase);
                     startInfo.UseShellExecute = false;
                 }
                 else if (tempPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -1415,6 +1507,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         {
             _logger.LogError(ex, "Error while executing elevated self-service installation for {appName}.", appName);
             try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 0); } catch { }
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
         }
      }
 
@@ -1755,7 +1854,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
      private async Task<bool> CheckForServerMigration()
     {
-        if (_connectionInfo is null || _hubConnection is null)
+        if (_connectionInfo is null || _hubConnection is null || !_isServerVerified)
         {
             return false;
         }
@@ -1763,11 +1862,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         var serverUrl = await _hubConnection.InvokeAsync<string>("GetServerUrl");
 
         if (Uri.TryCreate(serverUrl, UriKind.Absolute, out var serverUri) &&
+#if !DEBUG
+            string.Equals(serverUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+#endif
             Uri.TryCreate(_connectionInfo.Host, UriKind.Absolute, out var savedUri) &&
-            serverUri.Host != savedUri.Host)
+            !string.Equals(serverUri.Host, savedUri.Host, StringComparison.OrdinalIgnoreCase))
         {
             _connectionInfo.Host = serverUrl.Trim().TrimEnd('/');
-            _connectionInfo.ServerVerificationToken = null;
             _configService.SaveConnectionInfo(_connectionInfo);
             await _hubConnection.DisposeAsync();
             return true;
@@ -1835,8 +1936,8 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             return;
         }
 
+        _isServerVerified = false;
         _logger.LogInformation("Reconnected to server.");
-        await _updater.CheckForUpdates();
 
         var device = await _deviceInfoService.CreateDevice(_connectionInfo.DeviceID, $"{_connectionInfo.OrganizationID}");
 
@@ -1847,6 +1948,15 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             await Connect();
             return;
         }
+
+        if (!await VerifyServer())
+        {
+            await Connect();
+            return;
+        }
+
+        await SyncP2PConfigAsync();
+        await _updater.CheckForUpdates();
 
         if (!string.IsNullOrEmpty(registrationResult.DeviceId) &&
             (registrationResult.DeviceId != _connectionInfo.DeviceID || registrationResult.OrganizationId != _connectionInfo.OrganizationID))
@@ -1985,6 +2095,44 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
     }
 
 
+    private async Task SyncP2PConfigAsync()
+    {
+        if (_connectionInfo is null || _hubConnection is null || !_isServerVerified)
+        {
+            return;
+        }
+
+        try
+        {
+            var p2pConfig = await _hubConnection.InvokeAsync<JsonElement>("GetP2PConfig").ConfigureAwait(false);
+            var enabled = false;
+            string? hmacKey = null;
+
+            if (p2pConfig.ValueKind == JsonValueKind.Object)
+            {
+                if (p2pConfig.TryGetProperty("enabled", out var eProp) || p2pConfig.TryGetProperty("Enabled", out eProp))
+                {
+                    enabled = eProp.ValueKind == JsonValueKind.True;
+                }
+                if (p2pConfig.TryGetProperty("hmacKey", out var kProp) || p2pConfig.TryGetProperty("HmacKey", out kProp))
+                {
+                    hmacKey = kProp.ValueKind == JsonValueKind.String ? kProp.GetString() : null;
+                }
+            }
+
+            if (_connectionInfo.EnableP2PCache != enabled || _connectionInfo.P2PHmacKey != hmacKey)
+            {
+                _connectionInfo.EnableP2PCache = enabled;
+                _connectionInfo.P2PHmacKey = hmacKey;
+                _configService.SaveConnectionInfo(_connectionInfo);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Unable to sync P2P configuration from server.");
+        }
+    }
+
     private async Task<bool> VerifyServer()
     {
         if (_connectionInfo is null || _hubConnection is null)
@@ -1995,35 +2143,56 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         if (string.IsNullOrWhiteSpace(_connectionInfo.ServerVerificationToken))
         {
             _isServerVerified = true;
-            _connectionInfo.ServerVerificationToken = Guid.NewGuid().ToString();
+            _connectionInfo.ServerVerificationToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
             await _hubConnection.SendAsync("SetServerVerificationToken", _connectionInfo.ServerVerificationToken).ConfigureAwait(false);
             _configService.SaveConnectionInfo(_connectionInfo);
+            return true;
         }
-        else
+
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        string? challengeResponse;
+        try
         {
-            var verificationToken = await _hubConnection.InvokeAsync<string>("GetServerVerificationToken");
-
-            if (verificationToken == _connectionInfo.ServerVerificationToken)
-            {
-                _isServerVerified = true;
-            }
-            else if (string.IsNullOrWhiteSpace(verificationToken))
-            {
-                _isServerVerified = true;
-                await _hubConnection.SendAsync("SetServerVerificationToken", _connectionInfo.ServerVerificationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                _logger.LogWarning("Server sent an incorrect verification token.  Token Sent: {verificationToken}.", verificationToken);
-                return false;
-            }
+            challengeResponse = await _hubConnection.InvokeAsync<string>("VerifyServerChallenge", nonce).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Server failed VerifyServerChallenge invocation.");
+            return false;
         }
 
+        if (string.IsNullOrWhiteSpace(challengeResponse))
+        {
+            _logger.LogWarning("Server returned empty challenge digest; verification rejected.");
+            return false;
+        }
+
+        byte[] actualBytes;
+        try
+        {
+            actualBytes = Convert.FromHexString(challengeResponse.Trim());
+        }
+        catch
+        {
+            _logger.LogWarning("Server returned malformed verification challenge digest.");
+            return false;
+        }
+
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_connectionInfo.ServerVerificationToken));
+        var expectedBytes = hmac.ComputeHash(Encoding.UTF8.GetBytes("zepwire-server-verify:" + nonce));
+        if (!CryptographicOperations.FixedTimeEquals(actualBytes, expectedBytes))
+        {
+            _logger.LogWarning("Server failed cryptographic challenge verification.");
+            return false;
+        }
+
+        _isServerVerified = true;
         return true;
     }
 
     public async Task GetServices(string requestId)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
         try
         {
@@ -2201,6 +2370,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public async Task ControlService(string requestId, string serviceName, string action, string? startupType)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null) return;
         try
         {
@@ -3182,6 +3352,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public async Task GetSoftwareList(string requestId)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
         try
         {
@@ -3203,6 +3374,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     public async Task UninstallSoftware(string requestId, string name, string? uninstallString)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -3597,12 +3769,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
     {
         try
         {
-            // Path to uninstall script
-            string scriptPath = "/Library/Application Support/Zepwire/uninstall-mac.sh";
+            // Path to uninstall script inside root-owned Application Support directory (never /tmp)
+            string baseDir = "/Library/Application Support/Zepwire";
+            string scriptPath = Path.Combine(baseDir, "uninstall-mac.sh");
             if (!File.Exists(scriptPath))
             {
-                // Fallback to embedded script creation in /tmp
-                scriptPath = "/tmp/zepwire-uninstall-detached.sh";
+                var workDir = GetSecureStagingDirectory();
+                scriptPath = Path.Combine(workDir, $"uninstall-{Guid.NewGuid():N}.sh");
                 string scriptContent = @"#!/bin/bash
 sleep 2
 # Stop and unload launch daemons
@@ -3625,24 +3798,16 @@ pkill -f 'Zepwire Agent' 2>/dev/null || true
 rm -rf '/Applications/Zepwire Agent.app' 2>/dev/null || true
 rm -rf '/Library/Application Support/Zepwire' 2>/dev/null || true
 pkgutil --forget com.zepwire.agent 2>/dev/null || true
-rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 ";
                 File.WriteAllText(scriptPath, scriptContent);
-                var chmod = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = "/bin/chmod",
-                    ArgumentList = { "+x", scriptPath },
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-                chmod?.WaitForExit(3000);
+                File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
 
             // Launch detached uninstaller script in background
             var psi = new System.Diagnostics.ProcessStartInfo
             {
                 FileName = "/bin/bash",
-                ArgumentList = { "-c", $"nohup /bin/bash \"{scriptPath}\" > /tmp/zepwire_uninstall.log 2>&1 &" },
+                ArgumentList = { "-c", "nohup /bin/bash \"$1\" >/var/log/zepwire_uninstall.log 2>&1 &", "_", scriptPath },
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
@@ -3873,6 +4038,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task GetProcesses(string requestId)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
         try
         {
@@ -3938,6 +4104,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task KillProcess(string requestId, int processId, string? processName)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -3994,6 +4161,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task GetRegistryKey(string requestId, string keyPath)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4108,6 +4276,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task CreateRegistryKey(string requestId, string parentPath, string keyName)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4151,6 +4320,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task DeleteRegistryKey(string requestId, string keyPath)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4196,6 +4366,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task SetRegistryValue(string requestId, string keyPath, string valueName, string valueType, string valueData)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4233,6 +4404,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task DeleteRegistryValue(string requestId, string keyPath, string valueName)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4373,6 +4545,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task GetEventLogs(string requestId, string logChannel, string? levelFilter, int maxRecords, string? searchQuery)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4417,6 +4590,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task ClearEventLog(string requestId, string logChannel)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4631,6 +4805,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task GetScheduledTasks(string requestId, string? folderPath)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4675,6 +4850,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task RunScheduledTask(string requestId, string taskPath)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4736,6 +4912,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task SetScheduledTaskState(string requestId, string taskPath, bool enable)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4799,6 +4976,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task DeleteScheduledTask(string requestId, string taskPath)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -4841,6 +5019,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task CreateScheduledTask(string requestId, string taskName, string actionPath, string? arguments, string triggerType, string? startTime, bool runAsSystem)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -5220,6 +5399,7 @@ rm -f /tmp/zepwire-uninstall-detached.sh 2>/dev/null || true
 
     public async Task GetHardwareHealth(string requestId)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -5489,6 +5669,7 @@ $thermals = Get-CimInstance -Namespace 'root/wmi' -ClassName 'MSAcpi_ThermalZone
 
     public async Task GetSecurityPosture(string requestId)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -5533,6 +5714,7 @@ $thermals = Get-CimInstance -Namespace 'root/wmi' -ClassName 'MSAcpi_ThermalZone
 
     public async Task GetBitLockerRecoveryKey(string requestId, string driveLetter)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -5843,6 +6025,7 @@ if ($blVolumes) {
 
     public async Task GetNetworkDiagnostics(string requestId)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -5941,6 +6124,7 @@ if ($blVolumes) {
 
     public async Task FlushDnsCache(string requestId)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -6019,6 +6203,7 @@ if ($blVolumes) {
 
     public async Task RunPing(string requestId, string targetHost, int count)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try
@@ -6092,6 +6277,7 @@ if ($blVolumes) {
 
     public async Task RunTraceroute(string requestId, string targetHost)
     {
+        if (!_isServerVerified) return;
         if (_hubConnection == null || _hubConnection.State != HubConnectionState.Connected) return;
 
         try

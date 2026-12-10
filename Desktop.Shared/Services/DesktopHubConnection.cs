@@ -258,16 +258,6 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
     {
         try
         {
-            // TODO: Add this to Win32Interop service/interface when it's
-            // extracted from current static class.
-            if (OperatingSystem.IsWindows() &&
-                Shlwapi.IsOS(OsType.OS_ANYSERVER) &&
-                Process.GetCurrentProcess().SessionId == Kernel32.WTSGetActiveConsoleSessionId())
-            {
-                // Bypass "consent prompt" if we're targeting the console session
-                // on a Windows Server OS.
-                return PromptForAccessResult.Accepted;
-            }
             await SendMessageToViewer(accessRequest.ViewerConnectionId, "Asking user for permission");
             return await _remoteControlAccessService.PromptForAccess(
                 accessRequest.RequesterDisplayName,
@@ -420,8 +410,14 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
                             "flushdns" => Path.Combine(systemDir, "cmd.exe") + " /k ipconfig /flushdns",
                             "ipconfig" => Path.Combine(systemDir, "cmd.exe") + " /k ipconfig /all",
                             "windowsupdate" => "explorer.exe ms-settings:windowsupdate",
-                            _ => toolName
+                            _ => string.Empty
                         };
+
+                        if (string.IsNullOrEmpty(cmdToRun))
+                        {
+                            _logger.LogWarning("Refused to launch unknown diagnostic tool: {Tool}", toolName);
+                            return Task.CompletedTask;
+                        }
 
                         if (Win32Interop.CreateInteractiveUserProcess(cmdToRun, targetSessionId, false, out _))
                         {
@@ -479,8 +475,13 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
                     "safeboot" => new ProcessStartInfo(Path.Combine(systemDir, "cmd.exe"), "/c bcdedit /set {current} safeboot minimal & shutdown /r /t 0") { UseShellExecute = true },
                     "sleep" => new ProcessStartInfo(Path.Combine(systemDir, "rundll32.exe"), "powrprof.dll,SetSuspendState 0,1,0") { UseShellExecute = true },
                     "hibernate" => new ProcessStartInfo(Path.Combine(systemDir, "shutdown.exe"), "/h") { UseShellExecute = true },
-                    _ => new ProcessStartInfo(toolName) { UseShellExecute = true }
+                    _ => null
                 };
+                if (psi is null)
+                {
+                    _logger.LogWarning("Refused to launch unknown elevated diagnostic tool: {Tool}", toolName);
+                    return Task.CompletedTask;
+                }
                 if (psi != null)
                 {
                     try
@@ -584,12 +585,7 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
             var host = _appState.Host.Trim().TrimEnd('/');
             if (Uri.TryCreate(host, UriKind.Absolute, out var hostUri))
             {
-                if (hostUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5000)
-                {
-                    _logger.LogWarning("Host was set to https with port 5000. Port 5000 is HTTP on Zepwire Server; automatically switching to http://{Host}:5000", hostUri.Host);
-                    host = $"http://{hostUri.Host}:5000";
-                }
-                else if (hostUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5001)
+                if (hostUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5001)
                 {
                     _logger.LogWarning("Host was set to http with port 5001. Port 5001 is HTTPS on Zepwire Server; automatically switching to https://{Host}:5001", hostUri.Host);
                     host = $"https://{hostUri.Host}:5001";

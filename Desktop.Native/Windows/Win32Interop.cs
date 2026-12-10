@@ -257,6 +257,42 @@ public class Win32Interop
         return nint.Zero;
     }
 
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CreateWellKnownSid(int wellKnownSidType, nint domainSid, nint pSid, ref uint cbSid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CheckTokenMembership(nint tokenHandle, nint sidToCheck, out bool isMember);
+
+    public static bool IsCurrentProcessSystem()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+        try
+        {
+            const int winLocalSystemSid = 22;
+            uint sidSize = 68;
+            var sidPtr = Marshal.AllocHGlobal((int)sidSize);
+            try
+            {
+                if (!CreateWellKnownSid(winLocalSystemSid, nint.Zero, sidPtr, ref sidSize))
+                {
+                    return false;
+                }
+                return CheckTokenMembership(nint.Zero, sidPtr, out var isMember) && isMember;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(sidPtr);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static bool CreateInteractiveUserProcess(
         string commandLine,
         int targetSessionId,
@@ -285,8 +321,8 @@ public class Win32Interop
 
         if (explorerPid == 0)
         {
-            // Fallback to winlogon (System context) if no explorer shell is running (i.e. no user logged in)
-            return CreateInteractiveSystemProcess(commandLine, targetSessionId, hiddenWindow, out procInfo);
+            // Never silently escalate to SYSTEM when no interactive user explorer shell is running.
+            return false;
         }
 
         // Obtain a handle to the explorer process.

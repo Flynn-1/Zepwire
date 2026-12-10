@@ -44,7 +44,7 @@ public class AppLauncherWin : IAppLauncher
             await hubConnection.SendAsync("DisplayMessage", $"Starting chat service.", "Starting chat service.", "bg-success", userConnectionId);
             if (WindowsIdentity.GetCurrent().IsSystem)
             {
-                var result = Win32Interop.CreateInteractiveSystemProcess(
+                var result = Win32Interop.CreateInteractiveUserProcess(
                     _rcBinaryPath +
                         $" --mode Chat" +
                         $" --host \"{_connectionInfo.Host}\"" +
@@ -266,14 +266,14 @@ public class AppLauncherWin : IAppLauncher
                     return;
                 }
 
-                var result = Win32Interop.CreateInteractiveSystemProcess(
+                var result = Win32Interop.CreateInteractiveUserProcess(
                     $"\"{_rcBinaryPath}\" {trayArgs}",
                     targetSessionId: -1,
                     hiddenWindow: false,
                     out _);
                 if (!result)
                 {
-                    _logger.LogWarning("Failed to start Agent Tray via CreateInteractiveSystemProcess.");
+                    _logger.LogWarning("Failed to start Agent Tray via CreateInteractiveUserProcess.");
                 }
                 else
                 {

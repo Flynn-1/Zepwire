@@ -173,6 +173,7 @@ public class Program
         services.AddSingleton<IAgentHubConnection, AgentHubConnection>();
         services.AddSingleton<IInteractiveTerminalService, InteractiveTerminalService>();
         services.AddHostedService<TrayWatchdogService>();
+        services.AddHostedService<SelfServiceIpcService>();
         services.AddSingleton<ICpuUtilizationSampler, CpuUtilizationSampler>();
         services.AddSingleton<IWakeOnLanService, WakeOnLanService>();
         services.AddHostedService(services => services.GetRequiredService<ICpuUtilizationSampler>());

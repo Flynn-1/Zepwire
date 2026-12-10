@@ -19,4 +19,26 @@ public class AppConstants
     public const string ApiKeyHeaderName = "X-Api-Key";
     public const string ExpiringTokenHeaderName = "X-Expiring-Token";
     public const string DeviceVerificationTokenHeaderName = "X-Device-Verification-Token";
+    public const string SelfServiceIpcPipeName = "ZepwireSelfServiceIpc";
+
+    public static string ResolveSelfServiceIpcEndpoint()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return SelfServiceIpcPipeName;
+        }
+
+        const string systemSockDir = "/var/run/zepwire";
+        const string systemSockPath = "/var/run/zepwire/selfservice.sock";
+        if (File.Exists(systemSockPath) || Directory.Exists(systemSockDir) || string.Equals(Environment.UserName, "root", StringComparison.Ordinal))
+        {
+            return systemSockPath;
+        }
+
+        var localDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Zepwire");
+        Directory.CreateDirectory(localDir);
+        return Path.Combine(localDir, "selfservice.sock");
+    }
 }

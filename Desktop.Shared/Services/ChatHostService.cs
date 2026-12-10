@@ -2,6 +2,8 @@ using Zepwire.Desktop.Shared.Abstractions;
 using Microsoft.Extensions.Logging;
 using Zepwire.Shared.Models;
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace Zepwire.Desktop.Shared.Services;
@@ -36,21 +38,48 @@ public class ChatHostService : IChatHostService
             try { File.Delete(resolvedPipeName); } catch { }
         }
 
-        _namedPipeStream = new NamedPipeServerStream(resolvedPipeName, PipeDirection.InOut, 10, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-
-        if (!OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows())
         {
+            var pipeSecurity = new PipeSecurity();
+            pipeSecurity.AddAccessRule(new PipeAccessRule(
+                new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+                PipeAccessRights.FullControl,
+                AccessControlType.Allow));
+            pipeSecurity.AddAccessRule(new PipeAccessRule(
+                new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                PipeAccessRights.FullControl,
+                AccessControlType.Allow));
+            using var currentIdentity = WindowsIdentity.GetCurrent();
+            if (currentIdentity.User != null)
+            {
+                pipeSecurity.AddAccessRule(new PipeAccessRule(
+                    currentIdentity.User,
+                    PipeAccessRights.FullControl,
+                    AccessControlType.Allow));
+            }
+            _namedPipeStream = NamedPipeServerStreamAcl.Create(
+                resolvedPipeName,
+                PipeDirection.InOut,
+                10,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous,
+                0,
+                0,
+                pipeSecurity);
+        }
+        else
+        {
+            _namedPipeStream = new NamedPipeServerStream(resolvedPipeName, PipeDirection.InOut, 10, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+
             try
             {
                 File.SetUnixFileMode(
                     resolvedPipeName,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite |
-                    UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
-                    UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Could not relax Unix socket permissions for {Pipe}.", resolvedPipeName);
+                _logger.LogWarning(ex, "Could not set strict 0600 Unix socket permissions for {Pipe}.", resolvedPipeName);
             }
         }
 

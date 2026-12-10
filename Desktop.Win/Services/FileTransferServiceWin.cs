@@ -79,27 +79,44 @@ public class FileTransferServiceWin : IFileTransferService
         {
             await _writeLock.WaitAsync();
 
-            var baseDir = GetBaseDirectory();
+            var baseDir = Path.GetFullPath(GetBaseDirectory())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
-            SetFileOrFolderPermissions(baseDir);
+            SetFileOrFolderPermissions(baseDir.TrimEnd(Path.DirectorySeparatorChar));
 
             if (startOfFile)
             {
-                var filePath = Path.Combine(baseDir, fileName);
+                var safeFileName = Path.GetFileName(fileName);
+                if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName is "." or "..")
+                {
+                    _logger.LogWarning("Rejected invalid file transfer name: {FileName}", fileName);
+                    return;
+                }
+
+                var filePath = Path.GetFullPath(Path.Combine(baseDir, safeFileName));
+                if (!filePath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogWarning("Rejected file transfer path traversal attempt: {FileName}", fileName);
+                    return;
+                }
 
                 if (File.Exists(filePath))
                 {
                     var count = 0;
-                    var ext = Path.GetExtension(fileName);
-                    var fileWithoutExt = Path.GetFileNameWithoutExtension(fileName);
+                    var ext = Path.GetExtension(safeFileName);
+                    var fileWithoutExt = Path.GetFileNameWithoutExtension(safeFileName);
                     while (File.Exists(filePath))
                     {
-                        filePath = Path.Combine(baseDir, $"{fileWithoutExt}-{count}{ext}");
+                        filePath = Path.GetFullPath(Path.Combine(baseDir, $"{fileWithoutExt}-{count}{ext}"));
+                        if (!filePath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return;
+                        }
                         count++;
                     }
                 }
 
-                File.Create(filePath).Close();
+                using (File.Create(filePath)) { }
                 SetFileOrFolderPermissions(filePath);
                 var fs = new FileStream(filePath, FileMode.OpenOrCreate);
                 _partialTransfers.AddOrUpdate(messageId, fs, (k, v) => fs);
@@ -156,6 +173,40 @@ public class FileTransferServiceWin : IFileTransferService
     [SupportedOSPlatform("windows")]
     private static void SetFileOrFolderPermissions(string path)
     {
+        var sharedRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "RemoteControl",
+            "Shared");
+        var normalizedRoot = Path.GetFullPath(sharedRoot)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normalizedTarget = Path.GetFullPath(path)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        if (!normalizedTarget.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase) &&
+            !normalizedTarget.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (File.Exists(path))
+        {
+            if (new FileInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return;
+            }
+        }
+        else if (Directory.Exists(path))
+        {
+            if (new DirectoryInfo(path).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return;
+            }
+        }
+        else
+        {
+            return;
+        }
+
         FileSystemSecurity ds;
 
         var aclSections = AccessControlSections.Access | AccessControlSections.Group | AccessControlSections.Owner;
@@ -163,13 +214,9 @@ public class FileTransferServiceWin : IFileTransferService
         {
             ds = new FileSecurity(path, aclSections);
         }
-        else if (Directory.Exists(path))
-        {
-            ds = new DirectorySecurity(path, aclSections);
-        }
         else
         {
-            return;
+            ds = new DirectorySecurity(path, aclSections);
         }
 
         var sid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
@@ -213,7 +260,14 @@ public class FileTransferServiceWin : IFileTransferService
 
             if (_result == MessageBoxResult.Yes)
             {
-                Process.Start("explorer.exe", GetBaseDirectory());
+                if (OperatingSystem.IsWindows() && WindowsIdentity.GetCurrent().IsSystem)
+                {
+                    _logger.LogInformation("Skipping Explorer launch from SYSTEM context.");
+                }
+                else
+                {
+                    Process.Start("explorer.exe", GetBaseDirectory());
+                }
             }
 
             _result = null;

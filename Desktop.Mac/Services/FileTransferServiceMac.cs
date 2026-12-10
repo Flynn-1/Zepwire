@@ -77,24 +77,42 @@ public class FileTransferServiceMac : IFileTransferService
         try
         {
             await _writeLock.WaitAsync();
-            var baseDir = GetBaseDirectory();
+            var baseDir = Path.GetFullPath(GetBaseDirectory())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
             if (startOfFile)
             {
-                var filePath = Path.Combine(baseDir, fileName);
+                var safeFileName = Path.GetFileName(fileName);
+                if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName is "." or "..")
+                {
+                    _logger.LogWarning("Rejected invalid file transfer name: {FileName}", fileName);
+                    return;
+                }
+
+                var filePath = Path.GetFullPath(Path.Combine(baseDir, safeFileName));
+                if (!filePath.StartsWith(baseDir, StringComparison.Ordinal))
+                {
+                    _logger.LogWarning("Rejected file transfer path traversal attempt: {FileName}", fileName);
+                    return;
+                }
+
                 if (File.Exists(filePath))
                 {
                     var count = 0;
-                    var ext = Path.GetExtension(fileName);
-                    var fileWithoutExt = Path.GetFileNameWithoutExtension(fileName);
+                    var ext = Path.GetExtension(safeFileName);
+                    var fileWithoutExt = Path.GetFileNameWithoutExtension(safeFileName);
                     while (File.Exists(filePath))
                     {
-                        filePath = Path.Combine(baseDir, $"{fileWithoutExt}-{count}{ext}");
+                        filePath = Path.GetFullPath(Path.Combine(baseDir, $"{fileWithoutExt}-{count}{ext}"));
+                        if (!filePath.StartsWith(baseDir, StringComparison.Ordinal))
+                        {
+                            return;
+                        }
                         count++;
                     }
                 }
 
-                File.Create(filePath).Close();
+                using (File.Create(filePath)) { }
                 var fs = new FileStream(filePath, FileMode.OpenOrCreate);
                 _partialTransfers.AddOrUpdate(messageId, fs, (k, v) => fs);
             }

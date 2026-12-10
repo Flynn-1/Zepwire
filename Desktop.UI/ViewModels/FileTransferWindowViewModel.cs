@@ -103,6 +103,12 @@ public class FileTransferWindowViewModel : BrandedViewModelBase, IFileTransferWi
             return;
         }
 
+        if (Zepwire.Desktop.Native.Windows.Win32Interop.IsCurrentProcessSystem())
+        {
+            // Refuse launching interactive Windows shell file picker inside SYSTEM context
+            return;
+        }
+
         var initialDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (!Directory.Exists(initialDir))
         {

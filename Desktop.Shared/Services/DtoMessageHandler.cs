@@ -59,6 +59,9 @@ public class DtoMessageHandler : IDtoMessageHandler
                 case DtoType.TextTransfer:
                 case DtoType.KeyPress:
                 case DtoType.SetKeyStatesUp:
+                case DtoType.File:
+                case DtoType.ToggleAudio:
+                case DtoType.OpenFileTransferWindow:
                     {
                         if (!viewer.HasControl)
                         {

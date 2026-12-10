@@ -21,6 +21,16 @@ public class ZepwireUser : IdentityUser
     public List<SavedScript> SavedScripts { get; set; } = new();
     public List<ScriptSchedule> ScriptSchedules { get; set; } = new();
 
+    [JsonIgnore]
+    public override string? PasswordHash { get => base.PasswordHash; set => base.PasswordHash = value; }
+
+    [JsonIgnore]
+    public override string? SecurityStamp { get => base.SecurityStamp; set => base.SecurityStamp = value; }
+
+    [JsonIgnore]
+    public override string? ConcurrencyStamp { get => base.ConcurrencyStamp; set => base.ConcurrencyStamp = value; }
+
+    [JsonIgnore]
     public string? TempPassword { get; set; }
     public DateTimeOffset? TempPasswordExpiresAt { get; set; }
     public bool IsRootServerAdmin { get; set; }

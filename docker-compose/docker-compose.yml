@@ -24,8 +24,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - zepwire
-    ports:
-      - "5433:5432"
+    expose:
+      - "5432"
 
   # ── Adminer (DB GUI) has been moved to docker-compose.dev.yml ────────────
   # It must NEVER be exposed in production. Run with:
@@ -36,6 +36,7 @@ services:
     image: redis:7.4-alpine
     container_name: zepwire-redis
     restart: always
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"]
     expose:
       - "6379"
     networks:
@@ -53,47 +54,25 @@ services:
       - ../Server/wwwroot:/app/wwwroot:ro
     restart: unless-stopped
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     networks:
       - zepwire
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
     environment:
       # ASPNETCORE environment variables should *not* be changed.
       - ASPNETCORE_ENVIRONMENT=Production
       - ASPNETCORE_HTTP_PORTS=5000
 
       # Other ASP.NET Core configurations can be overridden here, such as Logging.
-      # See https://learn.microsoft.com/en-us/aspnet/core/fundamentals/configuration/?view=aspnetcore-8.0
       - Serilog__MinimumLevel__Override__Microsoft.AspNetCore=Warning
       - Serilog__MinimumLevel__Override__System=Warning
 
       # Values for DbProvider are SQLite, SQLServer, and PostgreSQL.
       - Zepwire_ApplicationOptions__DbProvider=PostgreSQL
-      # The Docker gateway will be used in Forwarded Headers, which is necessary to
-      # to correctly determine request hostname and scheme within the app.  If you change
-      # the network config, you must update this value as well.
-      - Zepwire_ApplicationOptions__DockerGateway=172.28.0.1
-      # This path shouldn't be changed.  It points to the Docker volume.
+      # This path shouldn't be changed. It points to the Docker volume.
       - Zepwire_ConnectionStrings__SQLite=Data Source=/app/AppData/Zepwire.db
       # If using SQL Server, change the connection string to point to your SQL Server instance.
       - Zepwire_ConnectionStrings__SQLServer=Server=(localdb)\\mssqllocaldb;Database=Zepwire-Server-53bc9b9d-9d6a-45d4-8429-2a2761773502;Trusted_Connection=True;MultipleActiveResultSets=true
       # PostgreSQL connection string — credentials are loaded from .env (never hardcode here)
       - Zepwire_ConnectionStrings__PostgreSQL=Host=zepwire-db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};
-      # Redis connection string for horizontal SignalR scale-out backplane.
-      - Zepwire_ConnectionStrings__Redis=zepwire-redis:6379
-
-  watchtower:
-    image: containrrr/watchtower:1.7.1
-    container_name: zepwire-watchtower
-    restart: unless-stopped
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    environment:
-      - DOCKER_API_VERSION=1.44
-      - WATCHTOWER_CLEANUP=true
-      - WATCHTOWER_POLL_INTERVAL=60
-      - WATCHTOWER_LABEL_ENABLE=true
-      - WATCHTOWER_INCLUDE_RESTARTING=true
-    networks:
-      - zepwire
+      # Redis connection string for horizontal SignalR scale-out backplane, ticket store, and DataProtection keys.
+      - Zepwire_ConnectionStrings__Redis=zepwire-redis:6379,password=${REDIS_PASSWORD}

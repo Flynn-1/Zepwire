@@ -11,5 +11,6 @@ public class OrganizationConfig
     public bool RemoteControlNotifyUser { get; set; } = true;
     public bool EnableRemoteControlRecording { get; set; }
     public int RecordingRetentionDays { get; set; } = 60;
+    public bool EnableP2PCache { get; set; } = false;
     public List<string> BannedDevices { get; set; } = [];
 }

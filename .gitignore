@@ -33,6 +33,11 @@ diag.log
 # ── Docker secrets — never commit .env (CR-1) ──────────────────────────────
 docker-compose/.env
 
+# ── Endpoint connection secrets — never commit live tokens ─────────────────
+**/ConnectionInfo.json
+!**/ConnectionInfo.example.json
+Utilities/signtool.exe
+
 # ── Build artifacts & publish output (HI-7 / LO-5) ────────────────────────
 publish-osx-*/
 publish-osx-*-pkg/

@@ -31,7 +31,7 @@
 
   <ItemGroup>
     <Content Include="Assets\favicon.ico" />
-    <Content Include="ConnectionInfo.json">
+    <Content Include="ConnectionInfo.json" Condition="Exists('ConnectionInfo.json')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

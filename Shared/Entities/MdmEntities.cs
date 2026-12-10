@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Zepwire.Shared.Entities;
 
@@ -12,9 +13,11 @@ public class MdmConfig
     [StringLength(100)]
     public string? OrganizationID { get; set; }
 
+    [JsonIgnore]
     public string? PushCertP12Base64 { get; set; }
 
-    [StringLength(500)]
+    [JsonIgnore]
+    [StringLength(1000)]
     public string? PushCertPassword { get; set; }
 
     [StringLength(255)]
@@ -25,9 +28,11 @@ public class MdmConfig
 
     public DateTimeOffset? PushCertExpiresAt { get; set; }
 
+    [JsonIgnore]
     public string? IdentityCaP12Base64 { get; set; }
 
-    [StringLength(200)]
+    [JsonIgnore]
+    [StringLength(1000)]
     public string? IdentityCaPassword { get; set; }
 
     public bool AutoPushPppcOnEnroll { get; set; } = true;
@@ -62,17 +67,20 @@ public class MdmDevice
     [StringLength(50)]
     public string? BuildVersion { get; set; }
 
-    [StringLength(200)]
+    [JsonIgnore]
+    [StringLength(500)]
     public string? PushMagic { get; set; }
 
-    [StringLength(500)]
+    [JsonIgnore]
+    [StringLength(1000)]
     public string? DeviceTokenBase64 { get; set; }
 
+    [JsonIgnore]
     public string? UnlockTokenBase64 { get; set; }
 
     public bool FileVaultEnabled { get; set; }
 
-    [StringLength(200)]
+    [StringLength(1000)]
     public string? FileVaultRecoveryKey { get; set; }
 
     public string? InstalledProfilesJson { get; set; }
@@ -97,7 +105,7 @@ public class MdmDevice
 
     public string? InstalledCertsJson { get; set; }
 
-    [StringLength(200)]
+    [StringLength(1000)]
     public string? ActivationLockBypassCode { get; set; }
 
     [StringLength(50)]

@@ -48,3 +48,9 @@ Project `Server` has the following vulnerable packages
 The given project `Shared.Tests` has no vulnerable packages given the current sources.
 The given project `Desktop.Shared` has no vulnerable packages given the current sources.
 The project `/Users/sam/Documents/zepwire/docker-compose/docker-compose.dcproj` uses package.config for NuGet packages, while the command works only with package reference projects.
+
+
+
+dotnet nuget why Agent SQLitePCLRaw.lib.e_sqlite3
+dotnet nuget why Agent Tmds.DBus.Protocol
+dotnet nuget why Server SQLitePCLRaw.lib.e_sqlite3

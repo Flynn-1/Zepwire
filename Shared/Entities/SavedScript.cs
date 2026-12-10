@@ -8,6 +8,7 @@ namespace Zepwire.Shared.Entities;
 public class SavedScript
 {
     [Required]
+    [MaxLength(524_288)]
     public string? Content { get; set; }
 
     [JsonIgnore]

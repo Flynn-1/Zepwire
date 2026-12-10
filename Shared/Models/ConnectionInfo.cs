@@ -19,5 +19,6 @@ public class ConnectionInfo
     }
     public string? OrganizationID { get; set; }
     public string? ServerVerificationToken { get; set; }
-
+    public bool EnableP2PCache { get; set; } = false;
+    public string? P2PHmacKey { get; set; }
 }

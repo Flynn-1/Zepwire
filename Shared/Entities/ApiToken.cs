@@ -21,13 +21,15 @@ public class ApiToken
     public Organization? Organization { get; set; }
 
     public string OrganizationID { get; set; } = null!;
+
+    [JsonIgnore]
     public string? Secret { get; set; }
 
     /// <summary>
-    /// Permission scope for this token.  Defaults to <see cref="ApiTokenScope.FullAccess"/>
-    /// so that existing tokens continue to work after the migration.
+    /// Permission scope for this token. Defaults to <see cref="ApiTokenScope.None"/>
+    /// (least privilege) so explicit scope selection is required on creation.
     /// </summary>
-    public ApiTokenScope Scope { get; set; } = ApiTokenScope.FullAccess;
+    public ApiTokenScope Scope { get; set; } = ApiTokenScope.None;
 
     /// <summary>
     /// Optional expiry date/time.  <c>null</c> means the token never expires.

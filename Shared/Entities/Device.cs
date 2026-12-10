@@ -96,6 +96,7 @@ public class Device
     [JsonIgnore]
     public List<DevicePatch> DevicePatches { get; set; } = new();
 
+    [JsonIgnore]
     public string? ServerVerificationToken { get; set; }
 
     [StringLength(200)]

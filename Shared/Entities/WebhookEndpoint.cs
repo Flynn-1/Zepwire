@@ -19,7 +19,7 @@ public class WebhookEndpoint
     [MaxLength(100)]
     public string? Name { get; set; }
 
-    [MaxLength(200)]
+    [MaxLength(1000)]
     public string? SecretToken { get; set; }
 
     public bool IsEnabled { get; set; } = true;

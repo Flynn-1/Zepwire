@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 namespace Zepwire.Shared.Models;
 
 public class ConnectionInfo

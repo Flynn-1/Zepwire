@@ -12,5 +12,6 @@ public class OrganizationConfig
     public bool EnableRemoteControlRecording { get; set; }
     public int RecordingRetentionDays { get; set; } = 60;
     public bool EnableP2PCache { get; set; } = false;
+    public string? P2PHmacKey { get; set; }
     public List<string> BannedDevices { get; set; } = [];
 }

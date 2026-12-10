@@ -9,6 +9,8 @@ using Zepwire.Server.Models;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
 using Zepwire.Shared.Interfaces;
+using System.Net;
+using System.Security.Cryptography;
 using MailKit.Net.Smtp;
 using MimeKit;
 using MimeKit.Text;
@@ -28,6 +30,7 @@ public class ServerConfigController : ControllerBase
     private readonly UserManager<ZepwireUser> _userManager;
     private readonly IAppDbFactory _appDbFactory;
     private readonly IEmailSenderEx _emailSender;
+    private readonly ISessionRevocationService? _sessionRevocation;
 
     public ServerConfigController(
         IDataService dataService,
@@ -37,7 +40,8 @@ public class ServerConfigController : ControllerBase
         ILogger<ServerConfigController> logger,
         UserManager<ZepwireUser> userManager,
         IAppDbFactory appDbFactory,
-        IEmailSenderEx emailSender)
+        IEmailSenderEx emailSender,
+        ISessionRevocationService? sessionRevocation = null)
     {
         _dataService = dataService;
         _sessionCache = sessionCache;
@@ -47,6 +51,7 @@ public class ServerConfigController : ControllerBase
         _userManager = userManager;
         _appDbFactory = appDbFactory;
         _emailSender = emailSender;
+        _sessionRevocation = sessionRevocation;
     }
 
     [HttpGet]
@@ -57,7 +62,14 @@ public class ServerConfigController : ControllerBase
         {
             return Unauthorized();
         }
-        return Ok(await _dataService.GetSettings());
+        var current = await _dataService.GetSettings();
+        var serialized = System.Text.Json.JsonSerializer.Serialize(current);
+        var masked = System.Text.Json.JsonSerializer.Deserialize<SettingsModel>(serialized) ?? new SettingsModel();
+        if (!string.IsNullOrWhiteSpace(masked.SmtpPassword))
+        {
+            masked.SmtpPassword = "********";
+        }
+        return Ok(masked);
     }
 
     [HttpPost]
@@ -67,6 +79,11 @@ public class ServerConfigController : ControllerBase
         if (!userResult.IsSuccess || !userResult.Value.IsServerAdmin)
         {
             return Unauthorized();
+        }
+        if (settings.SmtpPassword == "********")
+        {
+            var existing = await _dataService.GetSettings();
+            settings.SmtpPassword = existing.SmtpPassword;
         }
         await _dataService.SaveSettings(settings);
         return Ok();
@@ -79,6 +96,27 @@ public class ServerConfigController : ControllerBase
         if (!userResult.IsSuccess || !userResult.Value.IsServerAdmin)
         {
             return Unauthorized();
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.SmtpHost))
+        {
+            return BadRequest("SMTP host is required.");
+        }
+
+        var trimmedHost = settings.SmtpHost.Trim();
+        var probeUrl = IPAddress.TryParse(trimmedHost, out var ipAddr) && ipAddr.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
+            ? $"http://[{trimmedHost}]:{Math.Clamp(settings.SmtpPort, 1, 65535)}"
+            : $"http://{trimmedHost}:{Math.Clamp(settings.SmtpPort, 1, 65535)}";
+        var (isValidHost, hostError, _) = await SafeOutboundHttpValidator.ValidateUrlAsync(probeUrl, requireHttps: false, HttpContext.RequestAborted);
+        if (!isValidHost)
+        {
+            return BadRequest(hostError ?? "Invalid or forbidden SMTP host.");
+        }
+
+        if (settings.SmtpPassword == "********")
+        {
+            var existing = await _dataService.GetSettings();
+            settings.SmtpPassword = existing.SmtpPassword;
         }
         try
         {
@@ -176,13 +214,13 @@ public class ServerConfigController : ControllerBase
             IsRootServerAdmin = false,
             IsServerAdminApproved = false,
             MustChangePasswordOnLogin = true,
-            TempPassword = otp,
             TempPasswordExpiresAt = expiresAt,
             UserOptions = new Zepwire.Shared.Models.ZepwireUserOptions
             {
                 Role = "Server Administrator"
             }
         };
+        newAdmin.TempPassword = _userManager.PasswordHasher.HashPassword(newAdmin, otp);
 
         var createResult = await _userManager.CreateAsync(newAdmin, otp);
         if (!createResult.Succeeded)
@@ -230,7 +268,7 @@ public class ServerConfigController : ControllerBase
         var otp = GenerateSecureOtp(12);
         var expiresAt = DateTimeOffset.UtcNow.AddHours(24);
 
-        targetUser.TempPassword = otp;
+        targetUser.TempPassword = _userManager.PasswordHasher.HashPassword(targetUser, otp);
         targetUser.TempPasswordExpiresAt = expiresAt;
         targetUser.MustChangePasswordOnLogin = true;
         targetUser.IsServerAdminApproved = false;
@@ -240,6 +278,11 @@ public class ServerConfigController : ControllerBase
         var token = await _userManager.GeneratePasswordResetTokenAsync(targetUser);
         await _userManager.ResetPasswordAsync(targetUser, token, otp);
         await _userManager.UpdateAsync(targetUser);
+
+        if (_sessionRevocation != null)
+        {
+            await _sessionRevocation.RevokeUserSessionsAsync(targetUser.Id);
+        }
 
         await LogAdminActivityAsync(
             "maintenance",
@@ -325,6 +368,11 @@ public class ServerConfigController : ControllerBase
 
         await _userManager.DeleteAsync(targetUser);
 
+        if (_sessionRevocation != null)
+        {
+            await _sessionRevocation.RevokeUserSessionsAsync(targetUser.Id);
+        }
+
         await LogAdminActivityAsync(
             "error",
             $"Revoked and deleted Server Administrator {targetUser.Email}.",
@@ -370,21 +418,21 @@ public class ServerConfigController : ControllerBase
         const string specials = "!@#$%&*";
         const string allChars = uppers + lowers + digits + specials;
 
-        var random = new Random();
         var chars = new char[length];
-        
+
         // Ensure at least 1 from each category
-        chars[0] = uppers[random.Next(uppers.Length)];
-        chars[1] = lowers[random.Next(lowers.Length)];
-        chars[2] = digits[random.Next(digits.Length)];
-        chars[3] = specials[random.Next(specials.Length)];
+        chars[0] = uppers[RandomNumberGenerator.GetInt32(uppers.Length)];
+        chars[1] = lowers[RandomNumberGenerator.GetInt32(lowers.Length)];
+        chars[2] = digits[RandomNumberGenerator.GetInt32(digits.Length)];
+        chars[3] = specials[RandomNumberGenerator.GetInt32(specials.Length)];
 
         for (int i = 4; i < length; i++)
         {
-            chars[i] = allChars[random.Next(allChars.Length)];
+            chars[i] = allChars[RandomNumberGenerator.GetInt32(allChars.Length)];
         }
 
-        return new string(chars.OrderBy(_ => random.Next()).ToArray());
+        RandomNumberGenerator.Shuffle(chars.AsSpan());
+        return new string(chars);
     }
 
     [HttpPut("SetIsServerAdmin")]
@@ -413,6 +461,10 @@ public class ServerConfigController : ControllerBase
 
             targetUser.IsServerAdmin = request.IsServerAdmin;
             await _userManager.UpdateAsync(targetUser);
+            if (_sessionRevocation != null)
+            {
+                await _sessionRevocation.RevokeUserSessionsAsync(targetUser.Id);
+            }
             return Ok();
         }
         return Unauthorized();

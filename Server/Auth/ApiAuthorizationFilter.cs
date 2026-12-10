@@ -46,6 +46,28 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
             if (userResult.IsSuccess && userResult.Value != null)
             {
                 var user = userResult.Value;
+
+                if (!user.TwoFactorEnabled)
+                {
+                    var settings = await _dataService.GetSettings();
+                    var require2Fa = settings.Require2FA;
+                    if (!require2Fa && !string.IsNullOrWhiteSpace(user.OrganizationID))
+                    {
+                        var orgConfig = await _dataService.GetOrganizationConfig(user.OrganizationID);
+                        require2Fa = orgConfig.Require2FA;
+                    }
+                    if (require2Fa)
+                    {
+                        http.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                        context.Result = new ContentResult
+                        {
+                            StatusCode = (int)HttpStatusCode.Forbidden,
+                            Content = "403 Access Forbidden - Two-factor authentication setup is required by policy."
+                        };
+                        return;
+                    }
+                }
+
                 var tab = MapPathToTab(http.Request.Path.Value ?? string.Empty);
 
                 // 1. Strictly enforce global routes — only server admins may access them

@@ -273,7 +273,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public async Task SendDesktopStream(IAsyncEnumerable<byte[]> stream, Guid streamId)
     {
-        if (!_streamCache.TryGetValue(streamId, out var existingSignaler) &&
+        if (!_streamCache.TryGet(streamId, out var existingSignaler) &&
             SessionInfo.StreamId != streamId)
         {
             return;

@@ -232,5 +232,5 @@ public class CreateScheduledTaskRequest
     public string? Arguments { get; set; }
     public string? TriggerType { get; set; } = "DAILY"; // MINUTE, HOURLY, DAILY, WEEKLY, MONTHLY, ONSTART, ONLOGON, ONCE
     public string? StartTime { get; set; } = "00:00";
-    public bool RunAsSystem { get; set; } = true;
+    public bool RunAsSystem { get; set; } = false;
 }

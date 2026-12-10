@@ -103,15 +103,8 @@ public class SessionRecordingSink : ISessionRecordingSink
                 while (offset < chunk.Length)
                 {
                     int sliceLen = Math.Min(MaxFramePlainBytes, chunk.Length - offset);
-                    var plainSlice = chunk.AsSpan(offset, sliceLen);
                     var cipherBuf = new byte[sliceLen];
-
-                    BinaryPrimitives.WriteInt32LittleEndian(headerBuf.AsSpan(0, 4), sliceLen);
-                    var nonceSpan = headerBuf.AsSpan(4, NonceSize);
-                    var tagSpan = headerBuf.AsSpan(4 + NonceSize, TagSize);
-                    RandomNumberGenerator.Fill(nonceSpan);
-
-                    aesGcm.Encrypt(nonceSpan, plainSlice, cipherBuf, tagSpan);
+                    EncryptGcmFrame(aesGcm, chunk, offset, sliceLen, headerBuf, cipherBuf);
 
                     await fileStream.WriteAsync(headerBuf);
                     await fileStream.WriteAsync(cipherBuf);
@@ -136,6 +129,22 @@ public class SessionRecordingSink : ISessionRecordingSink
         {
             _logger.LogError(ex, "Error while sinking and encrypting webm stream for session {sessionId}.", session?.UnattendedSessionId);
         }
+    }
+
+    private static void EncryptGcmFrame(
+        AesGcm aesGcm,
+        byte[] sourceChunk,
+        int offset,
+        int sliceLen,
+        byte[] headerBuf,
+        byte[] cipherBuf)
+    {
+        var plainSlice = sourceChunk.AsSpan(offset, sliceLen);
+        BinaryPrimitives.WriteInt32LittleEndian(headerBuf.AsSpan(0, 4), sliceLen);
+        var nonceSpan = headerBuf.AsSpan(4, NonceSize);
+        var tagSpan = headerBuf.AsSpan(4 + NonceSize, TagSize);
+        RandomNumberGenerator.Fill(nonceSpan);
+        aesGcm.Encrypt(nonceSpan, plainSlice, cipherBuf, tagSpan);
     }
 
     public Stream GetDecryptedStream(string fullPath, string orgId)

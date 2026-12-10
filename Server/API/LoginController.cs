@@ -1,15 +1,18 @@
-using Zepwire.Server.Hubs;
-using Zepwire.Server.Services;
-using Zepwire.Server.RateLimiting;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
-using Zepwire.Server.Models;
-using Zepwire.Shared.Entities;
 using Zepwire.Server.Data;
+using Zepwire.Server.Hubs;
+using Zepwire.Server.Models;
+using Zepwire.Server.RateLimiting;
+using Zepwire.Server.Services;
+using Zepwire.Shared.Entities;
 
 namespace Zepwire.Server.API;
 
@@ -27,6 +30,7 @@ public class LoginController : ControllerBase
     private readonly IAppDbFactory _appDbFactory;
     private readonly IDistributedCache _cache;
     private readonly IEmailSenderEx _emailSender;
+    private readonly Zepwire.Server.Auth.ISessionRevocationService? _sessionRevocation;
 
     public LoginController(
         SignInManager<ZepwireUser> signInManager,
@@ -37,7 +41,8 @@ public class LoginController : ControllerBase
         ILogger<LoginController> logger,
         IAppDbFactory appDbFactory,
         IDistributedCache cache,
-        IEmailSenderEx emailSender)
+        IEmailSenderEx emailSender,
+        Zepwire.Server.Auth.ISessionRevocationService? sessionRevocation = null)
     {
         _signInManager = signInManager;
         _dataService = dataService;
@@ -48,6 +53,7 @@ public class LoginController : ControllerBase
         _appDbFactory = appDbFactory;
         _cache = cache;
         _emailSender = emailSender;
+        _sessionRevocation = sessionRevocation;
     }
 
     public class PublicRegisterRequest
@@ -183,6 +189,7 @@ public class LoginController : ControllerBase
         });
     }
 
+    [HttpPost("Logout")]
     [HttpGet("Logout")]
     public async Task<IActionResult> Logout()
     {
@@ -193,6 +200,11 @@ public class LoginController : ControllerBase
             if (!userResult.IsSuccess)
             {
                 return NotFound();
+            }
+
+            if (_sessionRevocation != null)
+            {
+                await _sessionRevocation.RevokeUserSessionsAsync(userResult.Value.Id);
             }
 
             var activeSessions = _remoteControlSessionCache
@@ -313,6 +325,11 @@ public class LoginController : ControllerBase
             var user = await _signInManager.UserManager.FindByNameAsync(HttpContext.User.Identity.Name!);
             if (user == null) return NotFound();
 
+            if (user.TwoFactorEnabled)
+            {
+                return BadRequest("Two-factor authentication is already enabled. Disable or reset it before viewing setup secrets.");
+            }
+
             var unformattedKey = await _signInManager.UserManager.GetAuthenticatorKeyAsync(user);
             if (string.IsNullOrEmpty(unformattedKey))
             {
@@ -376,13 +393,47 @@ public class LoginController : ControllerBase
         return Unauthorized();
     }
 
+    public class TwoFactorDisableDto
+    {
+        public string? Password { get; set; }
+        public string? Code { get; set; }
+    }
+
     [HttpPost("TwoFactorDisable")]
-    public async Task<IActionResult> TwoFactorDisable()
+    public async Task<IActionResult> TwoFactorDisable([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TwoFactorDisableDto? dto = null)
     {
         if (HttpContext?.User?.Identity?.IsAuthenticated == true)
         {
             var user = await _signInManager.UserManager.FindByNameAsync(HttpContext.User.Identity.Name!);
             if (user == null) return NotFound();
+
+            var settings = await _dataService.GetSettings();
+            var require2Fa = settings.Require2FA;
+            if (!require2Fa && !string.IsNullOrWhiteSpace(user.OrganizationID))
+            {
+                var orgConfig = await _dataService.GetOrganizationConfig(user.OrganizationID);
+                require2Fa = orgConfig.Require2FA;
+            }
+            if (require2Fa)
+            {
+                return BadRequest("Two-factor authentication is required by security policy and cannot be disabled.");
+            }
+
+            var verified = false;
+            if (!string.IsNullOrWhiteSpace(dto?.Code))
+            {
+                var verificationCode = dto.Code.Replace(" ", string.Empty).Replace("-", string.Empty);
+                verified = await _signInManager.UserManager.VerifyTwoFactorTokenAsync(
+                    user, _signInManager.UserManager.Options.Tokens.AuthenticatorTokenProvider, verificationCode);
+            }
+            if (!verified && !string.IsNullOrWhiteSpace(dto?.Password))
+            {
+                verified = await _signInManager.UserManager.CheckPasswordAsync(user, dto.Password);
+            }
+            if (!verified)
+            {
+                return BadRequest("Current password or valid authenticator verification code is required to disable two-factor authentication.");
+            }
 
             await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, false);
             return Ok(new { Success = true });
@@ -503,58 +554,80 @@ public class LoginController : ControllerBase
         var targetUser = string.IsNullOrEmpty(email)
             ? null
             : await _signInManager.UserManager.FindByEmailAsync(email);
-        if (targetUser != null && !string.IsNullOrEmpty(targetUser.TempPassword) && login.Password == targetUser.TempPassword)
+        if (targetUser != null && !string.IsNullOrEmpty(targetUser.TempPassword))
         {
-            // 1-Time Password verification
-            if (targetUser.TempPasswordExpiresAt.HasValue && targetUser.TempPasswordExpiresAt.Value < DateTimeOffset.UtcNow)
+            if (await _signInManager.UserManager.IsLockedOutAsync(targetUser))
             {
-                return BadRequest("This 1-time temporary password has expired. Please contact a Server Administrator to regenerate your invite.");
+                return Unauthorized("Account is locked.");
             }
 
-            if (!targetUser.IsServerAdminApproved)
+            var providedPassword = login.Password ?? string.Empty;
+            bool tempMatches;
+            if (targetUser.TempPassword.StartsWith("AQAAAA", StringComparison.Ordinal))
             {
-                targetUser.HasAttemptedFirstLogin = true;
-                targetUser.FirstLoginAttemptedAt = DateTimeOffset.UtcNow;
-                await _signInManager.UserManager.UpdateAsync(targetUser);
+                tempMatches = _signInManager.UserManager.PasswordHasher.VerifyHashedPassword(
+                    targetUser, targetUser.TempPassword, providedPassword) != PasswordVerificationResult.Failed;
+            }
+            else
+            {
+                var a = Encoding.UTF8.GetBytes(targetUser.TempPassword);
+                var b = Encoding.UTF8.GetBytes(providedPassword);
+                tempMatches = a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
+            }
 
-                try
+            if (tempMatches)
+            {
+                // 1-Time Password verification
+                if (targetUser.TempPasswordExpiresAt.HasValue && targetUser.TempPasswordExpiresAt.Value < DateTimeOffset.UtcNow)
                 {
-                    using var db = _appDbFactory.GetContext();
-                    db.Activities.Add(new Activity
+                    return BadRequest("This 1-time temporary password has expired. Please contact a Server Administrator to regenerate your invite.");
+                }
+
+                if (!targetUser.IsServerAdminApproved)
+                {
+                    targetUser.HasAttemptedFirstLogin = true;
+                    targetUser.FirstLoginAttemptedAt = DateTimeOffset.UtcNow;
+                    await _signInManager.UserManager.UpdateAsync(targetUser);
+
+                    try
                     {
-                        OrganizationID = targetUser.OrganizationID,
-                        Type = "maintenance",
-                        Text = $"Invited Server Administrator {targetUser.Email} verified 1-Time Password and requested access approval.",
-                        EntityName = targetUser.Email ?? "Security",
-                        StatusLabel = "Pending",
-                        TimeAgo = "Just now",
-                        ActorEmail = targetUser.Email,
-                        ActorName = targetUser.UserName ?? targetUser.Email
+                        using var db = _appDbFactory.GetContext();
+                        db.Activities.Add(new Activity
+                        {
+                            OrganizationID = targetUser.OrganizationID,
+                            Type = "maintenance",
+                            Text = $"Invited Server Administrator {targetUser.Email} verified 1-Time Password and requested access approval.",
+                            EntityName = targetUser.Email ?? "Security",
+                            StatusLabel = "Pending",
+                            TimeAgo = "Just now",
+                            ActorEmail = targetUser.Email,
+                            ActorName = targetUser.UserName ?? targetUser.Email
+                        });
+                        await db.SaveChangesAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Failed to log first login attempt activity.");
+                    }
+
+                    return Ok(new
+                    {
+                        requiresAdminApproval = true,
+                        message = "1-Time credentials verified. Your authorization request has been submitted to the Server Administrator for approval."
                     });
-                    await db.SaveChangesAsync();
                 }
-                catch (Exception ex)
+
+                if (targetUser.MustChangePasswordOnLogin)
                 {
-                    _logger.LogError(ex, "Failed to log first login attempt activity.");
+                    var setupToken = await _signInManager.UserManager.GeneratePasswordResetTokenAsync(targetUser);
+                    return Ok(new
+                    {
+                        mustChangePassword = true,
+                        email = targetUser.Email,
+                        setupToken = setupToken,
+                        message = "Please set your permanent administrator password."
+                    });
                 }
-
-                return Ok(new 
-                { 
-                    requiresAdminApproval = true, 
-                    message = "1-Time credentials verified. Your authorization request has been submitted to the Server Administrator for approval." 
-                });
-            }
-
-            if (targetUser.MustChangePasswordOnLogin)
-            {
-                var setupToken = await _signInManager.UserManager.GeneratePasswordResetTokenAsync(targetUser);
-                return Ok(new 
-                { 
-                    mustChangePassword = true, 
-                    email = targetUser.Email, 
-                    setupToken = setupToken, 
-                    message = "Please set your permanent administrator password." 
-                });
             }
         }
 
@@ -591,6 +664,22 @@ public class LoginController : ControllerBase
                         email = targetUser.Email, 
                         setupToken = setupToken, 
                         message = "Please set your permanent administrator password." 
+                    });
+                }
+
+                var loginSettings = await _dataService.GetSettings();
+                var require2Fa = loginSettings.Require2FA;
+                if (!require2Fa && !string.IsNullOrWhiteSpace(targetUser.OrganizationID))
+                {
+                    var orgConfig = await _dataService.GetOrganizationConfig(targetUser.OrganizationID);
+                    require2Fa = orgConfig.Require2FA;
+                }
+                if (require2Fa && !targetUser.TwoFactorEnabled)
+                {
+                    return Ok(new
+                    {
+                        requiresTwoFactorSetup = true,
+                        message = "Two-factor authentication is required by security policy. Please configure two-factor authentication before accessing the portal."
                     });
                 }
             }
@@ -684,7 +773,7 @@ public class LoginController : ControllerBase
             return Ok(new { message = "If an account with that email exists, a reset code has been sent." });
         }
 
-        var otp = Random.Shared.Next(100_000, 999_999).ToString();
+        var otp = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString();
         var cacheKey = OtpCacheKey(dto.Email);
 
         await _cache.SetStringAsync(cacheKey, otp, new DistributedCacheEntryOptions
@@ -726,8 +815,8 @@ public class LoginController : ControllerBase
             return BadRequest("Email, OTP, and new password are required.");
         }
 
-        if (dto.NewPassword.Length < 6)
-            return BadRequest("Password must be at least 6 characters.");
+        if (dto.NewPassword.Length < 12)
+            return BadRequest("Password must be at least 12 characters.");
 
         // Brute-force guard: max 5 attempts per OTP session
         var attemptKey = OtpAttemptKey(dto.Email);
@@ -742,8 +831,13 @@ public class LoginController : ControllerBase
 
         var cacheKey = OtpCacheKey(dto.Email);
         var storedOtp = await _cache.GetStringAsync(cacheKey);
+        var storedBytes = Encoding.UTF8.GetBytes(storedOtp ?? string.Empty);
+        var inputBytes = Encoding.UTF8.GetBytes(dto.Otp.Trim());
+        var otpValid = !string.IsNullOrEmpty(storedOtp) &&
+            storedBytes.Length == inputBytes.Length &&
+            CryptographicOperations.FixedTimeEquals(storedBytes, inputBytes);
 
-        if (string.IsNullOrEmpty(storedOtp) || storedOtp != dto.Otp.Trim())
+        if (!otpValid)
         {
             // Increment attempt counter (TTL matches the OTP lifetime)
             await _cache.SetStringAsync(attemptKey, (attempts + 1).ToString(), new DistributedCacheEntryOptions

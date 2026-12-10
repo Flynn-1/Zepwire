@@ -112,9 +112,10 @@ public class AgentUpdateController : ControllerBase
 
 
     [HttpGet("[action]/{platform}/{downloadId}")]
+    [ActionName("DownloadPackage")]
     [EnableRateLimiting(PolicyNames.AgentUpdateDownloads)]
     [Obsolete("This method is only for backwards compatibility.  Remove after a few releases.")]
-    public async Task<ActionResult> DownloadPackage(string platform, string downloadId)
+    public async Task<ActionResult> DownloadPackageLegacy(string platform, string downloadId)
     {
         return await DownloadPackage(platform);
     }

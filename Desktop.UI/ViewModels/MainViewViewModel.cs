@@ -163,14 +163,6 @@ public class MainViewViewModel : BrandedViewModelBase, IMainViewViewModel
 
     public async Task Init()
     {
-        if (!_environment.IsDebug && 
-            OperatingSystem.IsLinux() && 
-            !_environment.IsElevated)
-        {
-            await _dialogProvider.Show("Please run with sudo.", "Sudo Required", MessageBoxType.OK);
-            Environment.Exit(0);
-        }
-
         StatusMessage = "Initializing...";
 
         await InstallDependencies();
@@ -264,6 +256,15 @@ public class MainViewViewModel : BrandedViewModelBase, IMainViewViewModel
             await _dialogProvider.Show("Server URL must be a valid Uri (e.g. https://example.com).", "Invalid Server URL", MessageBoxType.OK);
             return;
         }
+
+#if !DEBUG
+        if (serverUri.Scheme == Uri.UriSchemeHttp && !serverUri.IsLoopback)
+        {
+            _logger.LogWarning("Insecure http:// server URL is not allowed in Release builds for non-localhost hosts.");
+            await _dialogProvider.Show("HTTPS is required for non-localhost server URLs.", "Insecure Server URL", MessageBoxType.OK);
+            return;
+        }
+#endif
 
         if (string.IsNullOrWhiteSpace(resultOrg))
         {
@@ -362,17 +363,22 @@ public class MainViewViewModel : BrandedViewModelBase, IMainViewViewModel
         {
             try
             {
-                var psi = new ProcessStartInfo()
+                var elevator = File.Exists("/usr/bin/pkexec") ? "/usr/bin/pkexec" : "/usr/bin/sudo";
+                var psi = new ProcessStartInfo
                 {
-                    FileName = "sudo",
-                    Arguments = "bash -c \"apt-get -y install libx11-dev ; " +
-                        "apt-get -y install libxrandr-dev ; " +
-                        "apt-get -y install libc6-dev ; " +
-                        "apt-get -y install libxtst-dev ; " +
-                        "apt-get -y install xclip\"",
+                    FileName = elevator,
+                    UseShellExecute = false,
                     WindowStyle = ProcessWindowStyle.Hidden,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("/usr/bin/apt-get");
+                psi.ArgumentList.Add("-y");
+                psi.ArgumentList.Add("install");
+                psi.ArgumentList.Add("libx11-dev");
+                psi.ArgumentList.Add("libxrandr-dev");
+                psi.ArgumentList.Add("libc6-dev");
+                psi.ArgumentList.Add("libxtst-dev");
+                psi.ArgumentList.Add("xclip");
 
                 await Task.Run(() => Process.Start(psi)?.WaitForExit());
             }
@@ -394,6 +400,7 @@ public class MainViewViewModel : BrandedViewModelBase, IMainViewViewModel
 
         if (result == MessageBoxResult.Yes)
         {
+            _hubConnection.AuthorizeViewer(screenCastRequest.ViewerId);
             using var screenCaster = _serviceProvider.GetRequiredService<IScreenCaster>();
             await screenCaster.BeginScreenCasting(screenCastRequest);
         }

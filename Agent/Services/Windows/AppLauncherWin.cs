@@ -4,10 +4,12 @@ using Zepwire.Agent.Interfaces;
 using Zepwire.Shared.Models;
 using Zepwire.Shared.Utilities;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
@@ -42,16 +44,26 @@ public class AppLauncherWin : IAppLauncher
 
             // Start Desktop app.
             await hubConnection.SendAsync("DisplayMessage", $"Starting chat service.", "Starting chat service.", "bg-success", userConnectionId);
+            var safeHost = ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host));
+            var safePipeName = ValidateArg(pipeName, nameof(pipeName));
+            var safeRequesterName = ValidateArg(requesterName, nameof(requesterName));
+            var safeUserConnectionId = ValidateArg(userConnectionId, nameof(userConnectionId));
+            var safeOrgName = ValidateArg(orgName, nameof(orgName));
+            var safeOrgId = ValidateArg(orgId, nameof(orgId));
+
             if (WindowsIdentity.GetCurrent().IsSystem)
             {
+                var args = new[]
+                {
+                    "--mode", "Chat",
+                    "--host", safeHost,
+                    "--pipe-name", safePipeName,
+                    "--requester-name", safeRequesterName,
+                    "--org-name", safeOrgName,
+                    "--org-id", safeOrgId
+                };
                 var result = Win32Interop.CreateInteractiveUserProcess(
-                    _rcBinaryPath +
-                        $" --mode Chat" +
-                        $" --host \"{_connectionInfo.Host}\"" +
-                        $" --pipe-name {pipeName}" +
-                        $" --requester-name \"{requesterName}\"" +
-                        $" --org-name \"{orgName}\"" +
-                        $" --org-id \"{orgId}\"",
+                    BuildWindowsCommandLine(_rcBinaryPath, args),
                     targetSessionId: -1,
                     hiddenWindow: false,
                     out var procInfo);
@@ -70,13 +82,16 @@ public class AppLauncherWin : IAppLauncher
             }
             else
             {
-                return Process.Start(_rcBinaryPath,
-                    $" --mode Chat" +
-                    $" --host \"{_connectionInfo.Host}\"" +
-                    $" --requester-name \"{userConnectionId}\"" +
-                    $" --org-name \"{orgName}\"" +
-                    $" --org-id \"{orgId}\"" +
-                    $" --pipe-name {pipeName}").Id;
+                var psi = BuildProcessStartInfo(_rcBinaryPath, new[]
+                {
+                    "--mode", "Chat",
+                    "--host", safeHost,
+                    "--requester-name", safeUserConnectionId,
+                    "--org-name", safeOrgName,
+                    "--org-id", safeOrgId,
+                    "--pipe-name", safePipeName
+                });
+                return Process.Start(psi)?.Id ?? -1;
             }
         }
         catch (Exception ex)
@@ -112,17 +127,22 @@ public class AppLauncherWin : IAppLauncher
                 "Starting remote control",
                 "bg-success",
                 userConnectionId);
+
+            var remoteArgs = new[]
+            {
+                "--mode", "Unattended",
+                "--host", ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host)),
+                "--requester-name", ValidateArg(requesterName, nameof(requesterName)),
+                "--org-name", ValidateArg(orgName, nameof(orgName)),
+                "--org-id", ValidateArg(orgId, nameof(orgId)),
+                "--session-id", ValidateArg(sessionId, nameof(sessionId)),
+                "--access-key", ValidateArg(accessKey, nameof(accessKey))
+            };
+
             if (WindowsIdentity.GetCurrent().IsSystem)
             {
                 var result = Win32Interop.CreateInteractiveSystemProcess(
-                    _rcBinaryPath +
-                        $" --mode Unattended" +
-                        $" --host {_connectionInfo.Host}" +
-                        $" --requester-name \"{requesterName}\"" +
-                        $" --org-name \"{orgName}\"" +
-                        $" --org-id \"{orgId}\"" +
-                        $" --session-id \"{sessionId}\"" +
-                        $" --access-key \"{accessKey}\"",
+                    BuildWindowsCommandLine(_rcBinaryPath, remoteArgs),
                     targetSessionId: targetSessionId,
                     hiddenWindow: true,
                     out _);
@@ -137,20 +157,11 @@ public class AppLauncherWin : IAppLauncher
             }
             else
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = _rcBinaryPath,
-                    Arguments = $" --mode Unattended" +
-                                $" --host {_connectionInfo.Host}" +
-                                $" --requester-name \"{requesterName}\"" +
-                                $" --org-name \"{orgName}\"" +
-                                $" --org-id \"{orgId}\"" +
-                                $" --session-id \"{sessionId}\"" +
-                                $" --access-key \"{accessKey}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
+                var psi = BuildProcessStartInfo(
+                    _rcBinaryPath,
+                    remoteArgs,
+                    createNoWindow: true,
+                    windowStyle: ProcessWindowStyle.Hidden);
                 Process.Start(psi);
             }
         }
@@ -170,22 +181,27 @@ public class AppLauncherWin : IAppLauncher
         {
             // Start Desktop app.                 
             _logger.LogInformation("Restarting screen caster.");
+            var safeViewers = string.Join(",", viewerIds.Select(v => ValidateArg(v, nameof(viewerIds))));
+            var relaunchArgs = new[]
+            {
+                "--mode", "Unattended",
+                "--relaunch", "true",
+                "--host", ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host)),
+                "--requester-name", ValidateArg(requesterName, nameof(requesterName)),
+                "--org-name", ValidateArg(orgName, nameof(orgName)),
+                "--org-id", ValidateArg(orgId, nameof(orgId)),
+                "--session-id", ValidateArg(sessionId, nameof(sessionId)),
+                "--access-key", ValidateArg(accessKey, nameof(accessKey)),
+                "--viewers", safeViewers
+            };
+
             if (WindowsIdentity.GetCurrent().IsSystem)
             {
                 // Give a little time for session changing, etc.
                 await Task.Delay(1000);
 
-                var result = Win32Interop.CreateInteractiveSystemProcess(_rcBinaryPath +
-                        $" --mode Unattended" +
-                        $" --relaunch true" +
-                        $" --host {_connectionInfo.Host}" +
-                        $" --requester-name \"{requesterName}\"" +
-                        $" --org-name \"{orgName}\"" +
-                        $" --org-id \"{orgId}\"" +
-                        $" --session-id \"{sessionId}\"" +
-                        $" --access-key \"{accessKey}\"" +
-                        $" --viewers {string.Join(",", viewerIds)}",
-
+                var result = Win32Interop.CreateInteractiveSystemProcess(
+                    BuildWindowsCommandLine(_rcBinaryPath, relaunchArgs),
                     targetSessionId: targetSessionID,
                     hiddenWindow: true,
                     out _);
@@ -203,22 +219,11 @@ public class AppLauncherWin : IAppLauncher
             }
             else
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = _rcBinaryPath,
-                    Arguments = $" --mode Unattended" +
-                                $" --relaunch true" +
-                                $" --host {_connectionInfo.Host}" +
-                                $" --requester-name \"{requesterName}\"" +
-                                $" --org-name \"{orgName}\"" +
-                                $" --org-id \"{orgId}\"" +
-                                $" --session-id \"{sessionId}\"" +
-                                $" --access-key \"{accessKey}\"" +
-                                $" --viewers {string.Join(",", viewerIds)}",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
+                var psi = BuildProcessStartInfo(
+                    _rcBinaryPath,
+                    relaunchArgs,
+                    createNoWindow: true,
+                    windowStyle: ProcessWindowStyle.Hidden);
                 Process.Start(psi);
             }
         }
@@ -253,7 +258,12 @@ public class AppLauncherWin : IAppLauncher
                 return;
             }
 
-            var trayArgs = $"--mode Tray --host \"{freshInfo.Host}\" --org-id \"{freshInfo.OrganizationID}\"";
+            var trayArgs = new[]
+            {
+                "--mode", "Tray",
+                "--host", ValidateArg(freshInfo.Host, nameof(freshInfo.Host)),
+                "--org-id", ValidateArg(freshInfo.OrganizationID, nameof(freshInfo.OrganizationID))
+            };
 
             if (WindowsIdentity.GetCurrent().IsSystem)
             {
@@ -267,7 +277,7 @@ public class AppLauncherWin : IAppLauncher
                 }
 
                 var result = Win32Interop.CreateInteractiveUserProcess(
-                    $"\"{_rcBinaryPath}\" {trayArgs}",
+                    BuildWindowsCommandLine(_rcBinaryPath, trayArgs),
                     targetSessionId: -1,
                     hiddenWindow: false,
                     out _);
@@ -282,12 +292,7 @@ public class AppLauncherWin : IAppLauncher
             }
             else
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = _rcBinaryPath,
-                    Arguments = trayArgs,
-                    UseShellExecute = false
-                });
+                Process.Start(BuildProcessStartInfo(_rcBinaryPath, trayArgs));
             }
         }
         catch (Exception ex)
@@ -321,5 +326,90 @@ public class AppLauncherWin : IAppLauncher
             _logger.LogError(ex, "Error checking if Agent Tray process is running.");
         }
         return false;
+    }
+
+    private static string ValidateArg(string? value, string paramName)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        if (value.Any(char.IsControl))
+        {
+            throw new ArgumentException($"Argument '{paramName}' contains invalid control characters.", paramName);
+        }
+
+        return value;
+    }
+
+    private static ProcessStartInfo BuildProcessStartInfo(
+        string fileName,
+        IEnumerable<string> args,
+        bool createNoWindow = false,
+        ProcessWindowStyle? windowStyle = null)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            UseShellExecute = false,
+            CreateNoWindow = createNoWindow
+        };
+
+        if (windowStyle.HasValue)
+        {
+            psi.WindowStyle = windowStyle.Value;
+        }
+
+        foreach (var arg in args)
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
+        return psi;
+    }
+
+    private static string BuildWindowsCommandLine(string executablePath, IEnumerable<string> args)
+    {
+        return string.Join(" ", new[] { QuoteWindowsCommandLineArg(executablePath) }
+            .Concat(args.Select(QuoteWindowsCommandLineArg)));
+    }
+
+    private static string QuoteWindowsCommandLineArg(string arg)
+    {
+        var sb = new StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+
+        foreach (char c in arg)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+            }
+            else if (c == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    sb.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+                sb.Append(c);
+            }
+        }
+
+        if (backslashes > 0)
+        {
+            sb.Append('\\', backslashes * 2);
+        }
+
+        sb.Append('"');
+        return sb.ToString();
     }
 }

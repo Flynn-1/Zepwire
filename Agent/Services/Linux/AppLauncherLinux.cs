@@ -7,6 +7,7 @@ using Zepwire.Shared.Primitives;
 using Zepwire.Shared.Services;
 using Zepwire.Shared.Utilities;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -54,14 +55,15 @@ public class AppLauncherLinux : IAppLauncher
 
             // Start Desktop app.
             await hubConnection.SendAsync("DisplayMessage", $"Starting chat service.", "Starting chat service.", "bg-success", userConnectionId);
-            var args =
-                _rcBinaryPath +
-                $" --mode Chat" +
-                $" --host \"{_connectionInfo.Host}\"" +
-                $" --pipe-name {pipeName}" +
-                $" --requester-name \"{requesterName}\"" +
-                $" --org-name \"{orgName}\"" +
-                $" --org-id \"{orgId}\"";
+            var args = new[]
+            {
+                "--mode", "Chat",
+                "--host", ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host)),
+                "--pipe-name", ValidateArg(pipeName, nameof(pipeName)),
+                "--requester-name", ValidateArg(requesterName, nameof(requesterName)),
+                "--org-name", ValidateArg(orgName, nameof(orgName)),
+                "--org-id", ValidateArg(orgId, nameof(orgId))
+            };
             return StartLinuxDesktopApp(args);
         }
         catch (Exception ex)
@@ -89,15 +91,16 @@ public class AppLauncherLinux : IAppLauncher
 
             // Start Desktop app.
             await hubConnection.SendAsync("DisplayMessage", "Starting remote control.", "Starting remote control.", "bg-success", userConnectionId);
-            var args =
-                _rcBinaryPath +
-                $" --mode Unattended" +
-                $" --host {_connectionInfo.Host}" +
-                $" --requester-name \"{requesterName}\"" +
-                $" --org-name \"{orgName}\"" +
-                $" --org-id \"{orgId}\"" +
-                $" --session-id \"{sessionId}\"" +
-                $" --access-key \"{accessKey}\"";
+            var args = new[]
+            {
+                "--mode", "Unattended",
+                "--host", ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host)),
+                "--requester-name", ValidateArg(requesterName, nameof(requesterName)),
+                "--org-name", ValidateArg(orgName, nameof(orgName)),
+                "--org-id", ValidateArg(orgId, nameof(orgId)),
+                "--session-id", ValidateArg(sessionId, nameof(sessionId)),
+                "--access-key", ValidateArg(accessKey, nameof(accessKey))
+            };
             StartLinuxDesktopApp(args);
         }
         catch (Exception ex)
@@ -111,15 +114,16 @@ public class AppLauncherLinux : IAppLauncher
     {
         try
         {
-            var args =
-                _rcBinaryPath +
-                $" --mode Unattended" +
-                $" --host {_connectionInfo.Host}" +
-                $" --requester-name \"{requesterName}\"" +
-                $" --org-name \"{orgName}\"" +
-                $" --org-id \"{orgId}\"" +
-                $" --session-id \"{sessionId}\"" +
-                $" --access-key \"{accessKey}\"";
+            var args = new[]
+            {
+                "--mode", "Unattended",
+                "--host", ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host)),
+                "--requester-name", ValidateArg(requesterName, nameof(requesterName)),
+                "--org-name", ValidateArg(orgName, nameof(orgName)),
+                "--org-id", ValidateArg(orgId, nameof(orgId)),
+                "--session-id", ValidateArg(sessionId, nameof(sessionId)),
+                "--access-key", ValidateArg(accessKey, nameof(accessKey))
+            };
             StartLinuxDesktopApp(args);
         }
         catch (Exception ex)
@@ -130,7 +134,7 @@ public class AppLauncherLinux : IAppLauncher
         }
     }
 
-    private int StartLinuxDesktopApp(string args)
+    private int StartLinuxDesktopApp(IEnumerable<string> appArgs)
     {
         var xdisplay = ":0";
         var xauthority = string.Empty;
@@ -178,8 +182,6 @@ public class AppLauncherLinux : IAppLauncher
                     username = whoSplit[0];
                     xdisplay = whoSplit.Last().TrimStart('(').TrimEnd(')');
                     xauthority = $"/home/{username}/.Xauthority";
-                    args = $"-u {username} {args}";
-
                 }
             }
             catch (Exception ex)
@@ -191,17 +193,29 @@ public class AppLauncherLinux : IAppLauncher
         var psi = new ProcessStartInfo()
         {
             FileName = "sudo",
-            Arguments = args
+            UseShellExecute = false
         };
+
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            psi.ArgumentList.Add("-u");
+            psi.ArgumentList.Add(username);
+        }
+
+        psi.ArgumentList.Add(_rcBinaryPath);
+        foreach (var arg in appArgs)
+        {
+            psi.ArgumentList.Add(arg);
+        }
 
         psi.Environment.Add("DISPLAY", xdisplay);
         psi.Environment.Add("XAUTHORITY", xauthority);
         _logger.LogInformation(
-            "Attempting to launch screen caster with username {username}, xauthority {xauthority}, display {display}, and args {args}.",
+            "Attempting to launch screen caster with username {username}, xauthority {xauthority}, display {display}, and binary {binary}.",
             username,
             xauthority,
             xdisplay,
-            args);
+            _rcBinaryPath);
         return Process.Start(psi)?.Id ?? throw new InvalidOperationException("Failed to launch desktop app.");
     }
 
@@ -267,5 +281,20 @@ public class AppLauncherLinux : IAppLauncher
             return Result.Fail<XAuthInfo>($"Error while geting X auth for {xServerProcess}.");
         }
     }
+    private static string ValidateArg(string? value, string paramName)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        if (value.Any(char.IsControl))
+        {
+            throw new ArgumentException($"Argument '{paramName}' contains invalid control characters.", paramName);
+        }
+
+        return value;
+    }
+
     private record XAuthInfo(string XDisplay, string XAuthority);
 }

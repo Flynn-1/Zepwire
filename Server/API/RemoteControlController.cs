@@ -176,19 +176,19 @@ public class RemoteControlController : ControllerBase
             RequireAuthentication = orgConfig.RemoteControlRequiresAuthentication
         };
 
-        _remoteControlSessionCache.AddOrUpdate($"{sessionId}", session, (k, v) =>
-        {
-            v.AgentConnectionId = serviceConnectionId;
-            v.UserConnectionId = HttpContext.Connection.Id;
-            return v;
-        });
-
         var orgNameResult = await _dataService.GetOrganizationNameById(orgId);
 
         if (!orgNameResult.IsSuccess)
         {
             return BadRequest("Failed to resolve organization name.");
         }
+
+        _remoteControlSessionCache.AddOrUpdate($"{sessionId}", session, (k, v) =>
+        {
+            v.AgentConnectionId = serviceConnectionId;
+            v.UserConnectionId = HttpContext.Connection.Id;
+            return v;
+        });
 
         await _agentHub.Clients.Client(serviceConnectionId).RemoteControl(
             sessionId,

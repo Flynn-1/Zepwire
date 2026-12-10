@@ -129,35 +129,10 @@ public class LoginController : ControllerBase
             ? (request.IsMsp ? "MSP Partner Workspace" : "Corporate Workspace")
             : (request.IsMsp ? $"{request.Name.Trim()}'s MSP Organization" : $"{request.Name.Trim()}'s Workspace");
 
-        var newOrg = new Organization
-        {
-            OrganizationName = orgName,
-            IsDefaultOrganization = currentOrgCount == 0,
-            IsMspAccount = request.IsMsp
-        };
-
-        if (dbContext != null)
-        {
-            dbContext.Organizations.Add(newOrg);
-
-            // Add default device group for this tenant
-            var defaultGroup = new DeviceGroup
-            {
-                Name = "Default Group",
-                Organization = newOrg
-            };
-            await dbContext.DeviceGroups.AddAsync(defaultGroup);
-
-            await dbContext.SaveChangesAsync();
-        }
-
-        // The user who provisions their own workspace (MSP or Standard) is the IT Administrator for that tenant.
-        // If this is the first user on the server, they are provisioned as the Root Server Administrator.
         var newUser = new ZepwireUser
         {
             UserName = request.Email.Trim(),
             Email = request.Email.Trim(),
-            OrganizationID = newOrg.ID,
             IsAdministrator = isFirstUser,
             IsServerAdmin = isFirstUser,
             IsRootServerAdmin = isFirstUser,
@@ -170,9 +145,72 @@ public class LoginController : ControllerBase
 
         if (_signInManager != null)
         {
+            var validationErrors = new List<string>();
+            foreach (var validator in _signInManager.UserManager.UserValidators)
+            {
+                var valResult = await validator.ValidateAsync(_signInManager.UserManager, newUser);
+                if (!valResult.Succeeded)
+                {
+                    validationErrors.AddRange(valResult.Errors.Select(e => e.Description));
+                }
+            }
+            foreach (var validator in _signInManager.UserManager.PasswordValidators)
+            {
+                var valResult = await validator.ValidateAsync(_signInManager.UserManager, newUser, request.Password);
+                if (!valResult.Succeeded)
+                {
+                    validationErrors.AddRange(valResult.Errors.Select(e => e.Description));
+                }
+            }
+            if (validationErrors.Count > 0)
+            {
+                return BadRequest(string.Join(", ", validationErrors));
+            }
+        }
+
+        var newOrg = new Organization
+        {
+            OrganizationName = orgName,
+            IsDefaultOrganization = currentOrgCount == 0,
+            IsMspAccount = request.IsMsp
+        };
+
+        DeviceGroup? defaultGroup = null;
+        if (dbContext != null)
+        {
+            dbContext.Organizations.Add(newOrg);
+
+            // Add default device group for this tenant
+            defaultGroup = new DeviceGroup
+            {
+                Name = "Default Group",
+                Organization = newOrg
+            };
+            await dbContext.DeviceGroups.AddAsync(defaultGroup);
+
+            await dbContext.SaveChangesAsync();
+        }
+
+        newUser.OrganizationID = newOrg.ID;
+
+        if (_signInManager != null)
+        {
             var result = await _signInManager.UserManager.CreateAsync(newUser, request.Password);
             if (!result.Succeeded)
             {
+                if (dbContext != null)
+                {
+                    try
+                    {
+                        if (defaultGroup != null)
+                        {
+                            dbContext.DeviceGroups.Remove(defaultGroup);
+                        }
+                        dbContext.Organizations.Remove(newOrg);
+                        await dbContext.SaveChangesAsync();
+                    }
+                    catch { }
+                }
                 return BadRequest(string.Join(", ", result.Errors.Select(e => e.Description)));
             }
 
@@ -190,7 +228,6 @@ public class LoginController : ControllerBase
     }
 
     [HttpPost("Logout")]
-    [HttpGet("Logout")]
     public async Task<IActionResult> Logout()
     {
         if (HttpContext?.User?.Identity?.IsAuthenticated == true)
@@ -734,12 +771,11 @@ public class LoginController : ControllerBase
             return BadRequest("Email is required.");
         }
 
-        var user = await _signInManager.UserManager.FindByEmailAsync(email);
-        // Always return OK to prevent user enumeration.
+        // Always return a constant OK payload to prevent user enumeration.
         return Ok(new
         {
-            name = user?.UserName ?? "User",
-            email = email
+            name = "User",
+            email = email.Trim()
         });
     }
 

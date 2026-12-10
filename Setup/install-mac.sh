@@ -46,15 +46,15 @@ chmod +x "$AGENT_DIR/Zepwire_Agent" 2>/dev/null
 chmod +x "$SERVER_DIR/Zepwire_Server" 2>/dev/null
 
 # Create ConnectionInfo.json with custom server URL and organization ID
-HOST_VAL="$ZEPWIRE_HOST"
-ORG_VAL="$ZEPWIRE_ORG"
+HOST_VAL="${ZEPWIRE_HOST:-}"
+ORG_VAL="${ZEPWIRE_ORG:-}"
 
 # If not set via env variables, ask interactively (if stdin is a tty)
 if [ -z "$HOST_VAL" ]; then
   if [ -t 0 ]; then
-    read -p "Enter Zepwire Server URL [http://localhost:5000]: " HOST_VAL
+    read -p "Enter Zepwire Server URL [https://localhost:5000]: " HOST_VAL
   fi
-  HOST_VAL=${HOST_VAL:-http://localhost:5000}
+  HOST_VAL=${HOST_VAL:-https://localhost:5000}
 fi
 
 if [ -z "$ORG_VAL" ]; then
@@ -92,26 +92,35 @@ fi
 
 ORG_VAL=${ORG_VAL:-0}
 
+json_escape() {
+  printf '%s' "$1" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+ESC_DEVICE_ID=$(json_escape "$DEVICE_ID")
+ESC_HOST_VAL=$(json_escape "$HOST_VAL")
+ESC_ORG_VAL=$(json_escape "$ORG_VAL")
+ESC_EXISTING_TOKEN=$(json_escape "$EXISTING_TOKEN")
+
 # Create and secure /Library/Application Support/Zepwire persistent keystore
 mkdir -p "/Library/Application Support/Zepwire"
 chmod 755 "/Library/Application Support/Zepwire"
 
 cat <<EOF > "/Library/Application Support/Zepwire/identity.json"
 {
-  "DeviceID": "$DEVICE_ID",
-  "Host": "$HOST_VAL",
-  "OrganizationID": "$ORG_VAL",
-  "ServerVerificationToken": "$EXISTING_TOKEN"
+  "DeviceID": "$ESC_DEVICE_ID",
+  "Host": "$ESC_HOST_VAL",
+  "OrganizationID": "$ESC_ORG_VAL",
+  "ServerVerificationToken": "$ESC_EXISTING_TOKEN"
 }
 EOF
 chmod 600 "/Library/Application Support/Zepwire/identity.json"
 
 cat <<EOF > "$AGENT_DIR/ConnectionInfo.json"
 {
-  "DeviceID": "$DEVICE_ID",
-  "Host": "$HOST_VAL",
-  "OrganizationID": "$ORG_VAL",
-  "ServerVerificationToken": "$EXISTING_TOKEN"
+  "DeviceID": "$ESC_DEVICE_ID",
+  "Host": "$ESC_HOST_VAL",
+  "OrganizationID": "$ESC_ORG_VAL",
+  "ServerVerificationToken": "$ESC_EXISTING_TOKEN"
 }
 EOF
 chmod 600 "$AGENT_DIR/ConnectionInfo.json"

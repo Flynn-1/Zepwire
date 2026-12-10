@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -18,8 +19,10 @@ namespace Zepwire.Desktop.Mac.Services;
 public class FileTransferServiceMac : IFileTransferService
 {
     private static readonly ConcurrentDictionary<string, FileTransferWindow> _fileTransferWindows = new();
-    private static readonly ConcurrentDictionary<string, FileStream> _partialTransfers = new();
+    private static readonly ConcurrentDictionary<string, PartialTransfer> _partialTransfers = new();
     private static readonly SemaphoreSlim _writeLock = new(1, 1);
+    private const long MaxFileTransferBytes = 1L * 1024 * 1024 * 1024;
+    private static readonly TimeSpan PartialTransferTimeout = TimeSpan.FromMinutes(15);
     private static volatile bool _messageBoxPending;
     private readonly IViewModelFactory _viewModelFactory;
     private readonly IUiDispatcher _dispatcher;
@@ -38,6 +41,9 @@ public class FileTransferServiceMac : IFileTransferService
         _logger = logger;
     }
 
+    [DllImport("libc", SetLastError = true)]
+    private static extern uint geteuid();
+
     public string GetBaseDirectory()
     {
         var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -45,7 +51,41 @@ public class FileTransferServiceMac : IFileTransferService
         {
             return desktopDir;
         }
-        return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "RemoteControl")).FullName;
+
+        string fallbackDir;
+        if (geteuid() == 0)
+        {
+            fallbackDir = "/Library/Application Support/Zepwire/Shared";
+        }
+        else
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                localAppData = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            }
+            fallbackDir = Path.Combine(localAppData, "Zepwire", "Shared");
+        }
+
+        var dirInfo = !OperatingSystem.IsWindows()
+            ? Directory.CreateDirectory(
+                fallbackDir,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute)
+            : Directory.CreateDirectory(fallbackDir);
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(
+                    dirInfo.FullName,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not enforce 0700 permissions on {Directory}.", dirInfo.FullName);
+            }
+        }
+        return dirInfo.FullName;
     }
 
     public void OpenFileTransferWindow(IViewer viewer)
@@ -74,14 +114,31 @@ public class FileTransferServiceMac : IFileTransferService
 
     public async Task ReceiveFile(byte[] buffer, string fileName, string messageId, bool endOfFile, bool startOfFile)
     {
+        var transferCompleted = false;
         try
         {
             await _writeLock.WaitAsync();
-            var baseDir = Path.GetFullPath(GetBaseDirectory())
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            CleanupStalePartialTransfers();
+
+            var rawBaseDir = Path.GetFullPath(GetBaseDirectory())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var baseDirInfo = new DirectoryInfo(rawBaseDir);
+            if (!baseDirInfo.Exists ||
+                baseDirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                baseDirInfo.LinkTarget is not null)
+            {
+                _logger.LogWarning("Rejected unsafe base directory for file transfer: {BaseDir}", rawBaseDir);
+                return;
+            }
+            var baseDir = rawBaseDir + Path.DirectorySeparatorChar;
 
             if (startOfFile)
             {
+                if (_partialTransfers.TryRemove(messageId, out var existing))
+                {
+                    await existing.Stream.DisposeAsync();
+                }
+
                 var safeFileName = Path.GetFileName(fileName);
                 if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName is "." or "..")
                 {
@@ -89,45 +146,82 @@ public class FileTransferServiceMac : IFileTransferService
                     return;
                 }
 
-                var filePath = Path.GetFullPath(Path.Combine(baseDir, safeFileName));
-                if (!filePath.StartsWith(baseDir, StringComparison.Ordinal))
+                var initialPath = Path.GetFullPath(Path.Combine(baseDir, safeFileName));
+                if (!initialPath.StartsWith(baseDir, StringComparison.Ordinal))
                 {
                     _logger.LogWarning("Rejected file transfer path traversal attempt: {FileName}", fileName);
                     return;
                 }
 
-                if (File.Exists(filePath))
+                FileStream? fs = null;
+                var ext = Path.GetExtension(safeFileName);
+                var fileWithoutExt = Path.GetFileNameWithoutExtension(safeFileName);
+                const int maxAttempts = 10000;
+                for (var count = 0; count < maxAttempts; count++)
                 {
-                    var count = 0;
-                    var ext = Path.GetExtension(safeFileName);
-                    var fileWithoutExt = Path.GetFileNameWithoutExtension(safeFileName);
-                    while (File.Exists(filePath))
+                    var candidateName = count == 0 ? safeFileName : $"{fileWithoutExt}-{count - 1}{ext}";
+                    var candidatePath = Path.GetFullPath(Path.Combine(baseDir, candidateName));
+                    if (!candidatePath.StartsWith(baseDir, StringComparison.Ordinal))
                     {
-                        filePath = Path.GetFullPath(Path.Combine(baseDir, $"{fileWithoutExt}-{count}{ext}"));
-                        if (!filePath.StartsWith(baseDir, StringComparison.Ordinal))
-                        {
-                            return;
-                        }
-                        count++;
+                        return;
+                    }
+
+                    var candidateInfo = new FileInfo(candidatePath);
+                    if (candidateInfo.Attributes != (FileAttributes)(-1) &&
+                        (candidateInfo.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                         candidateInfo.LinkTarget is not null))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        fs = new FileStream(candidatePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        break;
+                    }
+                    catch (IOException) when (File.Exists(candidatePath) || Directory.Exists(candidatePath))
+                    {
+                        // Collision; try next unique suffix.
                     }
                 }
 
-                using (File.Create(filePath)) { }
-                var fs = new FileStream(filePath, FileMode.OpenOrCreate);
-                _partialTransfers.AddOrUpdate(messageId, fs, (k, v) => fs);
+                if (fs is null)
+                {
+                    _logger.LogWarning("Could not allocate unique file name for transfer: {FileName}", safeFileName);
+                    return;
+                }
+
+                _partialTransfers.AddOrUpdate(messageId, new PartialTransfer(fs), (k, v) => new PartialTransfer(fs));
             }
 
-            if (_partialTransfers.TryGetValue(messageId, out var stream))
+            if (!_partialTransfers.TryGetValue(messageId, out var transfer))
             {
-                if (buffer?.Length > 0)
+                _logger.LogWarning("Received file chunk for unknown or expired transfer {MessageId}.", messageId);
+                return;
+            }
+
+            if (buffer?.Length > 0)
+            {
+                if (transfer.BytesWritten + buffer.Length > MaxFileTransferBytes)
                 {
-                    await stream.WriteAsync(buffer, 0, buffer.Length);
-                }
-                if (endOfFile)
-                {
-                    stream.Close();
+                    _logger.LogWarning("Rejected file transfer {MessageId}: exceeded max size of {MaxBytes} bytes.", messageId, MaxFileTransferBytes);
                     _partialTransfers.TryRemove(messageId, out _);
+                    var partialPath = transfer.Stream.Name;
+                    await transfer.Stream.DisposeAsync();
+                    try { File.Delete(partialPath); } catch { }
+                    return;
                 }
+
+                await transfer.Stream.WriteAsync(buffer, 0, buffer.Length);
+                transfer.BytesWritten += buffer.Length;
+                transfer.LastActivityUtc = DateTimeOffset.UtcNow;
+            }
+
+            if (endOfFile)
+            {
+                await transfer.Stream.DisposeAsync();
+                _partialTransfers.TryRemove(messageId, out _);
+                transferCompleted = true;
             }
         }
         catch (Exception ex)
@@ -137,7 +231,7 @@ public class FileTransferServiceMac : IFileTransferService
         finally
         {
             _writeLock.Release();
-            if (endOfFile)
+            if (transferCompleted)
             {
                 // We're currently in the context of an RPC call from the
                 // SignalR hub. We must NOT block it, which would prevent
@@ -145,6 +239,27 @@ public class FileTransferServiceMac : IFileTransferService
                 ShowTransferComplete().Forget();
             }
         }
+    }
+
+    private void CleanupStalePartialTransfers()
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var kvp in _partialTransfers)
+        {
+            if (now - kvp.Value.LastActivityUtc > PartialTransferTimeout &&
+                _partialTransfers.TryRemove(kvp.Key, out var stale))
+            {
+                _logger.LogWarning("Cleaning up stale partial transfer {MessageId}.", kvp.Key);
+                try { stale.Stream.Dispose(); } catch { }
+            }
+        }
+    }
+
+    private sealed class PartialTransfer(FileStream stream)
+    {
+        public FileStream Stream { get; } = stream;
+        public DateTimeOffset LastActivityUtc { get; set; } = DateTimeOffset.UtcNow;
+        public long BytesWritten { get; set; }
     }
 
     public async Task UploadFile(

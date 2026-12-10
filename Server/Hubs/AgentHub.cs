@@ -219,6 +219,18 @@ public class AgentHub : Hub<IAgentHubClient>
                         await _messenger.Send(message, connection.ConnectionId);
                     }
                 }
+                else
+                {
+                    _logger.LogWarning("Rejecting AgentHub connection for device {DeviceId}: invalid or missing verification token.", deviceId);
+                    Context.Abort();
+                    return;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(token))
+            {
+                _logger.LogWarning("Rejecting AgentHub connection for unknown device {DeviceId}: verification token provided.", deviceId);
+                Context.Abort();
+                return;
             }
         }
 
@@ -242,6 +254,39 @@ public class AgentHub : Hub<IAgentHubClient>
         }
     }
 
+    private bool IsAuthorizedCircuitConnection(string? connectionId)
+    {
+        if (Device is null || string.IsNullOrWhiteSpace(connectionId))
+        {
+            return false;
+        }
+
+        if (_circuitManager.TryGetConnection(connectionId, out var circuitConn) && circuitConn.User != null)
+        {
+            return circuitConn.User.IsServerAdmin ||
+                   string.Equals(circuitConn.User.OrganizationID, Device.OrganizationID, StringComparison.Ordinal);
+        }
+
+        return false;
+    }
+
+    private bool IsAuthorizedViewerConnection(string? connectionId)
+    {
+        if (Device is null || string.IsNullOrWhiteSpace(connectionId))
+        {
+            return false;
+        }
+
+        if (IsAuthorizedCircuitConnection(connectionId))
+        {
+            return true;
+        }
+
+        return _remoteControlSessions.Sessions.Any(s =>
+            s.AgentConnectionId == Context.ConnectionId &&
+            s.ViewerList.Contains(connectionId));
+    }
+
     public async Task Chat(string messageText, bool disconnected, string browserConnectionId)
     {
         if (Device is null)
@@ -251,11 +296,21 @@ public class AgentHub : Hub<IAgentHubClient>
 
         if (_circuitManager.TryGetConnection(browserConnectionId, out _))
         {
+            if (!IsAuthorizedCircuitConnection(browserConnectionId))
+            {
+                _logger.LogWarning("Rejected Chat from device {DeviceId} to unauthorized circuit {ConnectionId}.", Device.ID, browserConnectionId);
+                return;
+            }
             var message = new ChatReceivedMessage(Device.ID, $"{Device.DeviceName}", messageText, disconnected);
             await _messenger.Send(message, browserConnectionId);
         }
         else
         {
+            if (!IsAuthorizedViewerConnection(browserConnectionId))
+            {
+                _logger.LogWarning("Rejected Chat from device {DeviceId} to unauthorized viewer {ConnectionId}.", Device.ID, browserConnectionId);
+                return;
+            }
             // Forward to ViewerHub connection (React client)
             await _viewerHubContext.Clients.Client(browserConnectionId).SendAsync("ChatReceived", Device.ID, $"{Device.DeviceName}", messageText, disconnected);
         }
@@ -372,6 +427,31 @@ public class AgentHub : Hub<IAgentHubClient>
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDb>();
                 var existingDevice = await db.Devices.FindAsync(device.ID);
+
+                // Also resolve by hardware deduplication (SerialNumber or DeviceName+Manufacturer)
+                // within the target OrganizationID so an attacker cannot bypass token verification
+                // by supplying a new Device.ID.
+                if (existingDevice is null && !string.IsNullOrWhiteSpace(device.OrganizationID))
+                {
+                    if (!string.IsNullOrWhiteSpace(device.SerialNumber) &&
+                        device.SerialNumber.ToUpper() != "TO BE FILLED BY O.E.M." &&
+                        device.SerialNumber.ToUpper() != "DEFAULT STRING")
+                    {
+                        existingDevice = await db.Devices.FirstOrDefaultAsync(d =>
+                            d.OrganizationID == device.OrganizationID &&
+                            d.SerialNumber == device.SerialNumber);
+                    }
+
+                    if (existingDevice is null && !string.IsNullOrWhiteSpace(device.DeviceName))
+                    {
+                        existingDevice = await db.Devices.FirstOrDefaultAsync(d =>
+                            d.OrganizationID == device.OrganizationID &&
+                            d.DeviceName != null &&
+                            d.DeviceName.ToLower() == device.DeviceName.ToLower() &&
+                            d.Manufacturer == device.Manufacturer);
+                    }
+                }
+
                 if (existingDevice != null)
                 {
                     // 1. Enforce Organization Tenant Isolation: device cannot omit or alter organization
@@ -385,25 +465,12 @@ public class AgentHub : Hub<IAgentHubClient>
                         }
                     }
 
-                    // 2. Enforce Device Verification Token: validate possession of secret token
-                    if (!string.IsNullOrEmpty(existingDevice.ServerVerificationToken))
+                    // 2. Enforce Device Verification Token: always validate possession of secret token
+                    // (rejects null/empty stored tokens as well as empty or mismatched provided tokens).
+                    if (!FixedTimeTokenEquals(existingDevice.ServerVerificationToken, verificationToken))
                     {
-                        if (string.IsNullOrEmpty(verificationToken) || 
-                            !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
-                                System.Text.Encoding.UTF8.GetBytes(existingDevice.ServerVerificationToken), 
-                                System.Text.Encoding.UTF8.GetBytes(verificationToken)))
-                        {
-                            _logger.LogWarning("Rejecting DeviceCameOnline for device {DeviceId}: Invalid verification token.", device.ID);
-                            return new DeviceRegistrationResult { IsSuccess = false, Reason = "Invalid device verification token." };
-                        }
-                    }
-                    else if (!string.IsNullOrEmpty(verificationToken))
-                    {
-                        // SAFE ZERO-DOWNTIME ENROLLMENT:
-                        // First-time token establishment during initial reconnect of existing enrolled devices
-                        _logger.LogInformation("Establishing initial ServerVerificationToken for device {DeviceId}.", device.ID);
-                        existingDevice.ServerVerificationToken = verificationToken;
-                        await db.SaveChangesAsync();
+                        _logger.LogWarning("Rejecting DeviceCameOnline for device {DeviceId}: Invalid verification token.", device.ID);
+                        return new DeviceRegistrationResult { IsSuccess = false, Reason = "Invalid device verification token." };
                     }
                 }
             }
@@ -654,21 +721,21 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public Task DisplayMessage(string consoleMessage, string popupMessage, string className, string requesterId)
     {
-        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
+        if (!EnsureAuthenticatedDevice() || !IsAuthorizedCircuitConnection(requesterId)) return Task.CompletedTask;
         var message = new DisplayNotificationMessage(consoleMessage, popupMessage, className);
         return _messenger.Send(message, requesterId);
     }
 
     public Task DownloadFile(string fileID, string requesterId)
     {
-        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
+        if (!EnsureAuthenticatedDevice() || !IsAuthorizedCircuitConnection(requesterId)) return Task.CompletedTask;
         var message = new DownloadFileMessage(fileID);
         return _messenger.Send(message, requesterId);
     }
 
     public Task DownloadFileProgress(int progressPercent, string requesterId)
     {
-        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
+        if (!EnsureAuthenticatedDevice() || !IsAuthorizedCircuitConnection(requesterId)) return Task.CompletedTask;
         var message = new DownloadFileProgressMessage(progressPercent);
         return _messenger.Send(message, requesterId);
     }
@@ -1193,13 +1260,15 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public Task SendConnectionFailedToViewers(List<string> viewerIDs)
     {
-        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
-        return _viewerHubContext.Clients.Clients(viewerIDs).SendAsync("ConnectionFailed");
+        if (!EnsureAuthenticatedDevice() || viewerIDs is null || viewerIDs.Count == 0) return Task.CompletedTask;
+        var authorizedViewers = viewerIDs.Where(IsAuthorizedViewerConnection).ToList();
+        if (authorizedViewers.Count == 0) return Task.CompletedTask;
+        return _viewerHubContext.Clients.Clients(authorizedViewers).SendAsync("ConnectionFailed");
     }
 
     public Task SendLogs(string logChunk, string requesterConnectionId)
     {
-        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
+        if (!EnsureAuthenticatedDevice() || !IsAuthorizedCircuitConnection(requesterConnectionId)) return Task.CompletedTask;
         var message = new ReceiveLogsMessage(logChunk);
         return _messenger.Send(message, requesterConnectionId);
     }
@@ -1228,26 +1297,26 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public Task TransferCompleted(string transferId, string requesterId)
     {
-        if (!EnsureAuthenticatedDevice()) return Task.CompletedTask;
+        if (!EnsureAuthenticatedDevice() || !IsAuthorizedCircuitConnection(requesterId)) return Task.CompletedTask;
         var message = new TransferCompleteMessage(transferId);
         return _messenger.Send(message, requesterId);
     }
 
     public async Task TerminalDataReceived(string sessionId, string viewerConnectionId, string base64Data)
     {
-        if (!EnsureAuthenticatedDevice()) return;
+        if (!EnsureAuthenticatedDevice() || !IsAuthorizedViewerConnection(viewerConnectionId)) return;
         await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalDataReceived", base64Data);
     }
 
     public async Task TerminalSessionEnded(string sessionId, string viewerConnectionId)
     {
-        if (!EnsureAuthenticatedDevice()) return;
+        if (!EnsureAuthenticatedDevice() || !IsAuthorizedViewerConnection(viewerConnectionId)) return;
         await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalSessionEnded");
     }
 
     public async Task TerminalOutputForConnection(string viewerConnectionId, string text, string className)
     {
-        if (!EnsureAuthenticatedDevice()) return;
+        if (!EnsureAuthenticatedDevice() || !IsAuthorizedViewerConnection(viewerConnectionId)) return;
         try
         {
             await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalOutput", text, className);

@@ -475,17 +475,8 @@ else
 // In-process memory cache for short-lived RTC signaling payloads
 services.AddMemoryCache();
 
-// Configure Kestrel and FormOptions body size limit to match AppConstants.MaxUploadFileSize (2 GB)
-builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
-{
-    options.MultipartBodyLengthLimit = Zepwire.Shared.AppConstants.MaxUploadFileSize;
-    options.ValueLengthLimit = int.MaxValue;
-    options.MultipartHeadersLengthLimit = int.MaxValue;
-});
-builder.WebHost.ConfigureKestrel(serverOptions =>
-{
-    serverOptions.Limits.MaxRequestBodySize = Zepwire.Shared.AppConstants.MaxUploadFileSize;
-});
+// Global Kestrel MaxRequestBodySize (30 MB) and FormOptions remain at framework defaults;
+// dedicated upload endpoints apply explicit [RequestSizeLimit] / [RequestFormLimits].
 
 services.AddRateLimiter(options =>
 {
@@ -958,9 +949,9 @@ app.Use(async (context, next) =>
     }
 });
 
+app.UseCors("TrustedOriginPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseCors("TrustedOriginPolicy");
 
 app.UseAntiforgery();
 
@@ -1030,7 +1021,7 @@ void ConfigureStaticFiles()
     app.UseStaticFiles(new StaticFileOptions()
     {
         ContentTypeProvider = provider,
-        ServeUnknownFileTypes = true
+        ServeUnknownFileTypes = false
     });
 
     // Needed for Let's Encrypt.

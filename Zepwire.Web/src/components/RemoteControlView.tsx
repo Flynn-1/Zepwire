@@ -152,6 +152,7 @@ export default function RemoteControlView() {
         src={iframeSrc}
         className="flex-1 w-full h-full border-none bg-black"
         title="Remote Control Session"
+        sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups"
         allow="clipboard-read; clipboard-write; fullscreen"
       />
     </div>

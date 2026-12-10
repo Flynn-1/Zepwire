@@ -249,7 +249,7 @@ internal class UiDispatcher : IUiDispatcher
         try
         {
             var args = Environment.GetCommandLineArgs();
-            var argString = string.Join(" ", args);
+            var argString = RedactSensitiveArgs(args);
             _logger.LogInformation("Starting dispatcher in unattended mode with args: [{args}].", argString);
 
             // macOS Cocoa requires NSApp to be initialized on the main thread!
@@ -302,5 +302,43 @@ internal class UiDispatcher : IUiDispatcher
         _currentApp = app;
         _appReadyTcs.TrySetResult();
         app.Run(_appCts.Token);
+    }
+
+    private static string RedactSensitiveArgs(string[] args)
+    {
+        var redacted = new string[args.Length];
+        var redactNext = false;
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (redactNext)
+            {
+                redacted[i] = "[REDACTED]";
+                redactNext = false;
+                continue;
+            }
+
+            if (arg.Equals("-a", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--access-key", StringComparison.OrdinalIgnoreCase))
+            {
+                redacted[i] = arg;
+                redactNext = true;
+            }
+            else if (arg.StartsWith("--access-key=", StringComparison.OrdinalIgnoreCase))
+            {
+                redacted[i] = "--access-key=[REDACTED]";
+            }
+            else if (arg.StartsWith("-a=", StringComparison.OrdinalIgnoreCase))
+            {
+                redacted[i] = "-a=[REDACTED]";
+            }
+            else
+            {
+                redacted[i] = arg;
+            }
+        }
+
+        return string.Join(" ", redacted);
     }
 }

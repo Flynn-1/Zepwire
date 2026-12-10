@@ -213,7 +213,7 @@ public class ExternalScriptingShell : IExternalScriptingShell
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true
             };
-            psi.ArgumentList.Add("-m");
+            psi.ArgumentList.Add("-");
             psi.ArgumentList.Add(targetUser);
             psi.ArgumentList.Add("-c");
             psi.ArgumentList.Add(shellProcessName);

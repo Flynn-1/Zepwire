@@ -19,6 +19,7 @@ public class WebhookEndpoint
     [MaxLength(100)]
     public string? Name { get; set; }
 
+    [JsonIgnore]
     [MaxLength(1000)]
     public string? SecretToken { get; set; }
 

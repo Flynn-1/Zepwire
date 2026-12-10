@@ -1757,10 +1757,16 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 return;
             }
 
-            _logger.LogInformation("Starting single patch upgrade for {patchId} (Type: {patchType}).", patchId, patchType);
+            var cleanPatchId = patchId;
+            if (!OperatingSystem.IsWindows() || !patchType.Equals("OS", StringComparison.OrdinalIgnoreCase))
+            {
+                cleanPatchId = ValidatePatchId(patchId);
+            }
+
+            _logger.LogInformation("Starting single patch upgrade for {patchId} (Type: {patchType}).", cleanPatchId, patchType);
             if (_hubConnection != null)
             {
-                await _hubConnection.SendAsync("ReportPatchProgress", $"Upgrading {patchId}...", 10).ConfigureAwait(false);
+                await _hubConnection.SendAsync("ReportPatchProgress", $"Upgrading {cleanPatchId}...", 10).ConfigureAwait(false);
             }
 
             var startInfo = new System.Diagnostics.ProcessStartInfo
@@ -1786,7 +1792,12 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 else
                 {
                     startInfo.FileName = _wingetService.ResolveWingetPath();
-                    startInfo.Arguments = $"upgrade --id \"{patchId}\" --silent --accept-package-agreements --accept-source-agreements";
+                    startInfo.ArgumentList.Add("upgrade");
+                    startInfo.ArgumentList.Add("--id");
+                    startInfo.ArgumentList.Add(cleanPatchId);
+                    startInfo.ArgumentList.Add("--silent");
+                    startInfo.ArgumentList.Add("--accept-package-agreements");
+                    startInfo.ArgumentList.Add("--accept-source-agreements");
                 }
             }
             else if (OperatingSystem.IsLinux())
@@ -1794,29 +1805,35 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 if (System.IO.File.Exists("/usr/bin/apt-get"))
                 {
                     startInfo.FileName = "sudo";
-                    startInfo.Arguments = $"apt-get install --only-upgrade -y \"{patchId}\"";
+                    startInfo.ArgumentList.Add("apt-get");
+                    startInfo.ArgumentList.Add("install");
+                    startInfo.ArgumentList.Add("--only-upgrade");
+                    startInfo.ArgumentList.Add("-y");
+                    startInfo.ArgumentList.Add(cleanPatchId);
                 }
                 else if (System.IO.File.Exists("/usr/bin/yum"))
                 {
                     startInfo.FileName = "sudo";
-                    startInfo.Arguments = $"yum update -y \"{patchId}\"";
+                    startInfo.ArgumentList.Add("yum");
+                    startInfo.ArgumentList.Add("update");
+                    startInfo.ArgumentList.Add("-y");
+                    startInfo.ArgumentList.Add(cleanPatchId);
                 }
                 else
                 {
                     startInfo.FileName = "echo";
-                    startInfo.Arguments = "No supported package manager found";
                 }
             }
             else if (OperatingSystem.IsMacOS())
             {
                 var brewPath = System.IO.File.Exists("/opt/homebrew/bin/brew") ? "/opt/homebrew/bin/brew" : "/usr/local/bin/brew";
                 startInfo.FileName = brewPath;
-                startInfo.Arguments = $"upgrade \"{patchId}\"";
+                startInfo.ArgumentList.Add("upgrade");
+                startInfo.ArgumentList.Add(cleanPatchId);
             }
             else
             {
                 startInfo.FileName = "echo";
-                startInfo.Arguments = "Platform not supported";
             }
 
             if (!string.IsNullOrEmpty(startInfo.FileName) && startInfo.FileName != "echo")
@@ -2380,6 +2397,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 return;
             }
 
+            if (string.IsNullOrWhiteSpace(serviceName) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(serviceName, @"^[A-Za-z0-9_.@\- ]+$") ||
+                serviceName.TrimStart().StartsWith('-'))
+            {
+                throw new ArgumentException("Invalid service name.", nameof(serviceName));
+            }
+
             var resultMsg = "Success";
             var success = true;
 
@@ -2441,11 +2465,14 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     "restart" => "restart",
                     _ => "status"
                 };
-                var psi = new System.Diagnostics.ProcessStartInfo("systemctl", $"{verb} {serviceName}")
+                var psi = new System.Diagnostics.ProcessStartInfo
                 {
+                    FileName = "systemctl",
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add(verb);
+                psi.ArgumentList.Add(serviceName);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 proc?.WaitForExit(10000);
                 success = proc?.ExitCode == 0;
@@ -2458,11 +2485,14 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     "stop" => "stop",
                     _ => "list"
                 };
-                var psi = new System.Diagnostics.ProcessStartInfo("launchctl", $"{verb} {serviceName}")
+                var psi = new System.Diagnostics.ProcessStartInfo
                 {
+                    FileName = "launchctl",
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add(verb);
+                psi.ArgumentList.Add(serviceName);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 proc?.WaitForExit(10000);
                 success = proc?.ExitCode == 0;
@@ -3019,6 +3049,10 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
         try
         {
+            var pathComparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+
             // Path.GetFullPath resolves ".." segments; if the resolved path
             // differs in a way that escapes the original root, reject it.
             var fullPath = Path.GetFullPath(path);
@@ -3030,7 +3064,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
             // Reject traversal that hops above the volume root (e.g. a path
             // that normalizes to a different drive/root than it claims).
-            if (!fullPath.StartsWith(root, StringComparison.Ordinal))
+            if (!fullPath.StartsWith(root, pathComparison))
             {
                 return false;
             }
@@ -3041,6 +3075,77 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             foreach (var segment in segments)
             {
                 if (segment == "..")
+                {
+                    return false;
+                }
+            }
+
+            // Block Zepwire's own identity/secret paths and sensitive OS credential files.
+            var normalizedFullPath = fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            static bool IsSameOrSubpath(string candidate, string blockedPath, StringComparison comparison)
+            {
+                var normalizedBlocked = Path.GetFullPath(blockedPath)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                return candidate.Equals(normalizedBlocked, comparison) ||
+                       candidate.StartsWith(normalizedBlocked + Path.DirectorySeparatorChar, comparison);
+            }
+
+            var baseDir = AppContext.BaseDirectory;
+            if (!string.IsNullOrEmpty(baseDir))
+            {
+                var parentDir = Path.GetDirectoryName(normalizedFullPath) ?? string.Empty;
+                var fileName = Path.GetFileName(normalizedFullPath);
+                if (IsSameOrSubpath(parentDir, baseDir, pathComparison) &&
+                    fileName.StartsWith("identity.", pathComparison))
+                {
+                    return false;
+                }
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                var commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                if (!string.IsNullOrEmpty(commonAppData) &&
+                    IsSameOrSubpath(normalizedFullPath, Path.Combine(commonAppData, "Zepwire"), pathComparison))
+                {
+                    return false;
+                }
+
+                var programData = Environment.ExpandEnvironmentVariables("%ProgramData%");
+                if (!string.IsNullOrEmpty(programData) && !programData.Contains('%') &&
+                    IsSameOrSubpath(normalizedFullPath, Path.Combine(programData, "Zepwire"), pathComparison))
+                {
+                    return false;
+                }
+
+                var systemDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
+                if (!string.IsNullOrEmpty(systemDir))
+                {
+                    var configDir = Path.Combine(systemDir, "config");
+                    var regBackDir = Path.Combine(configDir, "RegBack");
+                    var fileName = Path.GetFileName(normalizedFullPath);
+                    var parentDir = Path.GetDirectoryName(normalizedFullPath) ?? string.Empty;
+                    bool inConfigDir = IsSameOrSubpath(parentDir, configDir, pathComparison) ||
+                                       IsSameOrSubpath(parentDir, regBackDir, pathComparison);
+                    if (inConfigDir &&
+                        (fileName.Equals("SAM", pathComparison) ||
+                         fileName.StartsWith("SAM.", pathComparison) ||
+                         fileName.Equals("SYSTEM", pathComparison) ||
+                         fileName.StartsWith("SYSTEM.", pathComparison) ||
+                         fileName.Equals("SECURITY", pathComparison) ||
+                         fileName.StartsWith("SECURITY.", pathComparison)))
+                    {
+                        return false;
+                    }
+                }
+            }
+            else
+            {
+                if (IsSameOrSubpath(normalizedFullPath, "/etc/zepwire", pathComparison) ||
+                    normalizedFullPath.Equals("/etc/shadow", pathComparison) ||
+                    normalizedFullPath.Equals("/etc/shadow-", pathComparison) ||
+                    normalizedFullPath.Equals("/etc/gshadow", pathComparison) ||
+                    normalizedFullPath.Equals("/etc/gshadow-", pathComparison))
                 {
                     return false;
                 }
@@ -4863,15 +4968,18 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
 
             if (OperatingSystem.IsWindows())
             {
+                var cleanTaskPath = ValidateScheduledTaskValue(taskPath, nameof(taskPath), allowSpacesAndSlashes: true);
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "schtasks.exe",
-                    Arguments = $"/run /tn \"{taskPath.Trim()}\"",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("/run");
+                psi.ArgumentList.Add("/tn");
+                psi.ArgumentList.Add(cleanTaskPath);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
@@ -4879,26 +4987,28 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
                     var stderr = proc.StandardError.ReadToEnd();
                     proc.WaitForExit(8000);
                     success = proc.ExitCode == 0;
-                    message = success ? $"Task '{taskPath}' triggered successfully." : (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr);
+                    message = success ? $"Task '{cleanTaskPath}' triggered successfully." : (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr);
                 }
             }
             else if (OperatingSystem.IsLinux())
             {
+                var cleanTaskPath = ValidateScheduledTaskValue(taskPath, nameof(taskPath), allowSpacesAndSlashes: false);
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "systemctl",
-                    Arguments = $"start {taskPath.Trim()}",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("start");
+                psi.ArgumentList.Add(cleanTaskPath);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
                     proc.WaitForExit(5000);
                     success = proc.ExitCode == 0;
-                    message = success ? $"Unit '{taskPath}' started." : "Failed to start unit.";
+                    message = success ? $"Unit '{cleanTaskPath}' started." : "Failed to start unit.";
                 }
             }
 
@@ -4925,16 +5035,20 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
 
             if (OperatingSystem.IsWindows())
             {
+                var cleanTaskPath = ValidateScheduledTaskValue(taskPath, nameof(taskPath), allowSpacesAndSlashes: true);
                 var flag = enable ? "/enable" : "/disable";
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "schtasks.exe",
-                    Arguments = $"/change /tn \"{taskPath.Trim()}\" {flag}",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("/change");
+                psi.ArgumentList.Add("/tn");
+                psi.ArgumentList.Add(cleanTaskPath);
+                psi.ArgumentList.Add(flag);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
@@ -4942,27 +5056,29 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
                     var stderr = proc.StandardError.ReadToEnd();
                     proc.WaitForExit(8000);
                     success = proc.ExitCode == 0;
-                    message = success ? $"Task '{taskPath}' was {(enable ? "enabled" : "disabled")}." : (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr);
+                    message = success ? $"Task '{cleanTaskPath}' was {(enable ? "enabled" : "disabled")}." : (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr);
                 }
             }
             else if (OperatingSystem.IsLinux())
             {
+                var cleanTaskPath = ValidateScheduledTaskValue(taskPath, nameof(taskPath), allowSpacesAndSlashes: false);
                 var verb = enable ? "enable" : "disable";
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "systemctl",
-                    Arguments = $"{verb} {taskPath.Trim()}",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add(verb);
+                psi.ArgumentList.Add(cleanTaskPath);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
                     proc.WaitForExit(5000);
                     success = proc.ExitCode == 0;
-                    message = success ? $"Unit '{taskPath}' was {(enable ? "enabled" : "disabled")}." : "Failed to change unit state.";
+                    message = success ? $"Unit '{cleanTaskPath}' was {(enable ? "enabled" : "disabled")}." : "Failed to change unit state.";
                 }
             }
 
@@ -4989,15 +5105,19 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
 
             if (OperatingSystem.IsWindows())
             {
+                var cleanTaskPath = ValidateScheduledTaskValue(taskPath, nameof(taskPath), allowSpacesAndSlashes: true);
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "schtasks.exe",
-                    Arguments = $"/delete /tn \"{taskPath.Trim()}\" /f",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("/delete");
+                psi.ArgumentList.Add("/tn");
+                psi.ArgumentList.Add(cleanTaskPath);
+                psi.ArgumentList.Add("/f");
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
@@ -5005,7 +5125,7 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
                     var stderr = proc.StandardError.ReadToEnd();
                     proc.WaitForExit(8000);
                     success = proc.ExitCode == 0;
-                    message = success ? $"Task '{taskPath}' was deleted." : (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr);
+                    message = success ? $"Task '{cleanTaskPath}' was deleted." : (string.IsNullOrWhiteSpace(stderr) ? stdout : stderr);
                 }
             }
 
@@ -5032,9 +5152,14 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
 
             if (OperatingSystem.IsWindows())
             {
-                var cleanName = taskName.Trim().Replace("\"", "");
-                var cleanPath = actionPath.Trim().Replace("\"", "");
+                var cleanName = ValidateScheduledTaskValue(taskName, nameof(taskName), allowSpacesAndSlashes: true);
+                var cleanPath = ValidateScheduledTaskValue(actionPath, nameof(actionPath), allowSpacesAndSlashes: true);
                 var cleanArgs = arguments?.Trim() ?? "";
+                if (cleanArgs.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
+                {
+                    throw new ArgumentException("Invalid scheduled task arguments.", nameof(arguments));
+                }
+
                 var sc = (triggerType ?? "DAILY").ToUpperInvariant() switch
                 {
                     "MINUTE" => "MINUTE",
@@ -5048,28 +5173,46 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
                     _ => "DAILY"
                 };
 
-                var st = string.IsNullOrWhiteSpace(startTime) ? "00:00" : startTime.Trim();
-                var tr = string.IsNullOrWhiteSpace(cleanArgs) ? $"\"{cleanPath}\"" : $"\\\"{cleanPath}\\\" {cleanArgs}";
+                var st = "00:00";
+                if (!string.IsNullOrWhiteSpace(startTime))
+                {
+                    st = startTime.Trim();
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(st, @"^\d{2}:\d{2}$"))
+                    {
+                        throw new ArgumentException("Invalid start time format. Expected HH:mm.", nameof(startTime));
+                    }
+                }
 
-                var schArgs = $"/create /tn \"{cleanName}\" /tr \"{tr}\" /sc {sc} /f /rl HIGHEST";
-                if (sc != "ONSTART" && sc != "ONLOGON")
-                {
-                    schArgs += $" /st {st}";
-                }
-                if (runAsSystem)
-                {
-                    schArgs += " /ru SYSTEM";
-                }
+                var tr = string.IsNullOrWhiteSpace(cleanArgs) ? $"\"{cleanPath}\"" : $"\"{cleanPath}\" {cleanArgs}";
 
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "schtasks.exe",
-                    Arguments = schArgs,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("/create");
+                psi.ArgumentList.Add("/tn");
+                psi.ArgumentList.Add(cleanName);
+                psi.ArgumentList.Add("/tr");
+                psi.ArgumentList.Add(tr);
+                psi.ArgumentList.Add("/sc");
+                psi.ArgumentList.Add(sc);
+                psi.ArgumentList.Add("/f");
+                psi.ArgumentList.Add("/rl");
+                psi.ArgumentList.Add("HIGHEST");
+                if (sc != "ONSTART" && sc != "ONLOGON")
+                {
+                    psi.ArgumentList.Add("/st");
+                    psi.ArgumentList.Add(st);
+                }
+                if (runAsSystem)
+                {
+                    psi.ArgumentList.Add("/ru");
+                    psi.ArgumentList.Add("SYSTEM");
+                }
 
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
@@ -5728,19 +5871,29 @@ $thermals = Get-CimInstance -Namespace 'root/wmi' -ClassName 'MSAcpi_ThermalZone
 
             if (OperatingSystem.IsWindows())
             {
-                var cleanDrive = driveLetter.Trim().TrimEnd('\\');
-                if (!cleanDrive.EndsWith(":")) cleanDrive += ":";
+                var cleanDrive = (driveLetter ?? string.Empty).Trim().TrimEnd('\\');
+                if (!System.Text.RegularExpressions.Regex.IsMatch(cleanDrive, @"^[A-Za-z]:?$"))
+                {
+                    throw new ArgumentException("Invalid drive letter.", nameof(driveLetter));
+                }
+                if (!cleanDrive.EndsWith(":", StringComparison.Ordinal))
+                {
+                    cleanDrive += ":";
+                }
 
-                var psScript = $"manage-bde -protectors -get {cleanDrive} -type recoverypassword";
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
-                    FileName = "powershell.exe",
-                    Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{psScript}\"",
+                    FileName = "manage-bde.exe",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("-protectors");
+                psi.ArgumentList.Add("-get");
+                psi.ArgumentList.Add(cleanDrive);
+                psi.ArgumentList.Add("-type");
+                psi.ArgumentList.Add("recoverypassword");
 
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
@@ -6211,7 +6364,7 @@ if ($blVolumes) {
 
         try
         {
-            var cleanHost = targetHost.Trim();
+            var cleanHost = ValidateTargetHost(targetHost);
             var outputLines = new System.Collections.Generic.List<string>();
             bool success = false;
 
@@ -6220,12 +6373,14 @@ if ($blVolumes) {
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "ping.exe",
-                    Arguments = $"-n {count} {cleanHost}",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("-n");
+                psi.ArgumentList.Add(count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                psi.ArgumentList.Add(cleanHost);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
@@ -6240,12 +6395,14 @@ if ($blVolumes) {
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "ping",
-                    Arguments = $"-c {count} {cleanHost}",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("-c");
+                psi.ArgumentList.Add(count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                psi.ArgumentList.Add(cleanHost);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
@@ -6285,7 +6442,7 @@ if ($blVolumes) {
 
         try
         {
-            var cleanHost = targetHost.Trim();
+            var cleanHost = ValidateTargetHost(targetHost);
             var outputLines = new System.Collections.Generic.List<string>();
             bool success = false;
 
@@ -6294,12 +6451,15 @@ if ($blVolumes) {
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "tracert.exe",
-                    Arguments = $"-d -h 15 {cleanHost}",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("-d");
+                psi.ArgumentList.Add("-h");
+                psi.ArgumentList.Add("15");
+                psi.ArgumentList.Add(cleanHost);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
@@ -6314,12 +6474,15 @@ if ($blVolumes) {
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "traceroute",
-                    Arguments = $"-m 15 -n {cleanHost}",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("-m");
+                psi.ArgumentList.Add("15");
+                psi.ArgumentList.Add("-n");
+                psi.ArgumentList.Add(cleanHost);
                 using var proc = System.Diagnostics.Process.Start(psi);
                 if (proc != null)
                 {
@@ -6522,6 +6685,58 @@ $res | ConvertTo-Json -Depth 2 -Compress
         }
         catch { }
         return list;
+    }
+
+    /// <summary>Validates a package/patch identifier before passing it to a package manager.</summary>
+    private static string ValidatePatchId(string? patchId)
+    {
+        var cleanPatchId = (patchId ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(cleanPatchId) ||
+            !System.Text.RegularExpressions.Regex.IsMatch(cleanPatchId, @"^[A-Za-z0-9][A-Za-z0-9._+\-:/@]*$"))
+        {
+            throw new ArgumentException("Invalid patch identifier.", nameof(patchId));
+        }
+
+        return cleanPatchId;
+    }
+
+    /// <summary>Validates a scheduled task name, path, or action executable path.</summary>
+    private static string ValidateScheduledTaskValue(string? value, string paramName, bool allowSpacesAndSlashes)
+    {
+        var cleanValue = (value ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(cleanValue) ||
+            cleanValue.StartsWith('-') ||
+            cleanValue.IndexOfAny(new[] { '\r', '\n', '\0', '"' }) >= 0)
+        {
+            throw new ArgumentException("Invalid scheduled task parameter.", paramName);
+        }
+
+        if (!allowSpacesAndSlashes && cleanValue.Any(char.IsWhiteSpace))
+        {
+            throw new ArgumentException("Invalid scheduled task parameter.", paramName);
+        }
+
+        return cleanValue;
+    }
+
+    /// <summary>Validates a ping/traceroute target hostname or IP address.</summary>
+    private static string ValidateTargetHost(string? targetHost)
+    {
+        var cleanHost = (targetHost ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(cleanHost) ||
+            cleanHost.StartsWith('-') ||
+            cleanHost.Any(char.IsWhiteSpace))
+        {
+            throw new ArgumentException("Invalid target host.", nameof(targetHost));
+        }
+
+        if (!System.Net.IPAddress.TryParse(cleanHost, out _) &&
+            Uri.CheckHostName(cleanHost) == UriHostNameType.Unknown)
+        {
+            throw new ArgumentException("Invalid target host.", nameof(targetHost));
+        }
+
+        return cleanHost;
     }
 
     private class RetryPolicy : IRetryPolicy

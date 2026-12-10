@@ -182,19 +182,23 @@ public class UpdaterWin : IUpdater
                 await File.WriteAllTextAsync("etag.txt", etag);
             }
 
-            var agentDir = AppDomain.CurrentDomain.BaseDirectory;
+            var agentDir = Path.TrimEndingDirectorySeparator(AppDomain.CurrentDomain.BaseDirectory);
             var updaterPath = Path.Combine(agentDir, "Zepwire_Updater.exe");
             
             if (File.Exists(updaterPath))
             {
                 var pid = Environment.ProcessId;
-                Process.Start(new ProcessStartInfo
+                var psi = new ProcessStartInfo
                 {
                     FileName = updaterPath,
-                    Arguments = $"{pid} \"{zipPath}\" \"{agentDir}\" {expectedSha256}",
                     UseShellExecute = false,
                     CreateNoWindow = true
-                });
+                };
+                psi.ArgumentList.Add(pid.ToString());
+                psi.ArgumentList.Add(zipPath);
+                psi.ArgumentList.Add(agentDir);
+                psi.ArgumentList.Add(expectedSha256);
+                Process.Start(psi);
             }
             else
             {

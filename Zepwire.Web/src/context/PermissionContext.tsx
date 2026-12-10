@@ -30,11 +30,7 @@ export function PermissionProvider({ children, user, permissionsConfig }: Permis
       return { hasPermission: () => false, isServerAdmin: false };
     }
 
-    const userRole = (user.role || '').trim().toLowerCase();
-    const isServerAdmin = !!user.isServerAdmin ||
-      userRole === 'server administrator' ||
-      userRole === 'system administrator' ||
-      userRole === 'msp administrator';
+    const isServerAdmin = !!user.isServerAdmin;
     const allowed = resolvePermissions(user.role, isServerAdmin, permissionsConfig);
 
     return {

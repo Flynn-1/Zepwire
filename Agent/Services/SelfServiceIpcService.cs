@@ -25,6 +25,10 @@ public class SelfServiceIpcService : BackgroundService
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IAgentHubConnection _agentHubConnection;
     private readonly ILogger<SelfServiceIpcService> _logger;
+    private readonly object _scanRateLock = new();
+    private DateTimeOffset _lastScanUtc = DateTimeOffset.MinValue;
+    private static readonly TimeSpan ScanCooldown = TimeSpan.FromSeconds(10);
+    private const int MaxIpcLineLength = 8192;
 
     private sealed class IpcRequest
     {
@@ -169,8 +173,14 @@ public class SelfServiceIpcService : BackgroundService
                     return;
                 }
 
+                if (line.Length > MaxIpcLineLength)
+                {
+                    await writer.WriteLineAsync(JsonSerializer.Serialize(new IpcResponse { Ok = false, StatusCode = 413, Error = "Request payload too large." }));
+                    return;
+                }
+
                 var request = JsonSerializer.Deserialize<IpcRequest>(line, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                if (request is null || string.IsNullOrWhiteSpace(request.Action))
+                if (request is null || string.IsNullOrWhiteSpace(request.Action) || request.Action.Length > 32)
                 {
                     await writer.WriteLineAsync(JsonSerializer.Serialize(new IpcResponse { Ok = false, StatusCode = 400, Error = "Invalid request." }));
                     return;
@@ -186,8 +196,27 @@ public class SelfServiceIpcService : BackgroundService
         }
     }
 
+    private static bool IsValidOptionalParam(string? value, int maxLength)
+    {
+        if (value is null) return true;
+        if (value.Length > maxLength) return false;
+        foreach (var c in value)
+        {
+            if (char.IsControl(c)) return false;
+        }
+        return true;
+    }
+
     private async Task<IpcResponse> DispatchAsync(IpcRequest req, CancellationToken cancellationToken)
     {
+        if (!IsValidOptionalParam(req.AppId, 128) ||
+            !IsValidOptionalParam(req.AppName, 256) ||
+            !IsValidOptionalParam(req.Os, 64) ||
+            !IsValidOptionalParam(req.Arch, 64))
+        {
+            return new IpcResponse { Ok = false, StatusCode = 400, Error = "Invalid request parameters." };
+        }
+
         var connInfo = _configService.GetConnectionInfo();
         var host = connInfo.Host?.Trim().TrimEnd('/');
         var deviceId = connInfo.DeviceID?.Trim();
@@ -196,6 +225,15 @@ public class SelfServiceIpcService : BackgroundService
         switch (req.Action.Trim().ToLowerInvariant())
         {
             case "scan":
+                lock (_scanRateLock)
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    if (now - _lastScanUtc < ScanCooldown)
+                    {
+                        return new IpcResponse { Ok = false, StatusCode = 429, Error = "Scan rate limit exceeded. Please wait before scanning again." };
+                    }
+                    _lastScanUtc = now;
+                }
                 await _agentHubConnection.SendHeartbeat();
                 return new IpcResponse { Ok = true, StatusCode = 200, Body = "{\"message\":\"Scan triggered.\"}" };
 
@@ -216,6 +254,10 @@ public class SelfServiceIpcService : BackgroundService
                 return await SendSignedRequestAsync(HttpMethod.Get, progressUrl, null, token, cancellationToken);
 
             case "install":
+                if (string.IsNullOrWhiteSpace(req.AppId) && string.IsNullOrWhiteSpace(req.AppName))
+                {
+                    return new IpcResponse { Ok = false, StatusCode = 400, Error = "AppId or AppName is required." };
+                }
                 if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(token))
                 {
                     return new IpcResponse { Ok = false, StatusCode = 503, Error = "Agent is not configured or verified." };
@@ -234,6 +276,10 @@ public class SelfServiceIpcService : BackgroundService
                     cancellationToken);
 
             case "uninstall":
+                if (string.IsNullOrWhiteSpace(req.AppId) && string.IsNullOrWhiteSpace(req.AppName))
+                {
+                    return new IpcResponse { Ok = false, StatusCode = 400, Error = "AppId or AppName is required." };
+                }
                 if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(token))
                 {
                     return new IpcResponse { Ok = false, StatusCode = 503, Error = "Agent is not configured or verified." };

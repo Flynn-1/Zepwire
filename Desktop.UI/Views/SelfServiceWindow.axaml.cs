@@ -415,11 +415,30 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             }
             if (OperatingSystem.IsWindows())
             {
-                Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0 /f") { CreateNoWindow = true, UseShellExecute = false });
+                var shutdownPsi = new ProcessStartInfo
+                {
+                    FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "shutdown.exe"),
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                };
+                shutdownPsi.ArgumentList.Add("/r");
+                shutdownPsi.ArgumentList.Add("/t");
+                shutdownPsi.ArgumentList.Add("0");
+                shutdownPsi.ArgumentList.Add("/f");
+                Process.Start(shutdownPsi);
             }
             else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             {
-                Process.Start(new ProcessStartInfo("sudo", "shutdown -r now") { CreateNoWindow = true, UseShellExecute = false });
+                var shutdownPsi = new ProcessStartInfo
+                {
+                    FileName = "/usr/bin/sudo",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                };
+                shutdownPsi.ArgumentList.Add("/sbin/shutdown");
+                shutdownPsi.ArgumentList.Add("-r");
+                shutdownPsi.ArgumentList.Add("now");
+                Process.Start(shutdownPsi);
             }
         }
         catch (Exception ex)
@@ -778,14 +797,17 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             var plistPath = Path.Combine(appBundlePath, "Contents", "Info.plist");
             if (File.Exists(plistPath))
             {
-                using var p = Process.Start(new ProcessStartInfo
+                var defaultsPsi = new ProcessStartInfo
                 {
-                    FileName = "defaults",
-                    Arguments = $"read \"{plistPath}\" CFBundleShortVersionString",
+                    FileName = "/usr/bin/defaults",
                     RedirectStandardOutput = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
-                });
+                };
+                defaultsPsi.ArgumentList.Add("read");
+                defaultsPsi.ArgumentList.Add(plistPath);
+                defaultsPsi.ArgumentList.Add("CFBundleShortVersionString");
+                using var p = Process.Start(defaultsPsi);
                 if (p != null)
                 {
                     var output = p.StandardOutput.ReadToEnd().Trim();
@@ -809,14 +831,16 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo
+            var duPsi = new ProcessStartInfo
             {
-                FileName = "du",
-                Arguments = $"-sk \"{appBundlePath}\"",
+                FileName = "/usr/bin/du",
                 RedirectStandardOutput = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
-            });
+            };
+            duPsi.ArgumentList.Add("-sk");
+            duPsi.ArgumentList.Add(appBundlePath);
+            using var p = Process.Start(duPsi);
             if (p != null)
             {
                 var output = p.StandardOutput.ReadToEnd().Trim();
@@ -1790,12 +1814,25 @@ public class AppModelItem : INotifyPropertyChanged
                 {
                     if (!string.IsNullOrEmpty(InstallLocation) && Directory.Exists(InstallLocation))
                     {
-                        Process.Start("open", $"\"{InstallLocation}\"");
+                        var openPsi = new ProcessStartInfo
+                        {
+                            FileName = "/usr/bin/open",
+                            UseShellExecute = false
+                        };
+                        openPsi.ArgumentList.Add(InstallLocation);
+                        Process.Start(openPsi);
                         return;
                     }
                     try
                     {
-                        Process.Start("open", $"-a \"{_name}\"");
+                        var openAppPsi = new ProcessStartInfo
+                        {
+                            FileName = "/usr/bin/open",
+                            UseShellExecute = false
+                        };
+                        openAppPsi.ArgumentList.Add("-a");
+                        openAppPsi.ArgumentList.Add(_name);
+                        Process.Start(openAppPsi);
                         return;
                     }
                     catch { }

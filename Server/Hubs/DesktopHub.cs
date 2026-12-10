@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using Zepwire.Server.Enums;
@@ -17,6 +18,10 @@ public class DesktopHub : Hub<IDesktopHubClient>
     private readonly IDesktopStreamCache _streamCache;
     private readonly IHubContext<ViewerHub, IViewerHubClient> _viewerHub;
     private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub;
+
+    private static readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _sessionIdRequestsByIp = new();
+    private static readonly TimeSpan _sessionIdRateWindow = TimeSpan.FromMinutes(1);
+    private const int MaxSessionIdRequestsPerIpPerWindow = 10;
 
     public DesktopHub(
         IRemoteControlSessionCache sessionCache,
@@ -75,26 +80,108 @@ public class DesktopHub : Hub<IDesktopHubClient>
     {
         using var scope = _logger.BeginScope(nameof(GetSessionID));
 
+        if (SessionInfo.Mode == RemoteControlMode.Unattended)
+        {
+            _logger.LogWarning(
+                "Rejected GetSessionID on unattended DesktopHub connection {ConnectionId}.",
+                Context.ConnectionId);
+            Context.Abort();
+            throw new HubException("Cannot request attended session ID on an unattended connection.");
+        }
+
+        // Enforce max 1 active session ID per DesktopHub connection.
+        if (!string.IsNullOrWhiteSpace(SessionInfo.AttendedSessionId) &&
+            _sessionCache.TryGetValue(SessionInfo.AttendedSessionId, out _))
+        {
+            SessionInfo.SetSessionReadyState(true);
+            return SessionInfo.AttendedSessionId;
+        }
+
+        var remoteIp = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        if (!TryConsumeSessionIdRateLimit(remoteIp))
+        {
+            _logger.LogWarning(
+                "Rate limit exceeded for GetSessionID from IP {RemoteIp} on connection {ConnectionId}.",
+                remoteIp,
+                Context.ConnectionId);
+            throw new HubException("Rate limit exceeded. Please try again later.");
+        }
+
         SessionInfo.Mode = RemoteControlMode.Attended;
 
         var sessionId = string.Empty;
+        var allocated = false;
 
-        while (true)
+        for (var attempt = 0; attempt < 10; attempt++)
         {
             // Cryptographically secure, unbiased 9-digit session code (100,000,000 - 999,999,999)
-            var num = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100_000_000, 1_000_000_000);
+            var num = RandomNumberGenerator.GetInt32(100_000_000, 1_000_000_000);
             sessionId = num.ToString();
 
             SessionInfo.AttendedSessionId = sessionId;
             if (_sessionCache.TryAdd(sessionId, SessionInfo))
             {
+                allocated = true;
                 break;
             }
             await Task.Yield();
         }
 
+        if (!allocated)
+        {
+            SessionInfo.AttendedSessionId = string.Empty;
+            throw new HubException("Unable to allocate session ID.");
+        }
+
         SessionInfo.SetSessionReadyState(true);
         return sessionId;
+    }
+
+    private static bool TryConsumeSessionIdRateLimit(string remoteIp)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var cutoff = now - _sessionIdRateWindow;
+        var queue = _sessionIdRequestsByIp.GetOrAdd(remoteIp, _ => new Queue<DateTimeOffset>());
+
+        bool allowed;
+        lock (queue)
+        {
+            while (queue.Count > 0 && queue.Peek() < cutoff)
+            {
+                queue.Dequeue();
+            }
+
+            if (queue.Count >= MaxSessionIdRequestsPerIpPerWindow)
+            {
+                allowed = false;
+            }
+            else
+            {
+                queue.Enqueue(now);
+                allowed = true;
+            }
+        }
+
+        if (_sessionIdRequestsByIp.Count > 1024)
+        {
+            foreach (var kvp in _sessionIdRequestsByIp)
+            {
+                lock (kvp.Value)
+                {
+                    while (kvp.Value.Count > 0 && kvp.Value.Peek() < cutoff)
+                    {
+                        kvp.Value.Dequeue();
+                    }
+
+                    if (kvp.Value.Count == 0)
+                    {
+                        _sessionIdRequestsByIp.TryRemove(kvp.Key, out _);
+                    }
+                }
+            }
+        }
+
+        return allowed;
     }
 
     public Task NotifyRequesterUnattendedReady()
@@ -220,31 +307,63 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public Task<Result> ReceiveUnattendedSessionInfo(Guid unattendedSessionId, string accessKey, string machineName, string requesterName, string organizationName)
     {
+        if (unattendedSessionId == Guid.Empty)
+        {
+            _logger.LogWarning(
+                "Rejected unattended session registration with empty session ID from connection {ConnectionId}.",
+                Context.ConnectionId);
+            Context.Abort();
+            return Task.FromResult(Result.Fail("Invalid session ID."));
+        }
+
         if (string.IsNullOrWhiteSpace(accessKey))
         {
             return Task.FromResult(Result.Fail("Access key is required."));
         }
 
-        if (_sessionCache.TryGetValue($"{unattendedSessionId}", out var existingSession))
+        if (!_sessionCache.TryGetValue($"{unattendedSessionId}", out var existingSession))
         {
-            if (string.IsNullOrWhiteSpace(existingSession.AccessKey))
-            {
-                return Task.FromResult(Result.Fail("Session access key is not initialized."));
-            }
-
-            var a = Encoding.UTF8.GetBytes(existingSession.AccessKey);
-            var b = Encoding.UTF8.GetBytes(accessKey);
-            if (a.Length != b.Length || !CryptographicOperations.FixedTimeEquals(a, b))
-            {
-                _logger.LogWarning(
-                    "A desktop session tried to take over an existing session, " +
-                    "but the access key didn't match.");
-                var result = Result.Fail("SessionId already exists on the server.");
-                return Task.FromResult(result);
-            }
+            _logger.LogWarning(
+                "Rejected unattended session registration for unknown session ID {SessionId} from connection {ConnectionId}.",
+                unattendedSessionId,
+                Context.ConnectionId);
+            Context.Abort();
+            return Task.FromResult(Result.Fail("Session was not initiated on the server."));
         }
 
-        SessionInfo = _sessionCache.GetOrAdd($"{unattendedSessionId}", (key) => SessionInfo);
+        if (existingSession.Mode == RemoteControlMode.Attended || existingSession.UnattendedSessionId != unattendedSessionId)
+        {
+            _logger.LogWarning(
+                "Rejected unattended session registration for mismatched session ID {SessionId} from connection {ConnectionId}.",
+                unattendedSessionId,
+                Context.ConnectionId);
+            Context.Abort();
+            return Task.FromResult(Result.Fail("Invalid unattended session."));
+        }
+
+        if (string.IsNullOrWhiteSpace(existingSession.AccessKey))
+        {
+            _logger.LogWarning(
+                "Rejected unattended session registration for uninitialized session ID {SessionId} from connection {ConnectionId}.",
+                unattendedSessionId,
+                Context.ConnectionId);
+            Context.Abort();
+            return Task.FromResult(Result.Fail("Session access key is not initialized."));
+        }
+
+        var a = Encoding.UTF8.GetBytes(existingSession.AccessKey);
+        var b = Encoding.UTF8.GetBytes(accessKey);
+        if (a.Length != b.Length || !CryptographicOperations.FixedTimeEquals(a, b))
+        {
+            _logger.LogWarning(
+                "A desktop session tried to take over an existing session, " +
+                "but the access key didn't match.");
+            Context.Abort();
+            var result = Result.Fail("SessionId already exists on the server.");
+            return Task.FromResult(result);
+        }
+
+        SessionInfo = existingSession;
 
         SessionInfo.Mode = RemoteControlMode.Unattended;
         SessionInfo.DesktopConnectionId = Context.ConnectionId;

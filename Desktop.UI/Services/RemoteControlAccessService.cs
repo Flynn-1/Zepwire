@@ -25,6 +25,12 @@ public class RemoteControlAccessService : IRemoteControlAccessService
 
     public async Task<PromptForAccessResult> PromptForAccess(string requesterName, string organizationName)
     {
+        if (_dispatcher.CurrentApp?.ApplicationLifetime is null)
+        {
+            _logger.LogWarning("Cannot prompt for remote control access without an active UI ApplicationLifetime; denying request.");
+            return PromptForAccessResult.Denied;
+        }
+
         return await _dispatcher.InvokeAsync(async () =>
         {
             try

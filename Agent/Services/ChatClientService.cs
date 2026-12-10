@@ -83,9 +83,6 @@ public class ChatClientService : IChatClientService
                 }
 
                 var pipeName = Guid.NewGuid().ToString();
-                var resolvedPipeName = OperatingSystem.IsWindows()
-                    ? pipeName
-                    : Path.Combine("/tmp", $"zepwire_chat_{pipeName}");
 
                 var procID = await _appLauncher.LaunchChatService(pipeName, senderConnectionID, senderName, orgName, orgId, hubConnection);
 
@@ -98,6 +95,10 @@ public class ChatClientService : IChatClientService
                     _logger.LogError($"Chat app did not start successfully.");
                     return;
                 }
+
+                var resolvedPipeName = OperatingSystem.IsWindows()
+                    ? pipeName
+                    : await ResolveUnixChatSocketPathAsync(pipeName, TimeSpan.FromSeconds(15));
 
                 var clientPipe = new NamedPipeClientStream(".", resolvedPipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 clientPipe.Connect(15000);
@@ -149,5 +150,65 @@ public class ChatClientService : IChatClientService
         }
         await hubConnection.SendAsync("Chat", string.Empty, true, senderConnectionID);
         _chatClients.Remove(senderConnectionID);
+    }
+
+    private static async Task<string> ResolveUnixChatSocketPathAsync(string pipeName, TimeSpan timeout)
+    {
+        var socketFileName = $"zepwire_chat_{pipeName}";
+        var deadline = DateTime.UtcNow + timeout;
+
+        while (DateTime.UtcNow < deadline)
+        {
+            var xdgRuntimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+            if (!string.IsNullOrWhiteSpace(xdgRuntimeDir))
+            {
+                var candidate = Path.Combine(xdgRuntimeDir, "zepwire", "run", socketFileName);
+                if (File.Exists(candidate)) return candidate;
+            }
+
+            if (Directory.Exists("/run/user"))
+            {
+                try
+                {
+                    foreach (var uidDir in Directory.EnumerateDirectories("/run/user"))
+                    {
+                        var candidate = Path.Combine(uidDir, "zepwire", "run", socketFileName);
+                        if (File.Exists(candidate)) return candidate;
+                    }
+                }
+                catch { }
+            }
+
+            var userHomeRoot = OperatingSystem.IsMacOS() ? "/Users" : "/home";
+            if (Directory.Exists(userHomeRoot))
+            {
+                try
+                {
+                    foreach (var homeDir in Directory.EnumerateDirectories(userHomeRoot))
+                    {
+                        var localAppCandidate = Path.Combine(homeDir, ".local", "share", "zepwire", "run", socketFileName);
+                        if (File.Exists(localAppCandidate)) return localAppCandidate;
+
+                        var profileCandidate = Path.Combine(homeDir, "zepwire", "run", socketFileName);
+                        if (File.Exists(profileCandidate)) return profileCandidate;
+                    }
+                }
+                catch { }
+            }
+
+            var ownLocalAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrWhiteSpace(ownLocalAppData))
+            {
+                var candidate = Path.Combine(ownLocalAppData, "zepwire", "run", socketFileName);
+                if (File.Exists(candidate)) return candidate;
+            }
+
+            var tmpFallback = Path.Combine("/tmp", socketFileName);
+            if (File.Exists(tmpFallback)) return tmpFallback;
+
+            await Task.Delay(150);
+        }
+
+        return Path.Combine("/tmp", socketFileName);
     }
 }

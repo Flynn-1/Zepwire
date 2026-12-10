@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 
@@ -48,6 +49,8 @@ public class Program
         Log($"Target Directory: {extractDir}");
 
         string backupDir = Path.Combine(extractDir, ".update_backup");
+        string stagingDir = Path.Combine(Path.GetTempPath(), $"zepwire_update_stage_{Guid.NewGuid():N}");
+        bool appliedToTarget = false;
 
         try
         {
@@ -93,7 +96,37 @@ public class Program
                 Log("SHA-256 verification passed.");
             }
 
-            // Step 2: Wait for agent process to cleanly terminate
+            // Step 2: Extract payload to isolated staging directory & verify binary before touching extractDir
+            Log($"Staging archive extraction in '{stagingDir}'...");
+            Directory.CreateDirectory(stagingDir);
+            ExtractZipWithBackup(zipPath, stagingDir, backupDir: null);
+
+            var stagedAgentExe = FindAgentBinary(stagingDir);
+            if (stagedAgentExe == null)
+            {
+                throw new FileNotFoundException($"Agent binary not found in staged update '{stagingDir}'.");
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                var existingAgentExe = Path.Combine(extractDir, "Zepwire_Agent.exe");
+                var sigStatus = VerifyWindowsAuthenticode(stagedAgentExe, existingAgentExe);
+#if !DEBUG
+                if (sigStatus != 0)
+                {
+                    throw new InvalidOperationException($"Authenticode verification failed for staged '{stagedAgentExe}' (WinVerifyTrust=0x{sigStatus:X8}). Aborting update.");
+                }
+#else
+                // In Debug builds allow unsigned local dev binaries (TRUST_E_NOSIGNATURE = 0x800B0100), but still fail on tampered or untrusted signatures.
+                if (sigStatus != 0 && sigStatus != unchecked((int)0x800B0100))
+                {
+                    throw new InvalidOperationException($"Authenticode signature verification failed for staged '{stagedAgentExe}' (WinVerifyTrust=0x{sigStatus:X8}).");
+                }
+#endif
+                Log("Staged Authenticode verification passed.");
+            }
+
+            // Step 3: Wait for agent process to cleanly terminate
             Log($"Waiting for process {pid} to terminate...");
             try
             {
@@ -114,73 +147,42 @@ public class Program
             // Allow extra time for OS file handles to be released
             Thread.Sleep(1500);
 
-            // Step 3: Create backup directory for rollback safety
+            // Step 4: Create backup directory for rollback safety & apply staged files
             if (Directory.Exists(backupDir))
             {
                 Directory.Delete(backupDir, true);
             }
             Directory.CreateDirectory(backupDir);
 
-            // Step 4: Extract files with Zip Slip containment check, backup, and retry logic
-            Log("Beginning archive extraction...");
-            ExtractZipWithBackup(zipPath, extractDir, backupDir);
-            Log("Archive extracted successfully.");
+            Log("Applying staged update to target directory with backup...");
+            appliedToTarget = true;
+            ApplyStagedDirectoryWithBackup(stagingDir, extractDir, backupDir);
+            Log("Staged update applied successfully.");
 
             // Step 5: Locate agent binary (cross-platform)
-            var agentExe = Path.Combine(extractDir, "Zepwire_Agent.exe");
-            if (!File.Exists(agentExe))
-            {
-                var unixAgent = Path.Combine(extractDir, "Zepwire_Agent");
-                if (File.Exists(unixAgent))
-                {
-                    agentExe = unixAgent;
-                }
-            }
-
-            if (File.Exists(agentExe) && OperatingSystem.IsWindows())
-            {
-                var sigStatus = VerifyWindowsAuthenticode(agentExe);
-#if !DEBUG
-                if (sigStatus != 0)
-                {
-                    throw new InvalidOperationException($"Authenticode verification failed for '{agentExe}' (WinVerifyTrust=0x{sigStatus:X8}). Aborting update.");
-                }
-#else
-                // In Debug builds allow unsigned local dev binaries (TRUST_E_NOSIGNATURE = 0x800B0100), but still fail on tampered signatures.
-                if (sigStatus != 0 && sigStatus != unchecked((int)0x800B0100))
-                {
-                    throw new InvalidOperationException($"Authenticode signature verification failed for '{agentExe}' (WinVerifyTrust=0x{sigStatus:X8}).");
-                }
-#endif
-            }
+            var agentExe = FindAgentBinary(extractDir)
+                ?? throw new FileNotFoundException($"Agent binary not found in '{extractDir}'.");
 
             // Step 6: Launch new agent binary & perform health check
             Log($"Starting agent binary: {agentExe}");
             Process? newProcess = null;
-            if (File.Exists(agentExe))
+            var psi = new ProcessStartInfo
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = agentExe,
-                    WorkingDirectory = extractDir,
-                    UseShellExecute = false
-                };
+                FileName = agentExe,
+                WorkingDirectory = extractDir,
+                UseShellExecute = false
+            };
 
-                newProcess = Process.Start(psi);
-                if (newProcess != null)
-                {
-                    // Monitor new process for early crash
-                    Thread.Sleep(3000);
-                    if (newProcess.HasExited && newProcess.ExitCode != 0)
-                    {
-                        throw new InvalidOperationException($"New agent process exited prematurely with code {newProcess.ExitCode}.");
-                    }
-                    Log($"Agent successfully started with PID {newProcess.Id}.");
-                }
-            }
-            else
+            newProcess = Process.Start(psi);
+            if (newProcess != null)
             {
-                throw new FileNotFoundException($"Agent binary not found at '{agentExe}'");
+                // Monitor new process for early crash
+                Thread.Sleep(3000);
+                if (newProcess.HasExited && newProcess.ExitCode != 0)
+                {
+                    throw new InvalidOperationException($"New agent process exited prematurely with code {newProcess.ExitCode}.");
+                }
+                Log($"Agent successfully started with PID {newProcess.Id}.");
             }
 
             // Step 7: Clean up zip & backup on success
@@ -209,8 +211,29 @@ public class Program
         catch (Exception ex)
         {
             Log($"CRITICAL UPDATE FAILURE: {ex.Message}");
-            Log("Initiating automated rollback to previous working version...");
-            Rollback(extractDir, backupDir);
+            if (appliedToTarget)
+            {
+                Log("Initiating automated rollback to previous working version...");
+                Rollback(extractDir, backupDir);
+            }
+            else
+            {
+                Log("Update aborted during staging before target directory was modified.");
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(stagingDir))
+                {
+                    Directory.Delete(stagingDir, true);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"Warning cleaning up staging directory '{stagingDir}': {ex.Message}");
+            }
         }
     }
 
@@ -370,18 +393,164 @@ public class Program
     [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
     private static extern int WinVerifyTrust(nint hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, ref WINTRUST_DATA pWVTData);
 
-    public static int VerifyWindowsAuthenticode(string filePath)
+    private static string? FindAgentBinary(string directory)
+    {
+        var winAgent = Path.Combine(directory, "Zepwire_Agent.exe");
+        if (File.Exists(winAgent))
+        {
+            return winAgent;
+        }
+
+        var unixAgent = Path.Combine(directory, "Zepwire_Agent");
+        if (File.Exists(unixAgent))
+        {
+            return unixAgent;
+        }
+
+        return null;
+    }
+
+    private static void ApplyStagedDirectoryWithBackup(string stagingDir, string extractDir, string backupDir)
+    {
+        var canonicalExtractRoot = Path.GetFullPath(extractDir)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var canonicalBackupRoot = Path.GetFullPath(backupDir)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        foreach (var stagedFile in Directory.GetFiles(stagingDir, "*", SearchOption.AllDirectories))
+        {
+            var relPath = Path.GetRelativePath(stagingDir, stagedFile);
+            var destPath = Path.GetFullPath(Path.Combine(extractDir, relPath));
+            if (!destPath.StartsWith(canonicalExtractRoot, comparison))
+            {
+                throw new InvalidDataException($"Blocked staged path traversal: '{relPath}'");
+            }
+
+            var destSubDir = Path.GetDirectoryName(destPath);
+            if (!string.IsNullOrEmpty(destSubDir))
+            {
+                Directory.CreateDirectory(destSubDir);
+            }
+
+            if (File.Exists(destPath))
+            {
+                var backupFilePath = Path.GetFullPath(Path.Combine(backupDir, relPath));
+                if (!backupFilePath.StartsWith(canonicalBackupRoot, comparison))
+                {
+                    throw new InvalidDataException($"Blocked backup path traversal: '{relPath}'");
+                }
+                var backupFileDir = Path.GetDirectoryName(backupFilePath);
+                if (!string.IsNullOrEmpty(backupFileDir))
+                {
+                    Directory.CreateDirectory(backupFileDir);
+                }
+                File.Copy(destPath, backupFilePath, true);
+            }
+
+            bool copied = false;
+            for (int attempt = 1; attempt <= 5; attempt++)
+            {
+                try
+                {
+                    File.Copy(stagedFile, destPath, overwrite: true);
+                    copied = true;
+                    break;
+                }
+                catch (IOException) when (attempt < 5)
+                {
+                    Thread.Sleep(500 * attempt);
+                }
+            }
+
+            if (!copied)
+            {
+                throw new IOException($"Failed to overwrite '{destPath}' after multiple attempts.");
+            }
+        }
+    }
+
+    public static int VerifyWindowsAuthenticode(string filePath, string? referenceSignedPath = null)
     {
         if (!OperatingSystem.IsWindows())
         {
             return 0;
         }
 
+        var fullPath = Path.GetFullPath(filePath);
+        int result = RunWinVerifyTrust(fullPath);
+        if (result != 0)
+        {
+            return result;
+        }
+
+        using var candidateCert = TryLoadSignerCertificate(fullPath);
+        if (candidateCert == null)
+        {
+            return unchecked((int)0x800B0100); // TRUST_E_NOSIGNATURE
+        }
+
+        using var referenceCert = TryLoadTrustedReferenceCertificate(referenceSignedPath);
+        if (referenceCert != null)
+        {
+            bool thumbprintMatch = string.Equals(candidateCert.Thumbprint, referenceCert.Thumbprint, StringComparison.OrdinalIgnoreCase);
+            bool subjectMatch = string.Equals(candidateCert.Subject, referenceCert.Subject, StringComparison.OrdinalIgnoreCase);
+            if (!thumbprintMatch && !subjectMatch)
+            {
+                Log($"FATAL: Authenticode signer mismatch! Expected '{referenceCert.Subject}' ({referenceCert.Thumbprint}), got '{candidateCert.Subject}' ({candidateCert.Thumbprint}).");
+                return unchecked((int)0x800B0004); // TRUST_E_SUBJECT_NOT_TRUSTED
+            }
+        }
+
+        return 0;
+    }
+
+    private static X509Certificate2? TryLoadTrustedReferenceCertificate(string? referenceSignedPath)
+    {
+        var candidates = new[] { Environment.ProcessPath, referenceSignedPath };
+        foreach (var path in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                continue;
+            }
+
+            var fullRefPath = Path.GetFullPath(path);
+            if (RunWinVerifyTrust(fullRefPath) != 0)
+            {
+                continue;
+            }
+
+            var cert = TryLoadSignerCertificate(fullRefPath);
+            if (cert != null)
+            {
+                return cert;
+            }
+        }
+
+        return null;
+    }
+
+    private static X509Certificate2? TryLoadSignerCertificate(string filePath)
+    {
+        try
+        {
+            using var baseCert = X509Certificate.CreateFromSignedFile(filePath);
+            return new X509Certificate2(baseCert);
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    private static int RunWinVerifyTrust(string fullPath)
+    {
         var actionGenericVerifyV2 = new Guid("{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}");
         var fileInfo = new WINTRUST_FILE_INFO
         {
             cbStruct = (uint)Marshal.SizeOf<WINTRUST_FILE_INFO>(),
-            pcwszFilePath = Path.GetFullPath(filePath),
+            pcwszFilePath = fullPath,
             hFile = nint.Zero,
             pgKnownSubject = nint.Zero
         };

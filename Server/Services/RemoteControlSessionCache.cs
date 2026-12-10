@@ -71,25 +71,32 @@ internal class RemoteControlSessionCache : IRemoteControlSessionCache
                 return newValue;
             }
 
-            if (_sessions.Count >= 100)
-            {
-                _logger.LogWarning("RemoteControlSessionCache reached capacity limit of 100 concurrent sessions. Evicting oldest idle session.");
-                var oldestEntry = _sessions.OrderBy(kvp => kvp.Value.Created).FirstOrDefault();
-                if (!string.IsNullOrEmpty(oldestEntry.Key) && _sessions.TryRemove(oldestEntry.Key, out var evicted))
-                {
-                    try
-                    {
-                        evicted.Dispose();
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Error disposing evicted session ID {id}.", oldestEntry.Key);
-                    }
-                }
-            }
+            EvictOldestIfAtCapacityLocked();
 
             _sessions[sessionId] = session;
             return session;
+        }
+    }
+
+    private void EvictOldestIfAtCapacityLocked()
+    {
+        if (_sessions.Count < 100)
+        {
+            return;
+        }
+
+        _logger.LogWarning("RemoteControlSessionCache reached capacity limit of 100 concurrent sessions. Evicting oldest idle session.");
+        var oldestEntry = _sessions.OrderBy(kvp => kvp.Value.Created).FirstOrDefault();
+        if (!string.IsNullOrEmpty(oldestEntry.Key) && _sessions.TryRemove(oldestEntry.Key, out var evicted))
+        {
+            try
+            {
+                evicted.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error disposing evicted session ID {id}.", oldestEntry.Key);
+            }
         }
     }
 
@@ -156,6 +163,12 @@ internal class RemoteControlSessionCache : IRemoteControlSessionCache
     {
         lock (_sessionsLock)
         {
+            if (_sessions.ContainsKey(sessionId))
+            {
+                return false;
+            }
+
+            EvictOldestIfAtCapacityLocked();
             return _sessions.TryAdd(sessionId, session);
         }
     }

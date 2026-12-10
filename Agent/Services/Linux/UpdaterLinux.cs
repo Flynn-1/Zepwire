@@ -158,9 +158,15 @@ public class UpdaterLinux : IUpdater
             }
 
             string expectedSha256;
+            string expectedScriptSha256;
             using (var shaClient = _httpClientFactory.CreateClient())
             {
                 expectedSha256 = (await shaClient.GetStringAsync($"{normalizedHost}/api/AgentUpdate/DownloadPackage/linux/sha256"))
+                    .Trim()
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]
+                    .ToLowerInvariant();
+
+                expectedScriptSha256 = (await shaClient.GetStringAsync($"{normalizedHost}/API/ClientDownloads/{platform}/{connectionInfo.OrganizationID}/sha256"))
                     .Trim()
                     .Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]
                     .ToLowerInvariant();
@@ -173,6 +179,13 @@ public class UpdaterLinux : IUpdater
                 return;
             }
 
+            if (!PeerToPeerCacheService.IsValidSha256Hex(expectedScriptSha256))
+            {
+                _logger.LogError("Service Updater: Invalid or missing script SHA-256 digest from server. Aborting Linux update.");
+                _lastUpdateFailure = DateTimeOffset.Now;
+                return;
+            }
+
             await _updateDownloader.DownloadFile(
                    $"{normalizedHost}/API/ClientDownloads/{platform}/{connectionInfo.OrganizationID}",
                    installerPath);
@@ -180,6 +193,21 @@ public class UpdaterLinux : IUpdater
             await _updateDownloader.DownloadFile(
                $"{normalizedHost}/API/AgentUpdate/DownloadPackage/linux",
                zipPath);
+
+            using (var fs = File.OpenRead(installerPath))
+            {
+                var actualScriptHash = Convert.ToHexString(await SHA256.HashDataAsync(fs)).ToLowerInvariant();
+                if (!CryptographicOperations.FixedTimeEquals(
+                    Encoding.ASCII.GetBytes(actualScriptHash),
+                    Encoding.ASCII.GetBytes(expectedScriptSha256)))
+                {
+                    _logger.LogError("Service Updater: SHA-256 mismatch for Linux update script. Aborting.");
+                    try { File.Delete(installerPath); } catch { }
+                    try { File.Delete(zipPath); } catch { }
+                    _lastUpdateFailure = DateTimeOffset.Now;
+                    return;
+                }
+            }
 
             using (var fs = File.OpenRead(zipPath))
             {

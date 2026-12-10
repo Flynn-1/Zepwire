@@ -228,6 +228,7 @@ public class DataService : IDataService
                 {
                     OrganizationID = deviceDto.OrganizationID,
                     ID = deviceDto.ID,
+                    ServerVerificationToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
                 };
                 await dbContext.Devices.AddAsync(device);
             }
@@ -2899,20 +2900,38 @@ public class DataService : IDataService
         }
     }
 
+    private static Guid DeriveOrgConfigKey(string orgId)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"org_cfg_{orgId}"));
+        return new Guid(hash.AsSpan(0, 16));
+    }
+
+    private static Guid DeriveLegacyMd5OrgConfigKey(string orgId)
+    {
+        using var md5 = System.Security.Cryptography.MD5.Create();
+        var hash = md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"org_cfg_{orgId}"));
+        return new Guid(hash);
+    }
+
     public async Task<OrganizationConfig> GetOrganizationConfig(string orgId)
     {
         if (string.IsNullOrWhiteSpace(orgId)) return new OrganizationConfig();
         try
         {
-            using var md5 = System.Security.Cryptography.MD5.Create();
-            var hash = md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"org_cfg_{orgId}"));
-            var key = new Guid(hash);
+            var key = DeriveOrgConfigKey(orgId);
 
             using var dbContext = _appDbFactory.GetContext();
             var record = await dbContext.KeyValueRecords.FindAsync(key);
             if (record == null || string.IsNullOrWhiteSpace(record.Value))
             {
-                return new OrganizationConfig();
+                // Read fallback for existing DB rows keyed with legacy MD5 derivation.
+                var legacyKey = DeriveLegacyMd5OrgConfigKey(orgId);
+                record = await dbContext.KeyValueRecords.FindAsync(legacyKey);
+                if (record == null || string.IsNullOrWhiteSpace(record.Value))
+                {
+                    return new OrganizationConfig();
+                }
             }
             return JsonSerializer.Deserialize<OrganizationConfig>(record.Value) ?? new OrganizationConfig();
         }
@@ -2928,9 +2947,7 @@ public class DataService : IDataService
         if (string.IsNullOrWhiteSpace(orgId)) return;
         try
         {
-            using var md5 = System.Security.Cryptography.MD5.Create();
-            var hash = md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes($"org_cfg_{orgId}"));
-            var key = new Guid(hash);
+            var key = DeriveOrgConfigKey(orgId);
 
             using var dbContext = _appDbFactory.GetContext();
             var record = await dbContext.KeyValueRecords.FindAsync(key);

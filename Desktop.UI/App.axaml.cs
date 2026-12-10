@@ -347,17 +347,17 @@ public partial class App : Application
         {
             if (OperatingSystem.IsMacOS())
             {
-                var escapedTitle = title.Replace("\"", "\\\"");
-                var escapedSubtitle = subtitle.Replace("\"", "\\\"");
-                var escapedMsg = message.Replace("\"", "\\\"");
-                var script = $"display notification \"{escapedMsg}\" with title \"{escapedTitle}\" subtitle \"{escapedSubtitle}\"";
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "/usr/bin/osascript",
-                    Arguments = $"-e '{script}'",
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("-e");
+                psi.ArgumentList.Add("on run argv\n  display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)\nend run");
+                psi.ArgumentList.Add(message ?? string.Empty);
+                psi.ArgumentList.Add(title ?? string.Empty);
+                psi.ArgumentList.Add(subtitle ?? string.Empty);
                 System.Diagnostics.Process.Start(psi);
             }
             else

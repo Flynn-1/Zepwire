@@ -126,8 +126,25 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
         try
         {
             var tempScript = Path.Combine(Path.GetTempPath(), $"zepwire_uninstall_{Guid.NewGuid():N}.sh");
-            File.WriteAllText(tempScript, $"#!{shellPath}\n{scriptContent}\nrm -f \"{tempScript}\" 2>/dev/null || true\n");
-            RunCommand("/bin/chmod", $"+x \"{tempScript}\"");
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            }
+            using (var fs = new FileStream(tempScript, options))
+            using (var sw = new StreamWriter(fs, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            {
+                sw.Write($"#!{shellPath}\n{scriptContent}\nrm -f \"{tempScript}\" 2>/dev/null || true\n");
+            }
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(tempScript, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
             Process.Start(new ProcessStartInfo
             {
                 FileName = shellPath,

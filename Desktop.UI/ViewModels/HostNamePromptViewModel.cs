@@ -21,13 +21,41 @@ public class HostNamePromptViewModel : BrandedViewModelBase, IHostNamePromptView
         ILogger<HostNamePromptViewModel> logger)
         : base(brandingProvider, dispatcher, logger)
     {
-        OKCommand = new RelayCommand<Window>(x => x?.Close());
+        OKCommand = new RelayCommand<Window>(
+            x =>
+            {
+                if (!IsHostAllowed(Host))
+                {
+                    _logger.LogWarning("Rejected insecure http:// server URL for non-localhost host in Release build.");
+                    return;
+                }
+                x?.Close();
+            },
+            _ => IsHostAllowed(Host));
     }
 
     public string Host
     {
         get => Get<string>() ?? "http://localhost:5000";
-        set => Set(value);
+        set
+        {
+            Set(value);
+            (OKCommand as RelayCommand<Window>)?.NotifyCanExecuteChanged();
+        }
+    }
+
+    private static bool IsHostAllowed(string? host)
+    {
+#if !DEBUG
+        var trimmed = host?.Trim();
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttp &&
+            !uri.IsLoopback)
+        {
+            return false;
+        }
+#endif
+        return true;
     }
 
     public string OrganizationId

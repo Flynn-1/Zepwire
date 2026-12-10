@@ -31,7 +31,7 @@ public class ChatHostService : IChatHostService
     {
         var resolvedPipeName = OperatingSystem.IsWindows()
             ? pipeName
-            : Path.Combine("/tmp", $"zepwire_chat_{pipeName}");
+            : ResolveUnixSocketPath(pipeName);
 
         if (!OperatingSystem.IsWindows() && File.Exists(resolvedPipeName))
         {
@@ -104,6 +104,44 @@ public class ChatHostService : IChatHostService
         await _chatUiService.ShowChatWindowAsync(organizationName, _writer);
 
         _ = Task.Run(ReadFromStream);
+    }
+
+    private string ResolveUnixSocketPath(string pipeName)
+    {
+        var xdgRuntimeDir = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        string baseDir;
+        if (!string.IsNullOrWhiteSpace(xdgRuntimeDir))
+        {
+            baseDir = Path.Combine(xdgRuntimeDir, "zepwire", "run");
+        }
+        else
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                localAppData = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            }
+            baseDir = Path.Combine(localAppData, "zepwire", "run");
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var dirInfo = Directory.CreateDirectory(
+                baseDir,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            try
+            {
+                File.SetUnixFileMode(
+                    dirInfo.FullName,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not enforce 0700 permissions on {Directory}.", dirInfo.FullName);
+            }
+        }
+
+        return Path.Combine(baseDir, $"zepwire_chat_{pipeName}");
     }
 
     private void OnChatWindowClosed(object? sender, EventArgs e)

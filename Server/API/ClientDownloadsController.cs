@@ -6,6 +6,7 @@ using Zepwire.Shared.Extensions;
 using Zepwire.Shared.Models;
 using Zepwire.Shared.Services;
 using Zepwire.Shared.Utilities;
+using System.Security.Cryptography;
 using System.Text;
 using FileIO = System.IO.File;
 
@@ -137,21 +138,62 @@ public class ClientDownloadsController : ControllerBase
     [HttpGet("{platformId}/{organizationId}")]
     public async Task<IActionResult> GetInstaller(string platformId, string organizationId)
     {
+        var (errorResult, normalizedOrgId) = await ValidateOrganizationAsync(organizationId);
+        if (errorResult != null)
+        {
+            return errorResult;
+        }
+
+        return await GetInstallFile(normalizedOrgId!, platformId);
+    }
+
+    [HttpGet("{platformId}/{organizationId}/sha256")]
+    public async Task<IActionResult> GetInstallerSha256(string platformId, string organizationId)
+    {
+        var (errorResult, normalizedOrgId) = await ValidateOrganizationAsync(organizationId);
+        if (errorResult != null)
+        {
+            return errorResult;
+        }
+
+        if (!await _fileLock.WaitAsync(TimeSpan.FromSeconds(15)))
+        {
+            return StatusCode(StatusCodes.Status408RequestTimeout);
+        }
+
+        try
+        {
+            var scriptBytes = await BuildScriptInstallerBytesAsync(normalizedOrgId!, platformId);
+            if (scriptBytes == null)
+            {
+                return NotFound();
+            }
+
+            return Content(ComputeSha256Hex(scriptBytes), "text/plain");
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    private async Task<(IActionResult? ErrorResult, string? NormalizedOrgId)> ValidateOrganizationAsync(string organizationId)
+    {
         // 1. Strict format validation: organizationId must be a valid GUID
         if (string.IsNullOrWhiteSpace(organizationId) || !Guid.TryParse(organizationId, out var parsedOrgGuid))
         {
             _logger.LogWarning("Rejecting installer download: Invalid organizationId format '{OrgId}'.", organizationId);
-            return BadRequest("Invalid organization identifier format. A valid GUID is required.");
+            return (BadRequest("Invalid organization identifier format. A valid GUID is required."), null);
         }
 
         // 2. Database validation using accurate IDataService signature
         var orgResult = await _dataService.GetOrganizationById(parsedOrgGuid.ToString());
         if (!orgResult.IsSuccess || orgResult.Value == null)
         {
-            return NotFound("Organization not found.");
+            return (NotFound("Organization not found."), null);
         }
 
-        return await GetInstallFile(parsedOrgGuid.ToString(), platformId);
+        return (null, parsedOrgGuid.ToString());
     }
 
     [HttpGet("WindowsMsiInstaller/{organizationId}")]
@@ -436,12 +478,42 @@ public class ClientDownloadsController : ControllerBase
         return resultBytes;
     }
 
-    private async Task<IActionResult> GetBashInstaller(string fileName, string organizationId)
+    private static string ComputeSha256Hex(byte[] data) =>
+        Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+
+    private async Task<byte[]?> BuildScriptInstallerBytesAsync(string organizationId, string platformID)
+    {
+        switch (platformID)
+        {
+            case "LinuxInstaller-x64":
+            case "LinuxBin":
+            case "LinuxAgent":
+            case "ManjaroInstaller-x64":
+            case "UbuntuInstaller-x64":
+                {
+                    var binPath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire_LinuxAgent_x64.bin");
+                    if (FileIO.Exists(binPath))
+                    {
+                        return await BuildBinInstallerBytesAsync("Zepwire_LinuxAgent_x64.bin", organizationId);
+                    }
+                    var fileName = platformID.Contains("Manjaro") ? "Install-Manjaro-x64.sh" : "Install-Ubuntu-x64.sh";
+                    return await BuildBashInstallerBytesAsync(fileName, organizationId);
+                }
+            case "MacOSInstaller-x64":
+                return await BuildBashInstallerBytesAsync("Install-MacOS-x64.sh", organizationId);
+            case "MacOSInstaller-arm64":
+                return await BuildBashInstallerBytesAsync("Install-MacOS-arm64.sh", organizationId);
+            default:
+                return null;
+        }
+    }
+
+    private async Task<byte[]?> BuildBashInstallerBytesAsync(string fileName, string organizationId)
     {
         var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", fileName);
         if (!FileIO.Exists(filePath))
         {
-            return NotFound();
+            return null;
         }
 
         var fileContents = new List<string>();
@@ -454,16 +526,27 @@ public class ClientDownloadsController : ControllerBase
 
         if (hostIndex >= 0) fileContents[hostIndex] = $"HostName={BashSingleQuote(serverUrl)}";
         if (orgIndex >= 0) fileContents[orgIndex] = $"Organization={BashSingleQuote(organizationId)}";
-        var fileBytes = Encoding.UTF8.GetBytes(string.Join("\n", fileContents));
+        return Encoding.UTF8.GetBytes(string.Join("\n", fileContents));
+    }
+
+    private async Task<IActionResult> GetBashInstaller(string fileName, string organizationId)
+    {
+        var fileBytes = await BuildBashInstallerBytesAsync(fileName, organizationId);
+        if (fileBytes == null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers["X-Script-Sha256"] = ComputeSha256Hex(fileBytes);
         return File(fileBytes, "application/octet-stream", fileName);
     }
 
-    private async Task<IActionResult> GetBinInstaller(string fileName, string organizationId)
+    private async Task<byte[]?> BuildBinInstallerBytesAsync(string fileName, string organizationId)
     {
         var binPath = Path.Combine(_hostEnv.WebRootPath, "Content", fileName);
         if (!FileIO.Exists(binPath))
         {
-            return NotFound();
+            return null;
         }
 
         var allBytes = await FileIO.ReadAllBytesAsync(binPath);
@@ -486,7 +569,7 @@ public class ClientDownloadsController : ControllerBase
 
         if (markerIndex < 0)
         {
-            return File(allBytes, "application/octet-stream", fileName);
+            return allBytes;
         }
 
         var headerText = Encoding.UTF8.GetString(allBytes, 0, markerIndex)
@@ -503,13 +586,25 @@ public class ClientDownloadsController : ControllerBase
 
         if (payloadByteLength <= 0)
         {
-            return File(allBytes, "application/octet-stream", fileName);
+            return allBytes;
         }
 
         var resultBytes = new byte[modifiedHeaderBytes.Length + payloadByteLength];
         Buffer.BlockCopy(modifiedHeaderBytes, 0, resultBytes, 0, modifiedHeaderBytes.Length);
         Buffer.BlockCopy(allBytes, payloadStart, resultBytes, modifiedHeaderBytes.Length, payloadByteLength);
 
+        return resultBytes;
+    }
+
+    private async Task<IActionResult> GetBinInstaller(string fileName, string organizationId)
+    {
+        var resultBytes = await BuildBinInstallerBytesAsync(fileName, organizationId);
+        if (resultBytes == null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers["X-Script-Sha256"] = ComputeSha256Hex(resultBytes);
         return File(resultBytes, "application/octet-stream", fileName);
     }
 

@@ -8,9 +8,11 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Zepwire.Shared.Primitives;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http;
 using Zepwire.Desktop.Native.Windows;
+using Zepwire.Desktop.Shared.Enums;
 
 namespace Zepwire.Desktop.Shared.Services;
 
@@ -25,6 +27,8 @@ public interface IDesktopHubConnection
     Task Disconnect();
     Task DisconnectAllViewers();
     Task DisconnectViewer(IViewer viewer, bool notifyViewer);
+    void AuthorizeViewer(string viewerId);
+    bool IsViewerAuthorized(string viewerId);
     Task<string> GetSessionID();
     Task NotifyRequesterUnattendedReady();
     Task NotifyViewersRelaunchedScreenCasterReady(string[] viewerIDs);
@@ -41,6 +45,7 @@ public interface IDesktopHubConnection
 public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
 {
     private readonly IAppState _appState;
+    private readonly ConcurrentDictionary<string, bool> _approvedViewers = new(StringComparer.Ordinal);
 
     private readonly ILogger<DesktopHubConnection> _logger;
     private readonly IDtoMessageHandler _messageHandler;
@@ -96,6 +101,7 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
     {
         try
         {
+            _approvedViewers.Clear();
             if (Connection is not null)
             {
                 await Connection.DisposeAsync();
@@ -152,6 +158,7 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
 
     public async Task Disconnect()
     {
+        _approvedViewers.Clear();
         try
         {
             if (Connection is not null)
@@ -169,6 +176,7 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
     public async Task Disconnect(string reason)
     {
         _logger.LogInformation("Disconnecting caster socket.  Reason: {reason}", reason);
+        _approvedViewers.Clear();
         await DisconnectAllViewers();
     }
 
@@ -182,6 +190,8 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
 
     public Task DisconnectViewer(IViewer viewer, bool notifyViewer)
     {
+        _approvedViewers.TryRemove(viewer.ViewerConnectionId, out _);
+
         if (Connection is null)
         {
             return Task.CompletedTask;
@@ -192,12 +202,39 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
         return Connection.SendAsync("DisconnectViewer", viewer.ViewerConnectionId, notifyViewer);
     }
 
+    public void AuthorizeViewer(string viewerId)
+    {
+        if (!string.IsNullOrWhiteSpace(viewerId))
+        {
+            _approvedViewers[viewerId] = true;
+        }
+    }
+
+    public bool IsViewerAuthorized(string viewerId)
+    {
+        if (_appState.Mode == AppMode.Unattended)
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(viewerId) && _approvedViewers.ContainsKey(viewerId);
+    }
+
     public Task GetScreenCast(
         string viewerId,
         string requesterName,
         bool notifyUser,
         Guid streamId)
     {
+        if (!IsViewerAuthorized(viewerId))
+        {
+            _logger.LogWarning(
+                "Rejecting unauthorized GetScreenCast request for viewer {ViewerId} in mode {Mode}.",
+                viewerId,
+                _appState.Mode);
+            return Task.CompletedTask;
+        }
+
         // We don't want to tie up the invocation from the server, so we'll
         // start this in a new task.
         _ = Task.Run(async () =>
@@ -259,9 +296,16 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
         try
         {
             await SendMessageToViewer(accessRequest.ViewerConnectionId, "Asking user for permission");
-            return await _remoteControlAccessService.PromptForAccess(
+            var result = await _remoteControlAccessService.PromptForAccess(
                 accessRequest.RequesterDisplayName,
                 accessRequest.OrganizationName);
+
+            if (result == PromptForAccessResult.Accepted)
+            {
+                AuthorizeViewer(accessRequest.ViewerConnectionId);
+            }
+
+            return result;
         }
         catch (Exception ex)
         {
@@ -352,6 +396,8 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
 
     public async Task ViewerDisconnected(string viewerId)
     {
+        _approvedViewers.TryRemove(viewerId, out _);
+
         if (Connection is null)
         {
             return;
@@ -368,6 +414,14 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
 
     public Task LaunchDiagnosticTool(string toolName, bool asSystem = true)
     {
+        if (_appState.Mode != AppMode.Unattended && _approvedViewers.IsEmpty)
+        {
+            _logger.LogWarning(
+                "Rejecting LaunchDiagnosticTool ({Tool}) without unattended mode or an active consented viewer session.",
+                toolName);
+            return Task.CompletedTask;
+        }
+
         try
         {
             _logger.LogInformation("Launching diagnostic tool on desktop: {Tool} (AsSystem: {AsSystem})", toolName, asSystem);
@@ -559,6 +613,7 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
     {
         connection.Closed += (ex) =>
         {
+            _approvedViewers.Clear();
             _logger.LogWarning(ex, "Connection closed.");
             return Task.CompletedTask;
         };

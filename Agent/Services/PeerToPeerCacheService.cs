@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -22,11 +23,14 @@ public interface IPeerToPeerCacheService : IHostedService
 public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
 {
     private const int Port = 53489;
+    private const long ReplayWindowSeconds = 60;
     private static readonly Regex Sha256HexRegex = new("^[a-fA-F0-9]{64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex NonceHexRegex = new("^[a-fA-F0-9]{16,64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private readonly IConfigService _configService;
     private readonly ILogger<PeerToPeerCacheService> _logger;
     private readonly string _cacheDir;
+    private readonly ConcurrentDictionary<string, long> _seenNonces = new();
     private UdpClient? _udpListener;
 
     [ActivatorUtilitiesConstructor]
@@ -122,37 +126,56 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
 
                 var message = Encoding.UTF8.GetString(result.Buffer);
 
-                // Strict authenticated format ONLY: QUERY:<64-hex-sha256>:<64-hex-hmac>
-                if (!message.StartsWith("QUERY:", StringComparison.Ordinal))
+                // Versioned authenticated format with replay protection:
+                // QUERY2:<64-hex-sha256>:<unixTs>:<nonce>:<64-hex-hmac>
+                if (!message.StartsWith("QUERY2:", StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                var payload = message["QUERY:".Length..];
+                var payload = message["QUERY2:".Length..];
                 var parts = payload.Split(':');
-                if (parts.Length != 2)
+                if (parts.Length != 4)
                 {
-                    _logger.LogWarning("P2P query rejected: missing or malformed HMAC fields from {endpoint}", result.RemoteEndPoint);
+                    _logger.LogWarning("P2P query rejected: missing or malformed fields from {endpoint}", result.RemoteEndPoint);
                     continue;
                 }
 
                 var fileHash = parts[0];
-                var sig = parts[1];
+                var tsStr = parts[1];
+                var nonce = parts[2];
+                var sig = parts[3];
 
-                if (!IsValidSha256Hex(fileHash))
+                if (!IsValidSha256Hex(fileHash) ||
+                    !long.TryParse(tsStr, out var queryTs) ||
+                    !NonceHexRegex.IsMatch(nonce))
                 {
-                    _logger.LogWarning("P2P query rejected: invalid SHA-256 hash format from {endpoint}", result.RemoteEndPoint);
+                    _logger.LogWarning("P2P query rejected: invalid hash, timestamp, or nonce format from {endpoint}", result.RemoteEndPoint);
                     continue;
                 }
 
-                if (!VerifyHmacSignature(fileHash.ToLowerInvariant(), sig, connInfo.P2PHmacKey) &&
-                    !VerifyHmacSignature(fileHash, sig, connInfo.P2PHmacKey))
+                var nowTs = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                if (Math.Abs(nowTs - queryTs) > ReplayWindowSeconds)
+                {
+                    _logger.LogWarning("P2P query rejected: expired timestamp from {endpoint}", result.RemoteEndPoint);
+                    continue;
+                }
+
+                var normalizedHash = fileHash.ToLowerInvariant();
+                var signedPayload = $"QUERY2:{normalizedHash}:{queryTs}:{nonce}";
+                if (!VerifyHmacSignature(signedPayload, sig, connInfo.P2PHmacKey))
                 {
                     _logger.LogWarning("P2P query rejected: invalid HMAC signature from {endpoint}", result.RemoteEndPoint);
                     continue;
                 }
 
-                if (!TryGetSafeCacheFilePath(fileHash, out var cacheFilePath))
+                if (!TryRegisterNonce($"q:{queryTs}:{nonce}", nowTs))
+                {
+                    _logger.LogWarning("P2P query rejected: replayed nonce from {endpoint}", result.RemoteEndPoint);
+                    continue;
+                }
+
+                if (!TryGetSafeCacheFilePath(normalizedHash, out var cacheFilePath))
                 {
                     _logger.LogWarning("P2P query rejected: path containment check failed from {endpoint}", result.RemoteEndPoint);
                     continue;
@@ -160,16 +183,18 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
 
                 if (File.Exists(cacheFilePath))
                 {
-                    var normalizedHash = fileHash.ToLowerInvariant();
                     _logger.LogInformation("P2P Query Match! Found cached file for SHA-256 {hash}. Starting TCP server.", normalizedHash);
                     var tcpListener = new TcpListener(IPAddress.Any, 0);
                     tcpListener.Start();
                     var servePort = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
 
-                    var respSig = ComputeHmacSignature($"{servePort}:{normalizedHash}", connInfo.P2PHmacKey);
-                    var responseBytes = Encoding.UTF8.GetBytes($"RESPONSE:{servePort}:{normalizedHash}:{respSig}");
+                    var respTs = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    var respNonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+                    var respSig = ComputeHmacSignature($"RESPONSE2:{servePort}:{normalizedHash}:{respTs}:{respNonce}", connInfo.P2PHmacKey);
+                    var responseBytes = Encoding.UTF8.GetBytes($"RESPONSE2:{servePort}:{normalizedHash}:{respTs}:{respNonce}:{respSig}");
                     await _udpListener.SendAsync(responseBytes, responseBytes.Length, result.RemoteEndPoint);
 
+                    var expectedPeerIp = result.RemoteEndPoint.Address;
                     var safePathToServe = cacheFilePath;
                     _ = Task.Run(async () =>
                     {
@@ -187,6 +212,13 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
 
                             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                             using var client = await tcpListener.AcceptTcpClientAsync(cts.Token);
+                            if (client.Client.RemoteEndPoint is not IPEndPoint remoteEp ||
+                                !remoteEp.Address.Equals(expectedPeerIp))
+                            {
+                                _logger.LogWarning("P2P TCP connection rejected: peer IP {actualIp} does not match UDP requester {expectedIp}.",
+                                    (client.Client.RemoteEndPoint as IPEndPoint)?.Address, expectedPeerIp);
+                                return;
+                            }
                             using var stream = client.GetStream();
                             using var fileStream = File.OpenRead(safePathToServe);
                             await fileStream.CopyToAsync(stream, cts.Token);
@@ -244,12 +276,14 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
 
         try
         {
-            var sig = ComputeHmacSignature(normalizedHash, hmacKey);
+            var queryTs = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var queryNonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            var sig = ComputeHmacSignature($"QUERY2:{normalizedHash}:{queryTs}:{queryNonce}", hmacKey);
             _logger.LogInformation("Broadcasting P2P query for content SHA-256 {hash}.", normalizedHash);
 
             using var udpSender = new UdpClient();
             udpSender.EnableBroadcast = true;
-            var queryBytes = Encoding.UTF8.GetBytes($"QUERY:{normalizedHash}:{sig}");
+            var queryBytes = Encoding.UTF8.GetBytes($"QUERY2:{normalizedHash}:{queryTs}:{queryNonce}:{sig}");
             await udpSender.SendAsync(queryBytes, queryBytes.Length, new IPEndPoint(IPAddress.Broadcast, Port));
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -262,20 +296,36 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
                 {
                     var result = udpSender.Receive(ref targetEndpoint);
                     var response = Encoding.UTF8.GetString(result);
-                    if (response.StartsWith("RESPONSE:", StringComparison.Ordinal))
+                    if (response.StartsWith("RESPONSE2:", StringComparison.Ordinal))
                     {
                         var parts = response.Split(':');
-                        // Strict authenticated format ONLY: RESPONSE:<servePort>:<fileHash>:<hmacSignature>
-                        if (parts.Length == 4 &&
+                        // Versioned authenticated format: RESPONSE2:<servePort>:<fileHash>:<unixTs>:<nonce>:<hmacSignature>
+                        if (parts.Length == 6 &&
                             int.TryParse(parts[1], out var servePort) &&
                             servePort > 0 && servePort <= 65535 &&
                             IsValidSha256Hex(parts[2]) &&
-                            string.Equals(parts[2], normalizedHash, StringComparison.OrdinalIgnoreCase))
+                            string.Equals(parts[2], normalizedHash, StringComparison.OrdinalIgnoreCase) &&
+                            long.TryParse(parts[3], out var respTs) &&
+                            NonceHexRegex.IsMatch(parts[4]))
                         {
-                            var respSig = parts[3];
-                            if (!VerifyHmacSignature($"{servePort}:{parts[2]}", respSig, hmacKey))
+                            var nowTs = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                            if (Math.Abs(nowTs - respTs) > ReplayWindowSeconds)
+                            {
+                                _logger.LogWarning("P2P response rejected: expired timestamp from {endpoint}", targetEndpoint);
+                                continue;
+                            }
+
+                            var respNonce = parts[4];
+                            var respSig = parts[5];
+                            if (!VerifyHmacSignature($"RESPONSE2:{servePort}:{parts[2]}:{respTs}:{respNonce}", respSig, hmacKey))
                             {
                                 _logger.LogWarning("P2P response rejected: invalid HMAC signature from {endpoint}", targetEndpoint);
+                                continue;
+                            }
+
+                            if (!TryRegisterNonce($"r:{respTs}:{respNonce}", nowTs))
+                            {
+                                _logger.LogWarning("P2P response rejected: replayed nonce from {endpoint}", targetEndpoint);
                                 continue;
                             }
 
@@ -418,6 +468,21 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
         var expectedBytes = HMACSHA256.HashData(keyBytes, dataBytes);
 
         return CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
+    }
+
+    private bool TryRegisterNonce(string key, long nowTs)
+    {
+        if (_seenNonces.Count > 1024)
+        {
+            foreach (var kvp in _seenNonces)
+            {
+                if (nowTs - kvp.Value > ReplayWindowSeconds * 2)
+                {
+                    _seenNonces.TryRemove(kvp.Key, out _);
+                }
+            }
+        }
+        return _seenNonces.TryAdd(key, nowTs);
     }
 
     public override Task StopAsync(CancellationToken cancellationToken)

@@ -5,8 +5,10 @@ using Zepwire.Shared.Models;
 using Zepwire.Shared.Services;
 using Zepwire.Shared.Utilities;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Zepwire.Agent.Services.MacOS;
@@ -54,12 +56,14 @@ public class AppLauncherMac : IAppLauncher
             var psi = new ProcessStartInfo
             {
                 FileName = "/usr/bin/stat",
-                Arguments = "-f \"%u %Su\" /dev/console",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            psi.ArgumentList.Add("-f");
+            psi.ArgumentList.Add("%u %Su");
+            psi.ArgumentList.Add("/dev/console");
             using var proc = Process.Start(psi);
             if (proc != null)
             {
@@ -83,7 +87,7 @@ public class AppLauncherMac : IAppLauncher
         return (string.Empty, 0);
     }
 
-    private ProcessStartInfo BuildProcessStartInfo(string binaryPath, string arguments)
+    private ProcessStartInfo BuildProcessStartInfo(string binaryPath, IEnumerable<string> appArgs)
     {
         var (activeUser, activeUid) = GetActiveGuiUser();
         var isRoot = Environment.UserName == "root";
@@ -94,21 +98,34 @@ public class AppLauncherMac : IAppLauncher
             var psi = new ProcessStartInfo
             {
                 FileName = "/bin/launchctl",
-                Arguments = $"asuser {activeUid} sudo -u \"{activeUser}\" \"{binaryPath}\" {arguments}",
                 UseShellExecute = false
             };
+            psi.ArgumentList.Add("asuser");
+            psi.ArgumentList.Add(activeUid.ToString());
+            psi.ArgumentList.Add("sudo");
+            psi.ArgumentList.Add("-u");
+            psi.ArgumentList.Add(activeUser);
+            psi.ArgumentList.Add(binaryPath);
+            foreach (var arg in appArgs)
+            {
+                psi.ArgumentList.Add(arg);
+            }
             psi.Environment["USER"] = activeUser;
             psi.Environment["HOME"] = $"/Users/{activeUser}";
             return psi;
         }
 
         _logger.LogInformation("Launching remote process in root/system session (login window or console root).");
-        return new ProcessStartInfo
+        var directPsi = new ProcessStartInfo
         {
             FileName = binaryPath,
-            Arguments = arguments,
             UseShellExecute = false
         };
+        foreach (var arg in appArgs)
+        {
+            directPsi.ArgumentList.Add(arg);
+        }
+        return directPsi;
     }
 
     public Task<int> LaunchChatService(string pipeName, string userConnectionId, string requesterName, string orgName, string orgId, HubConnection hubConnection)
@@ -116,7 +133,15 @@ public class AppLauncherMac : IAppLauncher
         try
         {
             var binaryPath = ResolveAgentBinaryPath();
-            var subArgs = $"--mode Chat --host \"{_connectionInfo.Host}\" --pipe-name {pipeName} --requester-name \"{requesterName}\" --org-name \"{orgName}\" --org-id \"{orgId}\"";
+            var subArgs = new[]
+            {
+                "--mode", "Chat",
+                "--host", ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host)),
+                "--pipe-name", ValidateArg(pipeName, nameof(pipeName)),
+                "--requester-name", ValidateArg(requesterName, nameof(requesterName)),
+                "--org-name", ValidateArg(orgName, nameof(orgName)),
+                "--org-id", ValidateArg(orgId, nameof(orgId))
+            };
             var psi = BuildProcessStartInfo(binaryPath, subArgs);
             var proc = Process.Start(psi);
             return Task.FromResult(proc?.Id ?? -1);
@@ -133,7 +158,16 @@ public class AppLauncherMac : IAppLauncher
         try
         {
             var binaryPath = ResolveAgentBinaryPath();
-            var subArgs = $"--mode Unattended --host \"{_connectionInfo.Host}\" --requester-name \"{requesterName}\" --org-name \"{orgName}\" --org-id \"{orgId}\" --session-id \"{sessionId}\" --access-key \"{accessKey}\"";
+            var subArgs = new[]
+            {
+                "--mode", "Unattended",
+                "--host", ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host)),
+                "--requester-name", ValidateArg(requesterName, nameof(requesterName)),
+                "--org-name", ValidateArg(orgName, nameof(orgName)),
+                "--org-id", ValidateArg(orgId, nameof(orgId)),
+                "--session-id", ValidateArg(sessionId, nameof(sessionId)),
+                "--access-key", ValidateArg(accessKey, nameof(accessKey))
+            };
             var psi = BuildProcessStartInfo(binaryPath, subArgs);
             Process.Start(psi);
         }
@@ -158,5 +192,20 @@ public class AppLauncherMac : IAppLauncher
     public Task RestartScreenCaster(string[] viewerIds, string sessionId, string accessKey, string userConnectionId, string requesterName, string orgName, string orgId, HubConnection hubConnection, int targetSessionID = -1)
     {
         return LaunchRemoteControl(targetSessionID, sessionId, accessKey, userConnectionId, requesterName, orgName, orgId, hubConnection);
+    }
+
+    private static string ValidateArg(string? value, string paramName)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        if (value.Any(char.IsControl))
+        {
+            throw new ArgumentException($"Argument '{paramName}' contains invalid control characters.", paramName);
+        }
+
+        return value;
     }
 }

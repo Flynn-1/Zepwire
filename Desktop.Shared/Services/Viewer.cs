@@ -80,6 +80,7 @@ public class Viewer : IViewer
 
         _clipboardService.ClipboardTextChanged += ClipboardService_ClipboardTextChanged;
         _audioCapturer.AudioSampleReady += AudioCapturer_AudioSampleReady;
+        HasControl = _desktopHubConnection?.IsViewerAuthorized(viewerHubConnectionId) ?? false;
     }
 
     public IScreenCapturer Capturer { get; }
@@ -93,7 +94,7 @@ public class Viewer : IViewer
             _disconnectRequested = value;
         }
     }
-    public bool HasControl { get; set; } = true;
+    public bool HasControl { get; set; } = false;
     public int ImageQuality { get; private set; } = DefaultQuality;
     public bool IsResponsive { get; private set; } = true;
     public string Name { get; set; } = string.Empty;

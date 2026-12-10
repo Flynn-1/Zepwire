@@ -148,10 +148,21 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
                     return;
                 }
 
-                // 4. Explicitly unmapped read-only routes (e.g., GetRolePermissions)
+                // 4. Explicitly allowlisted user-profile/session routes; fail-closed for all other unmapped routes
                 if (tab == null)
                 {
-                    SetVerifiedOrgHeaders(http, resolvedOrgId);
+                    if (IsAllowlistedSessionRoute(http.Request.Path.Value ?? string.Empty))
+                    {
+                        SetVerifiedOrgHeaders(http, resolvedOrgId);
+                        return;
+                    }
+
+                    http.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                    context.Result = new ContentResult
+                    {
+                        StatusCode = (int)HttpStatusCode.Forbidden,
+                        Content = "403 Access Forbidden - Unmapped route."
+                    };
                     return;
                 }
 
@@ -242,7 +253,21 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
                     http.Items["ValidatedApiToken"] = apiToken;
 
                     var tab = MapPathToTab(http.Request.Path.Value ?? string.Empty);
-                    if (tab != null)
+                    if (tab == null)
+                    {
+                        if (!IsAllowlistedSessionRoute(http.Request.Path.Value ?? string.Empty) &&
+                            !IsSelfServicePath(http.Request.Path.Value ?? string.Empty))
+                        {
+                            http.Response.StatusCode = (int)HttpStatusCode.Forbidden;
+                            context.Result = new ContentResult
+                            {
+                                StatusCode = (int)HttpStatusCode.Forbidden,
+                                Content = "403 Access Forbidden - Unmapped route."
+                            };
+                            return;
+                        }
+                    }
+                    else
                     {
                         var adminOnlyTabs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                         {
@@ -358,7 +383,7 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
                 return "user-management";
             if (p.Contains("saverolepermissions"))
                 return "user-management";
-            if (p.Contains("getrolepermissions"))
+            if (p.TrimEnd('/') == "/api/organizationmanagement/getrolepermissions")
                 return null;
             if (p.Contains("devicegroup") || p.Contains("userdevicegroups"))
                 return "groups";
@@ -371,6 +396,12 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
     {
         var p = path.ToLowerInvariant();
         return p.StartsWith("/api/useroptions");
+    }
+
+    private static bool IsAllowlistedSessionRoute(string path)
+    {
+        var p = path.TrimEnd('/').ToLowerInvariant();
+        return p == "/api/organizationmanagement/getrolepermissions";
     }
 
     internal static ApiTokenScope MapPathToScope(string path, string method)

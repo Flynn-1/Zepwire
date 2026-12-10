@@ -14,7 +14,10 @@ public class SettingsModel
     public bool EnableRemoteControlRecording { get; set; }
     public bool EnableWindowsEventLog { get; set; }
     public bool EnforceAttendedAccess { get; set; }
-    public bool ForceClientHttps { get; set; }
+    // F-02/F-07: new installs default to forcing HTTPS in generated client
+    // URLs. Existing installs keep their stored value (settings are persisted
+    // as JSON; this default only applies when no record exists yet).
+    public bool ForceClientHttps { get; set; } = true;
     public List<string> KnownProxies { get; set; } = [];
     public int MaxConcurrentUpdates { get; set; } = 10;
     public int MaxOrganizationCount { get; set; } = 1;

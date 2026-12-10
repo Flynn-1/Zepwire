@@ -810,11 +810,31 @@ public class ClientDownloadsController : ControllerBase
             Uri.TryCreate(settings.ServerUrl.Trim(), UriKind.Absolute, out var configuredUri) &&
             (configuredUri.Scheme == Uri.UriSchemeHttp || configuredUri.Scheme == Uri.UriSchemeHttps))
         {
+            // F-02: an explicitly configured http:// ServerUrl is honoured only
+            // for loopback (dev); remote agents must never be pointed at plaintext.
+            if (configuredUri.Scheme == Uri.UriSchemeHttp && !configuredUri.IsLoopback)
+            {
+                _logger.LogWarning(
+                    "Configured ServerUrl uses plaintext HTTP for a non-loopback host ({Host}); upgrading installer URLs to HTTPS (F-02).",
+                    configuredUri.Host);
+                return $"https://{configuredUri.Authority}";
+            }
+
             return configuredUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
         }
 
+        // F-02: installer URLs default to HTTPS. Request.Scheme is honoured only
+        // for loopback Host headers (local dev behind a terminal proxy).
         var effectiveScheme = settings.ForceClientHttps ? "https" : Request.Scheme;
         var host = Request.Host.Value;
+
+        if (effectiveScheme == Uri.UriSchemeHttp && !IsLoopbackHost(Request.Host.Host))
+        {
+            _logger.LogWarning(
+                "Client download requested over HTTP from non-loopback host {Host} with ForceClientHttps disabled; issuing HTTPS installer URL (F-02).",
+                Request.Host.Value);
+            effectiveScheme = "https";
+        }
 
         if (host.Contains(":3000"))
         {
@@ -830,5 +850,20 @@ public class ClientDownloadsController : ControllerBase
         }
 
         return validatedUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+    }
+
+    private static bool IsLoopbackHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return false;
+        }
+
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip);
     }
 }

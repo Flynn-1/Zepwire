@@ -169,7 +169,24 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     {
                         _logger.LogWarning("Host was set to http with port 5001. Port 5001 is HTTPS on Zepwire Server; automatically switching to https://{Host}:5001", hostUri.Host);
                         host = $"https://{hostUri.Host}:5001";
+                        hostUri = new Uri(host);
                     }
+
+#if !DEBUG
+                    // F-02: the agent channel carries the device verification token
+                    // and full command traffic. In Release builds, refuse plaintext
+                    // HTTP to any non-loopback host. Loopback remains allowed for
+                    // local development/evaluation installs.
+                    if (hostUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                        !hostUri.IsLoopback)
+                    {
+                        _logger.LogError(
+                            "Refusing plaintext HTTP agent connection to non-loopback host {Host}. " +
+                            "Reconfigure the agent/server for HTTPS (e.g. https://{Host}:5001).",
+                            hostUri.Host, hostUri.Host);
+                        continue;
+                    }
+#endif
                 }
 
                 _isServerVerified = false;

@@ -5,6 +5,7 @@ using Zepwire.Server.Services;
 using Zepwire.Shared.Dtos;
 using Zepwire.Shared.Entities;
 using Zepwire.Shared.Models;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -88,6 +89,26 @@ public class TestData
         dbContext.Database.EnsureCreated();
     }
 
+    // F-01: issue an enrolment secret (creates the placeholder record), then
+    // complete enrolment through the update path so the device ends up with a
+    // server-established verification token, like a real enrolled agent.
+    private static async Task<Device> EnrollTestDevice(IDataService dataService, DeviceClientDto dto)
+    {
+        var issued = await dataService.IssueDeviceEnrollmentSecret(dto.ID, dto.OrganizationID);
+        if (!issued.IsSuccess)
+        {
+            throw new InvalidOperationException($"Failed to provision test device {dto.ID}: {issued.Reason}");
+        }
+
+        var enrolled = await dataService.AddOrUpdateDevice(dto);
+        if (!enrolled.IsSuccess)
+        {
+            throw new InvalidOperationException($"Failed to enroll test device {dto.ID}: {enrolled.Reason}");
+        }
+
+        return enrolled.Value!;
+    }
+
     public async Task Init()
     {
         ClearData();
@@ -121,8 +142,11 @@ public class TestData
             DeviceName = "Org1Device2Name",
             OrganizationID = Org1Id
         };
-        Org1Device1 = (await dataService.AddOrUpdateDevice(device1)).Value!;
-        Org1Device2 = (await dataService.AddOrUpdateDevice(device2)).Value!;
+        // F-01: devices are pre-provisioned with an enrolment secret and complete
+        // proof-of-possession enrolment (which establishes the server token)
+        // instead of the removed auto-create update path.
+        Org1Device1 = await EnrollTestDevice(dataService, device1);
+        Org1Device2 = await EnrollTestDevice(dataService, device2);
 
         await dataService.AddDeviceGroup(Org1Admin1.OrganizationID, Org1Group1);
         await dataService.AddDeviceGroup(Org1Admin1.OrganizationID, Org1Group2);
@@ -155,8 +179,8 @@ public class TestData
             DeviceName = "Org2Device2Name",
             OrganizationID = Org2Id
         };
-        Org2Device1 = (await dataService.AddOrUpdateDevice(device3)).Value!;
-        Org2Device2 = (await dataService.AddOrUpdateDevice(device4)).Value!;
+        Org2Device1 = await EnrollTestDevice(dataService, device3);
+        Org2Device2 = await EnrollTestDevice(dataService, device4);
 
         await dataService.AddDeviceGroup(Org2Admin1.OrganizationID, Org2Group1);
         await dataService.AddDeviceGroup(Org2Admin1.OrganizationID, Org2Group2);

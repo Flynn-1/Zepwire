@@ -236,6 +236,10 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     _configService.SaveConnectionInfo(_connectionInfo);
                 }
 
+                // F-01: after server-side enrolment the established token is
+                // server-generated; fetch and persist it before verification.
+                await RefreshServerVerificationTokenAsync();
+
                 if (!await VerifyServer())
                 {
                     continue;
@@ -1966,6 +1970,9 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             return;
         }
 
+        // F-01: fetch the server-generated established token (see Connect).
+        await RefreshServerVerificationTokenAsync();
+
         if (!await VerifyServer())
         {
             await Connect();
@@ -2150,6 +2157,34 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
     }
 
+    // F-01: after DeviceCameOnline succeeds, the established token is
+    // server-generated. Retrieve it from the authenticated hub session and
+    // persist it so subsequent reconnects (and the HMAC server verification)
+    // use the server-issued secret rather than any locally invented value.
+    private async Task RefreshServerVerificationTokenAsync()
+    {
+        try
+        {
+            if (_hubConnection is null || _connectionInfo is null)
+            {
+                return;
+            }
+
+            var serverToken = await _hubConnection.InvokeAsync<string>("GetServerVerificationToken").ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(serverToken) &&
+                !string.Equals(serverToken, _connectionInfo.ServerVerificationToken, StringComparison.Ordinal))
+            {
+                _connectionInfo.ServerVerificationToken = serverToken;
+                _configService.SaveConnectionInfo(_connectionInfo);
+                _logger.LogInformation("Persisted server-generated verification token for device {DeviceId}.", _connectionInfo.DeviceID);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to retrieve server-generated verification token.");
+        }
+    }
+
     private async Task<bool> VerifyServer()
     {
         if (_connectionInfo is null || _hubConnection is null)
@@ -2159,11 +2194,12 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
         if (string.IsNullOrWhiteSpace(_connectionInfo.ServerVerificationToken))
         {
-            _isServerVerified = true;
-            _connectionInfo.ServerVerificationToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-            await _hubConnection.SendAsync("SetServerVerificationToken", _connectionInfo.ServerVerificationToken).ConfigureAwait(false);
-            _configService.SaveConnectionInfo(_connectionInfo);
-            return true;
+            // F-01: the server generates the established token during enrolment
+            // and the agent must never invent one. If we still have no token
+            // here, enrolment did not complete — fail verification so the
+            // reconnect loop retries DeviceCameOnline with the enrolment secret.
+            _logger.LogWarning("No server verification token available; enrolment incomplete.");
+            return false;
         }
 
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();

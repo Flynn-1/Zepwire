@@ -44,6 +44,15 @@ public class DataServiceTests
             Is64Bit = Environment.Is64BitOperatingSystem
         };
 
+        // F-01: the update path no longer creates devices. Unknown IDs are
+        // refused until a record is pre-provisioned with an enrolment secret.
+        var refused = await _dataService.AddOrUpdateDevice(newDevice);
+        Assert.IsFalse(refused.IsSuccess);
+        Assert.IsNull((await _dataService.GetDevice(_newDeviceID)).Value);
+
+        var issued = await _dataService.IssueDeviceEnrollmentSecret(_newDeviceID, _testData.Org1Id);
+        Assert.IsTrue(issued.IsSuccess);
+
         var result = await _dataService.AddOrUpdateDevice(newDevice);
         Assert.IsTrue(result.IsSuccess);
 

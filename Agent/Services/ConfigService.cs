@@ -67,7 +67,11 @@ public class ConfigService : IConfigService
     {
         try
         {
+#if DEBUG
             // For debugging purposes (i.e. launch of a bunch of instances).
+            // F-01: command-line enrolment overrides are DEBUG-only; in Release
+            // the agent must use its protected identity store so anyone able to
+            // launch the binary cannot enrol as an arbitrary org/host/device.
             if (CommandLineArgs.TryGetValue("organization", out var orgID) &&
                 CommandLineArgs.TryGetValue("host", out var hostName) &&
                 CommandLineArgs.TryGetValue("device", out var deviceID))
@@ -79,6 +83,7 @@ public class ConfigService : IConfigService
                     OrganizationID = orgID
                 };
             }
+#endif
 
 #if DEBUG
             if (Environment.UserInteractive && Debugger.IsAttached)

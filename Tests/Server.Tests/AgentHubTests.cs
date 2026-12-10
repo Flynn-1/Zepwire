@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Caching.Distributed;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Zepwire.Shared.Dtos;
 namespace Zepwire.Server.Tests;
 
@@ -94,6 +95,8 @@ public class AgentHubTests
         }
     }
 
+    // F-01: hardware descriptors no longer resolve to existing devices. A
+    // spoofed serial under a fresh ID is simply an unknown device.
     [TestMethod]
     [DoNotParallelize]
     public async Task DeviceCameOnline_DeduplicatedBySerialNumber_InvalidToken_RejectsRegistration()
@@ -115,7 +118,7 @@ public class AgentHubTests
 
         var result = await hub.DeviceCameOnline(spoofedDto, "WRONG_TOKEN");
         Assert.IsFalse(result);
-        Assert.AreEqual("Invalid device verification token.", result.Reason);
+        Assert.AreEqual("Unknown device. Enrolment secret required.", result.Reason);
     }
 
     [TestMethod]
@@ -137,6 +140,8 @@ public class AgentHubTests
         Assert.AreEqual(_testData.Org1Device1.ID, result.DeviceId);
     }
 
+    // F-01: a brand-new device ID with no pre-provisioned record must NOT
+    // auto-enrol. The attempt is refused and recorded as a pending request.
     [TestMethod]
     [DoNotParallelize]
     public async Task DeviceCameOnline_NewDevice_GeneratesVerificationToken()
@@ -153,14 +158,53 @@ public class AgentHubTests
         };
 
         var result = await hub.DeviceCameOnline(newDto, string.Empty);
-        Assert.IsTrue(result);
-        Assert.AreEqual(newDeviceId, result.DeviceId);
+        Assert.IsFalse(result);
+        Assert.AreEqual("Unknown device. Enrolment secret required.", result.Reason);
 
         var appDbFactory = IoCActivator.ServiceProvider.GetRequiredService<Zepwire.Server.Data.IAppDbFactory>();
         using var db = appDbFactory.GetContext();
         var saved = await db.Devices.FindAsync(newDeviceId);
+        Assert.IsNull(saved, "Unknown devices must not be auto-created (F-01).");
+
+        var pending = await _dataService.GetPendingDeviceRequests(_testData.Org1Id);
+        Assert.IsTrue(pending.Any(p => p.ClaimedDeviceID == newDeviceId && p.Status == "Pending"),
+            "Refused first-connect must be recorded for technician review.");
+    }
+
+    // F-01: a pre-provisioned device proving possession of its one-time
+    // enrolment secret enrols, receives a SERVER-generated token (never the
+    // caller-supplied value), and the secret hash is consumed.
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task DeviceCameOnline_PreProvisionedDevice_WithEnrollmentSecret_Succeeds()
+    {
+        var deviceId = Guid.NewGuid().ToString();
+        var issued = await _dataService.IssueDeviceEnrollmentSecret(deviceId, _testData.Org1Id);
+        Assert.IsTrue(issued.IsSuccess);
+        var secret = issued.Value.EnrollmentSecret;
+
+        var (hub, _) = CreateHubWithContext();
+        var dto = new DeviceClientDto
+        {
+            ID = deviceId,
+            OrganizationID = _testData.Org1Id,
+            DeviceName = "PreProvisionedHost",
+            Manufacturer = "TestVendor",
+            SerialNumber = "SN-PREPROV-1",
+        };
+
+        var result = await hub.DeviceCameOnline(dto, secret);
+        Assert.IsTrue(result);
+        Assert.AreEqual(deviceId, result.DeviceId);
+
+        var appDbFactory = IoCActivator.ServiceProvider.GetRequiredService<Zepwire.Server.Data.IAppDbFactory>();
+        using var db = appDbFactory.GetContext();
+        var saved = await db.Devices.FindAsync(deviceId);
         Assert.IsNotNull(saved);
         Assert.IsFalse(string.IsNullOrWhiteSpace(saved.ServerVerificationToken));
+        Assert.AreNotEqual(secret, saved.ServerVerificationToken,
+            "Established token must be server-generated, not the caller-supplied secret.");
+        Assert.IsNull(saved.EnrollmentSecretHash, "Enrolment secret hash must be consumed after first use.");
     }
 
     [TestMethod]

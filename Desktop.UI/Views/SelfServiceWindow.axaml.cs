@@ -10,12 +10,16 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Zepwire.Desktop.Shared.Reactive;
+using Zepwire.Shared;
 
 namespace Zepwire.Desktop.UI.Views;
 
@@ -405,6 +409,10 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
     {
         try
         {
+            if (Zepwire.Desktop.Native.Windows.Win32Interop.IsCurrentProcessSystem())
+            {
+                return;
+            }
             if (OperatingSystem.IsWindows())
             {
                 Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0 /f") { CreateNoWindow = true, UseShellExecute = false });
@@ -417,6 +425,43 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to restart device: {ex.Message}");
+        }
+    }
+
+    public sealed class SelfServiceIpcResult
+    {
+        public bool Ok { get; set; }
+        public int StatusCode { get; set; }
+        public string? Body { get; set; }
+        public string? Error { get; set; }
+    }
+
+    public static async Task<SelfServiceIpcResult> SendSelfServiceIpcAsync(object request)
+    {
+        try
+        {
+            var endpoint = AppConstants.ResolveSelfServiceIpcEndpoint();
+            using var pipe = new NamedPipeClientStream(".", endpoint, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(3000);
+
+            using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            await using var writer = new StreamWriter(pipe, Encoding.UTF8, leaveOpen: true) { AutoFlush = true };
+
+            await writer.WriteLineAsync(JsonSerializer.Serialize(request));
+            var responseLine = await reader.ReadLineAsync();
+            if (string.IsNullOrWhiteSpace(responseLine))
+            {
+                return new SelfServiceIpcResult { Ok = false, StatusCode = 502, Error = "Empty response from agent IPC." };
+            }
+
+            return JsonSerializer.Deserialize<SelfServiceIpcResult>(
+                responseLine,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? new SelfServiceIpcResult { Ok = false, StatusCode = 502, Error = "Invalid IPC response." };
+        }
+        catch (Exception ex)
+        {
+            return new SelfServiceIpcResult { Ok = false, StatusCode = 503, Error = ex.Message };
         }
     }
 
@@ -683,16 +728,11 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
             if (!string.IsNullOrEmpty(foundHost))
             {
-                if (Uri.TryCreate(foundHost, UriKind.Absolute, out var hostUri))
+                if (Uri.TryCreate(foundHost, UriKind.Absolute, out var hostUri) &&
+                    hostUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) &&
+                    hostUri.Port == 5001)
                 {
-                    if (hostUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5000)
-                    {
-                        foundHost = $"http://{hostUri.Host}:5000";
-                    }
-                    else if (hostUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && hostUri.Port == 5001)
-                    {
-                        foundHost = $"https://{hostUri.Host}:5001";
-                    }
+                    foundHost = $"https://{hostUri.Host}:5001";
                 }
                 return (foundHost, foundDeviceId, foundOrgId);
             }
@@ -993,48 +1033,16 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         {
             var config = GetServerConfig();
             var (localOs, localArch) = GetLocalOsAndArch();
-            var osArchQuery = $"os={Uri.EscapeDataString(localOs)}&arch={Uri.EscapeDataString(localArch)}";
-            using var client = new HttpClient();
-            
-            HttpResponseMessage? response = null;
-
-            // 1. Try with deviceId
-            if (!string.IsNullOrEmpty(config.DeviceId))
+            var ipcResponse = await SendSelfServiceIpcAsync(new
             {
-                try
-                {
-                    var testResp = await client.GetAsync($"{config.Host}/api/SelfServiceApps?deviceId={Uri.EscapeDataString(config.DeviceId)}&{osArchQuery}");
-                    if (testResp.IsSuccessStatusCode)
-                    {
-                        response = testResp;
-                    }
-                }
-                catch { }
-            }
+                Action = "list",
+                Os = localOs,
+                Arch = localArch
+            });
 
-            // 2. Fallback to organizationId
-            if (response == null && !string.IsNullOrEmpty(config.OrganizationId))
+            if (ipcResponse.Ok && !string.IsNullOrWhiteSpace(ipcResponse.Body))
             {
-                try
-                {
-                    var testResp = await client.GetAsync($"{config.Host}/api/SelfServiceApps?organizationId={Uri.EscapeDataString(config.OrganizationId)}&{osArchQuery}");
-                    if (testResp.IsSuccessStatusCode)
-                    {
-                        response = testResp;
-                    }
-                }
-                catch { }
-            }
-
-            // 3. Fallback to base endpoint
-            if (response == null)
-            {
-                response = await client.GetAsync($"{config.Host}/api/SelfServiceApps?{osArchQuery}");
-            }
-
-            if (response.IsSuccessStatusCode)
-            {
-                var content = await response.Content.ReadAsStringAsync();
+                var content = ipcResponse.Body;
                 using var doc = System.Text.Json.JsonDocument.Parse(content);
                 var loadedApps = new List<AppModelItem>();
                 foreach (var element in doc.RootElement.EnumerateArray())
@@ -1876,6 +1884,11 @@ public class AppModelItem : INotifyPropertyChanged
                     }
                 }
 
+                if (Zepwire.Desktop.Native.Windows.Win32Interop.IsCurrentProcessSystem())
+                {
+                    return;
+                }
+
                 if (!string.IsNullOrEmpty(executablePath) && File.Exists(executablePath))
                 {
                     Process.Start(new ProcessStartInfo(executablePath) { UseShellExecute = true });
@@ -1923,187 +1936,69 @@ public class AppModelItem : INotifyPropertyChanged
                 return;
             }
 
-            // Real elevated installation via server endpoint delegation
-            using (var client = new HttpClient())
+            // Real elevated installation via authenticated local Agent IPC -> server delegation
+            var ipcInstallRes = await SelfServiceWindow.SendSelfServiceIpcAsync(new
             {
-                var absoluteUrl = _downloadUrl;
-                if (absoluteUrl.StartsWith("/"))
-                {
-                    absoluteUrl = $"{_host}{absoluteUrl}";
-                }
-                
-                var payload = new
-                {
-                    DeviceId = _deviceId,
-                    Name = _name,
-                    DownloadUrl = absoluteUrl,
-                    SHA256Hash = _sha256Hash
-                };
-                var json = System.Text.Json.JsonSerializer.Serialize(payload);
-                var requestContent = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-                var response = await client.PostAsync($"{_host}/api/SelfServiceApps/install", requestContent);
+                Action = "install",
+                AppName = _name
+            });
 
-                if (response.IsSuccessStatusCode)
+            if (ipcInstallRes.Ok)
+            {
+                StatusText = "Deploying...";
+                int noProgressUpdates = 0;
+                while (noProgressUpdates < 120) // Timeout after 2 minutes of no progress API
                 {
-                    StatusText = "Deploying...";
-                    int noProgressUpdates = 0;
-                    while (noProgressUpdates < 120) // Timeout after 2 minutes of no progress API
-                    {
-                        await Task.Delay(1000);
-                        try
-                        {
-                            var progressResponse = await client.GetAsync($"{_host}/api/SelfServiceApps/progress?deviceId={Uri.EscapeDataString(_deviceId)}&appName={Uri.EscapeDataString(_name)}");
-                            if (progressResponse.IsSuccessStatusCode)
-                            {
-                                var progressContent = await progressResponse.Content.ReadAsStringAsync();
-                                using var doc = System.Text.Json.JsonDocument.Parse(progressContent);
-                                if (doc.RootElement.TryGetProperty("progress", out var pElement) || doc.RootElement.TryGetProperty("Progress", out pElement))
-                                {
-                                    var p = pElement.GetInt32();
-                                    Progress = p;
-                                    StatusText = $"Deploying... {p}%";
-                                    noProgressUpdates = 0; // reset timeout on successful poll
-                                    if (p == 100)
-                                    {
-                                        StatusText = "Installing...";
-                                        await Task.Delay(3000);
-                                        StatusText = "Installed";
-                                        IsEnabled = false;
-                                        break;
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                noProgressUpdates++;
-                            }
-                        }
-                        catch
-                        {
-                            noProgressUpdates++;
-                        }
-                    }
-                    
-                    if (StatusText != "Installed")
-                    {
-                        StatusText = "Installed"; // Assume done if timeout reached
-                        IsEnabled = false;
-                    }
-                    Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Installation Complete", $"{_name} has been successfully installed.");
-                }
-                else
-                {
-                    // Fallback to direct client download and silent installation
+                    await Task.Delay(1000);
                     try
                     {
-                        StatusText = "Downloading...";
-                        var tempDir = Path.Combine(Path.GetTempPath(), "ZepwireSelfService");
-                        Directory.CreateDirectory(tempDir);
-                        var fileName = Path.GetFileName(new Uri(absoluteUrl).AbsolutePath);
-                        if (string.IsNullOrEmpty(fileName)) fileName = $"{_name.Replace(" ", "_")}_installer.exe";
-                        var targetFile = Path.Combine(tempDir, fileName);
-
-                        using var downloadClient = new HttpClient();
-                        using (var responseStream = await downloadClient.GetStreamAsync(absoluteUrl))
-                        using (var fileStream = File.Create(targetFile))
+                        var progressIpc = await SelfServiceWindow.SendSelfServiceIpcAsync(new
                         {
-                            await responseStream.CopyToAsync(fileStream);
-                        }
-
-                        StatusText = "Installing...";
-
-                        if (OperatingSystem.IsMacOS() || OperatingSystem.IsMacCatalyst())
+                            Action = "progress",
+                            AppName = _name
+                        });
+                        if (progressIpc.Ok && !string.IsNullOrWhiteSpace(progressIpc.Body))
                         {
-                            if (targetFile.EndsWith(".dmg", StringComparison.OrdinalIgnoreCase))
+                            var progressContent = progressIpc.Body;
+                            using var doc = System.Text.Json.JsonDocument.Parse(progressContent);
+                            if (doc.RootElement.TryGetProperty("progress", out var pElement) || doc.RootElement.TryGetProperty("Progress", out pElement))
                             {
-                                var dmgPsi = new ProcessStartInfo
+                                var p = pElement.GetInt32();
+                                Progress = p;
+                                StatusText = $"Deploying... {p}%";
+                                noProgressUpdates = 0; // reset timeout on successful poll
+                                if (p == 100)
                                 {
-                                    FileName = "sh",
-                                    UseShellExecute = false,
-                                    CreateNoWindow = true
-                                };
-                                dmgPsi.ArgumentList.Add("-c");
-                                dmgPsi.ArgumentList.Add("MDIR=$(mktemp -d /tmp/zepwire_dmg_XXXXXX) && hdiutil attach \"$1\" -mountpoint \"$MDIR\" -nobrowse -quiet && cp -R \"$MDIR\"/*.app /Applications/ && hdiutil detach \"$MDIR\" -force -quiet && rm -rf \"$MDIR\"");
-                                dmgPsi.ArgumentList.Add("_");
-                                dmgPsi.ArgumentList.Add(targetFile);
-                                using var p = Process.Start(dmgPsi);
-                                if (p != null) await p.WaitForExitAsync();
-                            }
-                            else if (targetFile.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase))
-                            {
-                                var pkgPsi = new ProcessStartInfo
-                                {
-                                    FileName = "open",
-                                    UseShellExecute = false
-                                };
-                                pkgPsi.ArgumentList.Add(targetFile);
-                                using var p = Process.Start(pkgPsi);
-                                if (p != null) await p.WaitForExitAsync();
-                            }
-                            else if (targetFile.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                            {
-                                var zipPsi = new ProcessStartInfo
-                                {
-                                    FileName = "sh",
-                                    UseShellExecute = false,
-                                    CreateNoWindow = true
-                                };
-                                zipPsi.ArgumentList.Add("-c");
-                                zipPsi.ArgumentList.Add("unzip -q -o \"$1\" -d /Applications/");
-                                zipPsi.ArgumentList.Add("_");
-                                zipPsi.ArgumentList.Add(targetFile);
-                                using var p = Process.Start(zipPsi);
-                                if (p != null) await p.WaitForExitAsync();
-                            }
-                            else
-                            {
-                                var openPsi = new ProcessStartInfo
-                                {
-                                    FileName = "open",
-                                    UseShellExecute = false
-                                };
-                                openPsi.ArgumentList.Add(targetFile);
-                                using var p = Process.Start(openPsi);
-                                if (p != null) await p.WaitForExitAsync();
+                                    StatusText = "Installing...";
+                                    await Task.Delay(3000);
+                                    StatusText = "Installed";
+                                    IsEnabled = false;
+                                    break;
+                                }
                             }
                         }
                         else
                         {
-                            var ext = Path.GetExtension(targetFile).ToLower();
-                            var psi = new ProcessStartInfo();
-                            if (ext == ".msi")
-                            {
-                                psi.FileName = "msiexec.exe";
-                                psi.Arguments = $"/i \"{targetFile}\" /quiet /norestart";
-                            }
-                            else
-                            {
-                                psi.FileName = targetFile;
-                                psi.Arguments = "/S /silent /quiet /verysilent /qn";
-                            }
-                            psi.UseShellExecute = true;
-                            if (OperatingSystem.IsWindows())
-                            {
-                                psi.Verb = "runas"; // Elevate to Administrator for smooth silent installation
-                            }
-                            var proc = Process.Start(psi);
-                            if (proc != null)
-                            {
-                                await proc.WaitForExitAsync();
-                            }
+                            noProgressUpdates++;
                         }
-
-                        StatusText = "Installed";
-                        IsEnabled = false;
-                        Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Installation Complete", $"{_name} has been successfully installed.");
                     }
-                    catch (Exception)
+                    catch
                     {
-                        var errorMsg = await response.Content.ReadAsStringAsync();
-                        StatusText = $"Failed: {response.StatusCode}";
-                        IsEnabled = true;
+                        noProgressUpdates++;
                     }
                 }
+
+                if (StatusText != "Installed")
+                {
+                    StatusText = "Installed";
+                    IsEnabled = false;
+                }
+                Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Installation Complete", $"{_name} has been successfully installed.");
+            }
+            else
+            {
+                StatusText = $"Failed: {ipcInstallRes.StatusCode}";
+                IsEnabled = true;
             }
             IsDownloading = false;
         }
@@ -2140,112 +2035,100 @@ public class AppModelItem : INotifyPropertyChanged
                 return;
             }
 
-            using (var client = new HttpClient())
+            // Re-query if uninstall path is missing
+            if (string.IsNullOrEmpty(_uninstallPath))
             {
-                // Re-query if uninstall path is missing
-                if (string.IsNullOrEmpty(_uninstallPath))
-                {
-                    // Need to use the outer class method, so we can't easily call it. Wait, IsApplicationInstalled is in the SelfServiceWindow class, not AppModelItem. 
-                    // Let's just do a basic registry check here or rely on the outer class to have populated it.
-                    // Actually, IsApplicationInstalled is in SelfServiceWindow. AppModelItem doesn't have it.
-                    // We can just check if we can find msiexec or rely on a fallback.
-                }
+            }
 
-                string targetPath = _uninstallPath.Trim();
-                string targetArgs = _uninstallArguments;
+            string targetPath = _uninstallPath.Trim();
+            string targetArgs = _uninstallArguments;
 
-                if (string.IsNullOrEmpty(targetPath))
-                {
-                    StatusText = "Failed: Uninstall path not found";
-                    IsEnabled = true;
-                    IsDownloading = false;
-                    return;
-                }
+            if (string.IsNullOrEmpty(targetPath))
+            {
+                StatusText = "Failed: Uninstall path not found";
+                IsEnabled = true;
+                IsDownloading = false;
+                return;
+            }
 
-                // Parse arguments out of the executable path if they are combined in the registry UninstallString
-                if (targetPath.StartsWith("\""))
+            // Parse arguments out of the executable path if they are combined in the registry UninstallString
+            if (targetPath.StartsWith("\""))
+            {
+                var nextQuote = targetPath.IndexOf("\"", 1);
+                if (nextQuote > 0)
                 {
-                    var nextQuote = targetPath.IndexOf("\"", 1);
-                    if (nextQuote > 0)
-                    {
-                        if (string.IsNullOrEmpty(targetArgs))
-                        {
-                            targetArgs = targetPath.Substring(nextQuote + 1).Trim();
-                        }
-                        targetPath = targetPath.Substring(1, nextQuote - 1).Trim();
-                    }
-                }
-                else
-                {
-                    // Check if it's not a quoted path but contains spaces
-                    var firstSpace = targetPath.IndexOf(" ");
-                    if (firstSpace > 0 && !targetPath.Contains("Program Files", StringComparison.OrdinalIgnoreCase)) // basic guard against unquoted program files paths
-                    {
-                        if (string.IsNullOrEmpty(targetArgs))
-                        {
-                            targetArgs = targetPath.Substring(firstSpace + 1).Trim();
-                        }
-                        targetPath = targetPath.Substring(0, firstSpace).Trim();
-                    }
-                }
-
-                // Handle MsiExec uninstallations
-                if (targetPath.Contains("msiexec.exe", StringComparison.OrdinalIgnoreCase) || targetPath.Contains("msiexec", StringComparison.OrdinalIgnoreCase))
-                {
-                    targetPath = "msiexec.exe";
-                    // If targetArgs contains '/I', convert it to '/X' for silent uninstallation
-                    if (!string.IsNullOrEmpty(targetArgs))
-                    {
-                        if (targetArgs.Contains("/I", StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetArgs = targetArgs.Replace("/I", "/X", StringComparison.OrdinalIgnoreCase);
-                        }
-                        if (!targetArgs.Contains("/quiet", StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetArgs += " /quiet /norestart";
-                        }
-                    }
-                }
-                else
-                {
-                    // Append silent arguments if none were provided for non-MSI uninstallers
                     if (string.IsNullOrEmpty(targetArgs))
                     {
-                        if (targetPath.Contains("helper.exe", StringComparison.OrdinalIgnoreCase) || 
-                            targetPath.Contains("uninstall.exe", StringComparison.OrdinalIgnoreCase) || 
-                            targetPath.Contains("uninst.exe", StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetArgs = "/S";
-                        }
-                        else if (targetPath.Contains("unins000.exe", StringComparison.OrdinalIgnoreCase) || 
-                                 targetPath.Contains("unins001.exe", StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
-                        }
+                        targetArgs = targetPath.Substring(nextQuote + 1).Trim();
+                    }
+                    targetPath = targetPath.Substring(1, nextQuote - 1).Trim();
+                }
+            }
+            else
+            {
+                // Check if it's not a quoted path but contains spaces
+                var firstSpace = targetPath.IndexOf(" ");
+                if (firstSpace > 0 && !targetPath.Contains("Program Files", StringComparison.OrdinalIgnoreCase)) // basic guard against unquoted program files paths
+                {
+                    if (string.IsNullOrEmpty(targetArgs))
+                    {
+                        targetArgs = targetPath.Substring(firstSpace + 1).Trim();
+                    }
+                    targetPath = targetPath.Substring(0, firstSpace).Trim();
+                }
+            }
+
+            // Handle MsiExec uninstallations
+            if (targetPath.Contains("msiexec.exe", StringComparison.OrdinalIgnoreCase) || targetPath.Contains("msiexec", StringComparison.OrdinalIgnoreCase))
+            {
+                targetPath = "msiexec.exe";
+                // If targetArgs contains '/I', convert it to '/X' for silent uninstallation
+                if (!string.IsNullOrEmpty(targetArgs))
+                {
+                    if (targetArgs.Contains("/I", StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetArgs = targetArgs.Replace("/I", "/X", StringComparison.OrdinalIgnoreCase);
+                    }
+                    if (!targetArgs.Contains("/quiet", StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetArgs += " /quiet /norestart";
                     }
                 }
-
-                var payload = new
+            }
+            else
+            {
+                // Append silent arguments if none were provided for non-MSI uninstallers
+                if (string.IsNullOrEmpty(targetArgs))
                 {
-                    DeviceId = _deviceId,
-                    Name = _name,
-                    UninstallPath = targetPath,
-                    UninstallArguments = targetArgs
-                };
-                var json = System.Text.Json.JsonSerializer.Serialize(payload);
-                var requestContent = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-                var response = await client.PostAsync($"{_host}/api/SelfServiceApps/uninstall", requestContent);
-
-                if (response.IsSuccessStatusCode)
-                {
-                    await Task.Delay(2000);
-                    StatusText = "Idle";
-                    IsEnabled = true;
+                    if (targetPath.Contains("helper.exe", StringComparison.OrdinalIgnoreCase) || 
+                        targetPath.Contains("uninstall.exe", StringComparison.OrdinalIgnoreCase) || 
+                        targetPath.Contains("uninst.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetArgs = "/S";
+                    }
+                    else if (targetPath.Contains("unins000.exe", StringComparison.OrdinalIgnoreCase) || 
+                             targetPath.Contains("unins001.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+                    }
                 }
-                else
-                {
-                    StatusText = $"Failed: {response.StatusCode}";
-                }
+            }
+
+            var ipcUninstallRes = await SelfServiceWindow.SendSelfServiceIpcAsync(new
+            {
+                Action = "uninstall",
+                AppName = _name
+            });
+
+            if (ipcUninstallRes.Ok)
+            {
+                await Task.Delay(2000);
+                StatusText = "Idle";
+                IsEnabled = true;
+            }
+            else
+            {
+                StatusText = $"Failed: {ipcUninstallRes.StatusCode}";
             }
         }
         catch (Exception ex)

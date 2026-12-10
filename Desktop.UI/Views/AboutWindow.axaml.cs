@@ -106,6 +106,11 @@ public partial class AboutWindow : Window, INotifyPropertyChanged
         // Try opening the portal or company website
         try
         {
+            if (Zepwire.Desktop.Native.Windows.Win32Interop.IsCurrentProcessSystem())
+            {
+                return;
+            }
+
             var hostUrl = "https://zepwire.com"; // Default fallback
             if (OperatingSystem.IsWindows())
             {
@@ -116,9 +121,15 @@ public partial class AboutWindow : Window, INotifyPropertyChanged
                 }
             }
 
+            if (!Uri.TryCreate(hostUrl, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            {
+                return;
+            }
+
             Process.Start(new ProcessStartInfo
             {
-                FileName = hostUrl,
+                FileName = uri.ToString(),
                 UseShellExecute = true
             });
         }

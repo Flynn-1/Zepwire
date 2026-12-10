@@ -324,17 +324,14 @@ public partial class App : Application
         Task.Run(async () => {
             try
             {
-                var config = SelfServiceWindow.GetServerConfig();
-                using var client = new HttpClient();
-                var content = new System.Net.Http.StringContent("", System.Text.Encoding.UTF8, "application/json");
-                var response = await client.PostAsync($"{config.Host}/api/Devices/{config.DeviceId}/scan", content);
-                if (response.IsSuccessStatusCode)
+                var ipcResult = await SelfServiceWindow.SendSelfServiceIpcAsync(new { Action = "scan" });
+                if (ipcResult.Ok)
                 {
                     System.Diagnostics.Debug.WriteLine("Scan command triggered successfully.");
                 }
                 else
                 {
-                    System.Diagnostics.Debug.WriteLine($"Scan trigger failed: {response.StatusCode}");
+                    System.Diagnostics.Debug.WriteLine($"Scan trigger failed: {ipcResult.StatusCode} {ipcResult.Error}");
                 }
             }
             catch (Exception ex)

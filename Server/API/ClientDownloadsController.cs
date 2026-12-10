@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Zepwire.Server.Auth;
+using Zepwire.Server.Data;
 using Zepwire.Server.Extensions;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Extensions;
@@ -22,19 +23,37 @@ public class ClientDownloadsController : ControllerBase
     private readonly IWebHostEnvironment _hostEnv;
     private readonly ILogger<ClientDownloadsController> _logger;
     private readonly IMsiPatcherService _msiPatcher;
+    private readonly IAppDbFactory _appDbFactory;
 
     public ClientDownloadsController(
         IWebHostEnvironment hostEnv,
         IEmbeddedServerDataProvider embeddedDataSearcher,
         IDataService dataService,
         ILogger<ClientDownloadsController> logger,
-        IMsiPatcherService msiPatcher)
+        IMsiPatcherService msiPatcher,
+        IAppDbFactory appDbFactory)
     {
         _hostEnv = hostEnv;
         _embeddedDataSearcher = embeddedDataSearcher;
         _dataService = dataService;
         _logger = logger;
         _msiPatcher = msiPatcher;
+        _appDbFactory = appDbFactory;
+    }
+
+    // F-03: the Linux updater fetches its installer script + hash from these
+    // routes and executes the script as root. Require an enrolled-device
+    // token bound to the requested organization.
+    private async Task<IActionResult?> AuthorizeDeviceTokenForOrgAsync(string organizationId)
+    {
+        using var db = _appDbFactory.GetContext();
+        if (!await DeviceTokenValidation.IsValidDeviceTokenAsync(db, Request, organizationId))
+        {
+            _logger.LogWarning("Rejected unauthenticated installer-script request for org {OrgId} from {RemoteIp}.", organizationId, Request.HttpContext.Connection.RemoteIpAddress);
+            return Unauthorized();
+        }
+
+        return null;
     }
 
     [HttpGet("version")]
@@ -144,6 +163,18 @@ public class ClientDownloadsController : ControllerBase
             return errorResult;
         }
 
+        // F-03: script-based Linux installers are executed as root by the
+        // agent updater — require an enrolled-device token for those
+        // platforms. First-install/deployer flows for other platforms are
+        // unchanged (they carry deployment credentials by design).
+        if (platformId is "LinuxInstaller-x64" or "ManjaroInstaller-x64" or "UbuntuInstaller-x64")
+        {
+            if (await AuthorizeDeviceTokenForOrgAsync(normalizedOrgId!) is { } unauthorized)
+            {
+                return unauthorized;
+            }
+        }
+
         return await GetInstallFile(normalizedOrgId!, platformId);
     }
 
@@ -154,6 +185,12 @@ public class ClientDownloadsController : ControllerBase
         if (errorResult != null)
         {
             return errorResult;
+        }
+
+        // F-03: this hash gates root script execution on Linux agents.
+        if (await AuthorizeDeviceTokenForOrgAsync(normalizedOrgId!) is { } unauthorized)
+        {
+            return unauthorized;
         }
 
         if (!await _fileLock.WaitAsync(TimeSpan.FromSeconds(15)))

@@ -82,6 +82,11 @@ public class UpdaterWin : IUpdater
 
             using var httpClient = _httpClientFactory.CreateClient();
             using var request = new HttpRequestMessage(HttpMethod.Head, fileUrl);
+            // F-03: carry the device token on the update probe as well.
+            if (!string.IsNullOrWhiteSpace(connectionInfo.ServerVerificationToken))
+            {
+                request.Headers.TryAddWithoutValidation(Zepwire.Shared.AppConstants.DeviceVerificationTokenHeaderName, connectionInfo.ServerVerificationToken);
+            }
 
             if (File.Exists("etag.txt"))
             {
@@ -144,7 +149,16 @@ public class UpdaterWin : IUpdater
             string expectedSha256;
             using (var shaClient = _httpClientFactory.CreateClient())
             {
-                expectedSha256 = (await shaClient.GetStringAsync($"{normalizedHost}/api/AgentUpdate/DownloadPackage/win-{platform}/sha256"))
+                using var shaRequest = new HttpRequestMessage(HttpMethod.Get, $"{normalizedHost}/api/AgentUpdate/DownloadPackage/win-{platform}/sha256");
+                // F-03: hash endpoints require the enrolled-device token.
+                if (!string.IsNullOrWhiteSpace(connectionInfo.ServerVerificationToken))
+                {
+                    shaRequest.Headers.TryAddWithoutValidation(Zepwire.Shared.AppConstants.DeviceVerificationTokenHeaderName, connectionInfo.ServerVerificationToken);
+                }
+
+                using var shaResponse = await shaClient.SendAsync(shaRequest);
+                shaResponse.EnsureSuccessStatusCode();
+                expectedSha256 = (await shaResponse.Content.ReadAsStringAsync())
                     .Trim()
                     .Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]
                     .ToLowerInvariant();
@@ -159,7 +173,8 @@ public class UpdaterWin : IUpdater
 
             await _updateDownloader.DownloadFile(
                $"{normalizedHost}/api/AgentUpdate/DownloadPackage/win-{platform}",
-               zipPath);
+               zipPath,
+               connectionInfo.ServerVerificationToken);
 
             using (var fs = File.OpenRead(zipPath))
             {

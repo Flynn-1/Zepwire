@@ -356,7 +356,8 @@ public class SecurityHardeningTests
             new Mock<IEmbeddedServerDataProvider>().Object,
             _dataService,
             new Mock<ILogger<ClientDownloadsController>>().Object,
-            new Mock<IMsiPatcherService>().Object)
+            new Mock<IMsiPatcherService>().Object,
+            new Mock<Zepwire.Server.Data.IAppDbFactory>().Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

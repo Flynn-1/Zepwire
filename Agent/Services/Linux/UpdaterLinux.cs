@@ -80,6 +80,11 @@ public class UpdaterLinux : IUpdater
 
             using var httpClient = _httpClientFactory.CreateClient();
             using var request = new HttpRequestMessage(HttpMethod.Head, fileUrl);
+            // F-03: carry the device token on the update probe as well.
+            if (!string.IsNullOrWhiteSpace(connectionInfo.ServerVerificationToken))
+            {
+                request.Headers.TryAddWithoutValidation(Zepwire.Shared.AppConstants.DeviceVerificationTokenHeaderName, connectionInfo.ServerVerificationToken);
+            }
 
             if (File.Exists("etag.txt"))
             {
@@ -161,15 +166,25 @@ public class UpdaterLinux : IUpdater
             string expectedScriptSha256;
             using (var shaClient = _httpClientFactory.CreateClient())
             {
-                expectedSha256 = (await shaClient.GetStringAsync($"{normalizedHost}/api/AgentUpdate/DownloadPackage/linux/sha256"))
-                    .Trim()
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]
-                    .ToLowerInvariant();
+                // F-03: hash endpoints require the enrolled-device token.
+                async Task<string> GetHashAsync(string url)
+                {
+                    using var hashRequest = new HttpRequestMessage(HttpMethod.Get, url);
+                    if (!string.IsNullOrWhiteSpace(connectionInfo.ServerVerificationToken))
+                    {
+                        hashRequest.Headers.TryAddWithoutValidation(Zepwire.Shared.AppConstants.DeviceVerificationTokenHeaderName, connectionInfo.ServerVerificationToken);
+                    }
 
-                expectedScriptSha256 = (await shaClient.GetStringAsync($"{normalizedHost}/API/ClientDownloads/{platform}/{connectionInfo.OrganizationID}/sha256"))
-                    .Trim()
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]
-                    .ToLowerInvariant();
+                    using var hashResponse = await shaClient.SendAsync(hashRequest);
+                    hashResponse.EnsureSuccessStatusCode();
+                    return (await hashResponse.Content.ReadAsStringAsync())
+                        .Trim()
+                        .Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]
+                        .ToLowerInvariant();
+                }
+
+                expectedSha256 = await GetHashAsync($"{normalizedHost}/api/AgentUpdate/DownloadPackage/linux/sha256");
+                expectedScriptSha256 = await GetHashAsync($"{normalizedHost}/API/ClientDownloads/{platform}/{connectionInfo.OrganizationID}/sha256");
             }
 
             if (!PeerToPeerCacheService.IsValidSha256Hex(expectedSha256))
@@ -188,11 +203,13 @@ public class UpdaterLinux : IUpdater
 
             await _updateDownloader.DownloadFile(
                    $"{normalizedHost}/API/ClientDownloads/{platform}/{connectionInfo.OrganizationID}",
-                   installerPath);
+                   installerPath,
+                   connectionInfo.ServerVerificationToken);
 
             await _updateDownloader.DownloadFile(
                $"{normalizedHost}/API/AgentUpdate/DownloadPackage/linux",
-               zipPath);
+               zipPath,
+               connectionInfo.ServerVerificationToken);
 
             using (var fs = File.OpenRead(installerPath))
             {

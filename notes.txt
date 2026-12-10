@@ -54,3 +54,41 @@ The project `/Users/sam/Documents/zepwire/docker-compose/docker-compose.dcproj` 
 dotnet nuget why Agent SQLitePCLRaw.lib.e_sqlite3
 dotnet nuget why Agent Tmds.DBus.Protocol
 dotnet nuget why Server SQLitePCLRaw.lib.e_sqlite3
+
+
+
+am@Sams-MacBook-Pro zepwire % dotnet nuget why Agent SQLitePCLRaw.lib.e_sqlite3
+dotnet nuget why Agent Tmds.DBus.Protocol
+dotnet nuget why Server SQLitePCLRaw.lib.e_sqlite3
+Project 'Zepwire_Agent' has the following dependency graph(s) for 'SQLitePCLRaw.lib.e_sqlite3':
+
+  [net8.0]                                                                                         
+  [net8.0-windows]                                                                                 
+  └── Microsoft.EntityFrameworkCore.Sqlite (v8.0.28)                                               
+      └── SQLitePCLRaw.bundle_e_sqlite3 (v2.1.6)                                                   
+          └── SQLitePCLRaw.lib.e_sqlite3 (v2.1.6)                                                  
+
+Project 'Zepwire_Agent' has the following dependency graph(s) for 'Tmds.DBus.Protocol':
+
+  [net8.0]                                                                                         
+  └── Zepwire_Desktop_Mac                                                                          
+      └── Desktop.UI                                                                               
+          └── Avalonia.Desktop (v11.1.4)                                                           
+              └── Avalonia.X11 (v11.1.4)                                                           
+                  └── Avalonia.FreeDesktop (v11.1.4)                                               
+                      └── Tmds.DBus.Protocol (v0.16.0)                                             
+
+  [net8.0-windows]                                                                                 
+  └── Zepwire_Desktop                                                                              
+      └── Desktop.UI                                                                               
+          └── Avalonia.Desktop (v11.1.4)                                                           
+              └── Avalonia.X11 (v11.1.4)                                                           
+                  └── Avalonia.FreeDesktop (v11.1.4)                                               
+                      └── Tmds.DBus.Protocol (v0.16.0)                                             
+
+Project 'Zepwire_Server' has the following dependency graph(s) for 'SQLitePCLRaw.lib.e_sqlite3':
+
+  [net8.0]                                                                                         
+  └── Microsoft.EntityFrameworkCore.Sqlite (v8.0.28)                                               
+      └── SQLitePCLRaw.bundle_e_sqlite3 (v2.1.6)                                                   
+          └── SQLitePCLRaw.lib.e_sqlite3 (v2.1.6)  

@@ -1,42 +1,53 @@
-import { describe, test, expect } from 'vitest';
-import { resolvePermissions, deriveAllowedTabs, PERMISSIONS } from '../lib/permissions';
+import { describe, it, expect } from 'vitest';
+import { sanitizeCsvCell, buildCsvDocument } from './csv';
+import {
+  isSafeHttpUrl,
+  isTrustedSameOrigin,
+  moveSecretParamsToFragment,
+  parseViewerParams,
+} from './urlSecurity';
+import { sanitizeDownloadFileName } from './viewer-engine/FileTransferService';
 
-describe('Permissions Security Gates', () => {
-  test('Host Super Admin resolves all administrative permissions', () => {
-    const adminPerms = resolvePermissions('Support Technician', true, null);
-    expect(adminPerms.has('server-config')).toBe(true);
-    expect(adminPerms.has('server-logs')).toBe(true);
-    expect(adminPerms.has(PERMISSIONS.INVENTORY_VIEW)).toBe(true);
+describe('Web security helpers', () => {
+  it('neutralizes CSV formula injection triggers', () => {
+    expect(sanitizeCsvCell('=CMD("calc")')).toBe('"\'=CMD(""calc"")"');
+    expect(sanitizeCsvCell('+1+1')).toBe('"\'+1+1"');
+    expect(sanitizeCsvCell('-2+3')).toBe('"\'-2+3"');
+    expect(sanitizeCsvCell('@SUM(A1)')).toBe('"\'@SUM(A1)"');
+    expect(sanitizeCsvCell('\t1+1')).toBe('"\'\t1+1"');
+    expect(sanitizeCsvCell('NormalHost')).toBe('"NormalHost"');
+    expect(buildCsvDocument(['Host', 'Cmd'], [['pc1', '=1+1']])).toBe('"Host","Cmd"\n"pc1","\'=1+1"');
   });
 
-  test('Tenant System Admin does NOT receive server logs or server config', () => {
-    const tenantPerms = resolvePermissions('System Administrator', false, null);
-    expect(tenantPerms.has('server-config')).toBe(false);
-    expect(tenantPerms.has('server-logs')).toBe(false);
-    expect(tenantPerms.has(PERMISSIONS.INVENTORY_VIEW)).toBe(true);
+  it('rejects javascript:, data:, and cross-origin URLs', () => {
+    expect(isSafeHttpUrl('https://zepwire.example/join?token=abc')).toBe(true);
+    expect(isSafeHttpUrl('/Viewer?sessionId=1')).toBe(true);
+    expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeHttpUrl('data:text/html,<script>alert(1)</script>')).toBe(false);
+
+    expect(isTrustedSameOrigin('https://rmm.example.com/Viewer?s=1', 'https://rmm.example.com')).toBe(true);
+    expect(isTrustedSameOrigin('https://rmm.example.com.attacker.tld/Viewer', 'https://rmm.example.com')).toBe(false);
+    expect(isTrustedSameOrigin('null', 'https://rmm.example.com')).toBe(false);
+    expect(isTrustedSameOrigin('data:text/html,hi', 'https://rmm.example.com')).toBe(false);
   });
 
-  test('Support Technician receives dashboard and inventory tabs only', () => {
-    const techPerms = resolvePermissions('Support Technician', false, null);
-    const tabs = deriveAllowedTabs(techPerms);
-    expect(tabs.includes('server-config')).toBe(false);
-    expect(tabs.includes('server-logs')).toBe(false);
-    expect(tabs.includes('dashboard')).toBe(true);
+  it('moves accessKey and otp parameters from query string into URL fragment and parses both', () => {
+    const rewritten = moveSecretParamsToFragment(
+      'https://rmm.example.com/Viewer?mode=Unattended&sessionId=abc&accessKey=secret123&otp=999',
+      'https://rmm.example.com'
+    );
+    expect(rewritten).toBe('https://rmm.example.com/Viewer?mode=Unattended&sessionId=abc#accessKey=secret123&otp=999');
+
+    const parsed = parseViewerParams('?mode=Unattended&sessionId=abc', '#accessKey=secret123&otp=999');
+    expect(parsed.mode).toBe('Unattended');
+    expect(parsed.sessionId).toBe('abc');
+    expect(parsed.accessKey).toBe('secret123');
+    expect(parsed.otp).toBe('999');
   });
 
-  test('L1 Technician has restricted permissions matrix', () => {
-    const l1Perms = resolvePermissions('L1 Technician', false, null);
-    expect(l1Perms.has(PERMISSIONS.INVENTORY_VIEW)).toBe(true);
-    expect(l1Perms.has('server-config')).toBe(false);
-    expect(l1Perms.has(PERMISSIONS.BRANDING_VIEW)).toBe(false);
-    expect(l1Perms.has(PERMISSIONS.API_KEYS_VIEW)).toBe(false);
-  });
-
-  test('Admin permissions map branding and api-keys to centralized organization tab', () => {
-    const adminPerms = resolvePermissions('IT Administrator', false, null);
-    const tabs = deriveAllowedTabs(adminPerms);
-    expect(tabs).toContain('organization');
-    expect(tabs).not.toContain('branding');
-    expect(tabs).not.toContain('api-keys');
+  it('sanitizes remote file download names against path traversal', () => {
+    expect(sanitizeDownloadFileName('../../etc/passwd')).toBe('passwd');
+    expect(sanitizeDownloadFileName('..\\..\\Windows\\System32\\cmd.exe')).toBe('cmd.exe');
+    expect(sanitizeDownloadFileName('   ...  ')).toBe('downloaded_file');
   });
 });

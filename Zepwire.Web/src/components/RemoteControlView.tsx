@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Monitor, ArrowLeft, ExternalLink, ShieldCheck } from 'lucide-react';
+import { moveSecretParamsToFragment } from '../lib/urlSecurity';
 
 /**
  * LO-1 · RemoteControlView
@@ -27,7 +28,7 @@ export default function RemoteControlView() {
 
     if (hasTarget && queryString.trim().length > 0) {
       setHasValidSession(true);
-      setIframeSrc(`/Viewer?${queryString}`);
+      setIframeSrc(moveSecretParamsToFragment(`/Viewer?${queryString}`));
     } else {
       setHasValidSession(false);
       setIframeSrc(null);

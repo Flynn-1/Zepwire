@@ -5,6 +5,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
 # ── Job 1: Windows — MSI, EXE Installer, Server zip ─────────────────────────
 jobs:
   build-windows:
@@ -82,7 +85,12 @@ jobs:
         shell: pwsh
         run: |
           $wixUrl = "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip"
+          $expectedSha256 = "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31"
           Invoke-WebRequest $wixUrl -OutFile "$env:TEMP\wix.zip"
+          $actualSha256 = (Get-FileHash "$env:TEMP\wix.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "WiX checksum mismatch! Expected $expectedSha256 but got $actualSha256"
+          }
           Expand-Archive "$env:TEMP\wix.zip" -DestinationPath "$env:TEMP\wix"
           echo "$env:TEMP\wix" >> $env:GITHUB_PATH
 
@@ -362,6 +370,8 @@ jobs:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
     needs: [build-windows, build-macos]
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Code Repository

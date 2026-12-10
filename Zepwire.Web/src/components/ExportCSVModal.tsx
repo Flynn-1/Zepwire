@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Download, Check } from 'lucide-react';
 import { Asset } from '../types';
+import { buildCsvDocument } from '../lib/csv';
 import { getOnlineStatus } from '../lib/telemetry';
 import { getOsDisplay } from './InventoryView';
 
@@ -63,11 +64,8 @@ export default function ExportCSVModal({ assets, onClose }: ExportCSVModalProps)
     if (orderedFields.length === 0 || assets.length === 0) return;
 
     const headers = orderedFields.map(f => f.label);
-    const rows = assets.map(asset =>
-      orderedFields.map(f => `"${String(f.getValue(asset) ?? '').replace(/"/g, '""')}"`)
-    );
-
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const rows = assets.map(asset => orderedFields.map(f => f.getValue(asset)));
+    const csvContent = buildCsvDocument(headers, rows);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

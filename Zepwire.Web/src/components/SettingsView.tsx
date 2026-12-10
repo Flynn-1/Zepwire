@@ -309,9 +309,21 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
   const handleDisable2fa = async () => {
     setSuccessMsg('');
     setErrorMsg('');
+    const verificationCode = window.prompt('Enter your current 6-digit authenticator code (or leave empty to enter your password) to disable 2FA:');
+    let verification: { code?: string; password?: string } | null = null;
+    if (verificationCode && verificationCode.trim()) {
+      verification = { code: verificationCode.trim() };
+    } else if (verificationCode !== null) {
+      const password = window.prompt('Enter your current account password to disable 2FA:');
+      if (!password) return;
+      verification = { password };
+    } else {
+      return;
+    }
+
     setLoading(true);
     try {
-      await api.disableTwoFactor();
+      await api.disableTwoFactor(verification);
       setSuccessMsg('2FA disabled successfully.');
       await load2faSetup();
     } catch (err: any) {

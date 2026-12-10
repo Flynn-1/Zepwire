@@ -8,6 +8,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { isTrustedSameOrigin, moveSecretParamsToFragment } from '../lib/urlSecurity';
 import {
   Search,
   Download,
@@ -523,6 +524,7 @@ export default function InventoryView({
     setRcLoading(asset.id);
     const newTab = window.open('about:blank', '_blank');
     if (newTab) {
+      newTab.opener = null;
       const safeTargetName = (asset.brandModel || asset.hostname || asset.id || 'Device')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -555,10 +557,14 @@ export default function InventoryView({
 
     try {
       const rawUrl = await api.startRemoteControl(asset.id);
-      // rawUrl is like "http://host/Viewer?mode=Unattended&sessionId=...&accessKey=...&otp=..."
-      let viewerUrl = rawUrl;
+      if (!isTrustedSameOrigin(rawUrl)) {
+        throw new Error('Blocked untrusted remote control target URL.');
+      }
+      let viewerUrl = moveSecretParamsToFragment(rawUrl);
       if (viewOnly) {
-        viewerUrl = `${rawUrl}&viewonly=true`;
+        const parsed = new URL(viewerUrl, window.location.origin);
+        parsed.searchParams.set('viewonly', 'true');
+        viewerUrl = `${parsed.pathname}${parsed.search}${parsed.hash}`;
       }
 
       api.addActivity({
@@ -571,7 +577,7 @@ export default function InventoryView({
       if (newTab && !newTab.closed) {
         newTab.location.href = viewerUrl;
       } else {
-        window.open(viewerUrl, '_blank');
+        window.open(viewerUrl, '_blank', 'noopener,noreferrer');
       }
     } catch (err: any) {
       const msg = err.message || 'Failed to start remote control. Device may be offline.';

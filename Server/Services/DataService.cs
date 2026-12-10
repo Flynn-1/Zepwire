@@ -515,8 +515,9 @@ public class DataService : IDataService
         else
         {
             script.CreatorId = user.Id;
-            script.Creator = user;
+            script.Creator = null;
             script.OrganizationID = user.OrganizationID;
+            script.Organization = null;
             await dbContext.SavedScripts.AddAsync(script);
         }
 
@@ -929,7 +930,10 @@ public class DataService : IDataService
                 Email = userEmail.Trim().ToLower(),
                 IsAdministrator = isAdmin,
                 OrganizationID = organizationId,
-                UserOptions = new ZepwireUserOptions(),
+                UserOptions = new ZepwireUserOptions
+                {
+                    Role = isAdmin ? "MSP Administrator" : "Support Technician"
+                },
                 LockoutEnabled = true
             };
             var org = dbContext.Organizations

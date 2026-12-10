@@ -305,13 +305,6 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task StartInteractiveTerminal(string deviceId, string shellMode)
     {
-        if (!await CallerHasPermissionAsync("remote-control:terminal"))
-        {
-            await Clients.Client(Context.ConnectionId).TerminalDataReceived(
-                "ERROR: Permission denied. 'remote-control:terminal' permission is required.\r\n");
-            return;
-        }
-
         if (!await CallerHasAccessToDeviceAsync(deviceId))
         {
             _logger.LogWarning("StartInteractiveTerminal rejected: unauthorized caller for device {deviceId}.", deviceId);
@@ -330,6 +323,13 @@ public class ViewerHub : Hub<IViewerHubClient>
                     "ERROR: Execution denied. L1 Technicians are restricted from executing commands.\r\n");
                 return;
             }
+        }
+
+        if (!await CallerHasPermissionAsync("remote-control:terminal"))
+        {
+            await Clients.Client(Context.ConnectionId).TerminalDataReceived(
+                "ERROR: Permission denied. 'remote-control:terminal' permission is required.\r\n");
+            return;
         }
 
         if (!_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))

@@ -475,8 +475,8 @@ EOF
 }
 EOF
 fi
-chmod 644 "$IDENTITY_FILE" 2>/dev/null || true
-chmod 644 "$CONN_INFO" 2>/dev/null || true
+chmod 600 "$IDENTITY_FILE" 2>/dev/null || true
+chmod 600 "$CONN_INFO" 2>/dev/null || true
 chmod 755 "$INSTALL_DIR" "$AGENT_DIR" 2>/dev/null || true
 
 # Also sync ConnectionInfo to the app bundle and ensure world-readable for GUI user
@@ -517,17 +517,18 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
     # Do a quick asynchronous permission request to register the app in TCC databases via LaunchServices
     launchctl asuser "$ACTIVE_UID" open -n -a "$APP_DIR" --args --request-permissions 2>/dev/null || true
 
-    # Create an AppleScript Permissions Wizard and run it in the background
-    # This prevents the macOS Installer from freezing at "Running package scripts..."
-    cat > "/tmp/ZepwireSetupWizard.scpt" <<'EOF'
+    # Create an AppleScript Permissions Wizard inside root-owned Application Support (never /tmp)
+    WIZARD_SCRIPT="$INSTALL_DIR/ZepwireSetupWizard.scpt"
+    PERMS_TMP="$(mktemp -d)"
+    cat > "$WIZARD_SCRIPT" <<EOF
     delay 2
     repeat
         set isAx to false
         set isSr to false
         
         try
-            do shell script "open -W -n -a '/Applications/Zepwire Agent.app' --args --check-permissions-file /tmp/zep_perms.txt"
-            set axCheck to do shell script "cat /tmp/zep_perms.txt"
+            do shell script "open -W -n -a '/Applications/Zepwire Agent.app' --args --check-permissions-file '$PERMS_TMP/zep_perms.txt'"
+            set axCheck to do shell script "cat '$PERMS_TMP/zep_perms.txt'"
             if axCheck contains "[2] Accessibility Permission    : GRANTED" then set isAx to true
             if axCheck contains "[1] Screen Recording Permission : GRANTED" then set isSr to true
         end try
@@ -564,8 +565,9 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
         end if
     end repeat
 EOF
+    chmod 644 "$WIZARD_SCRIPT"
     # Launch the setup wizard asynchronously as the active user so the installer can finish
-    launchctl asuser "$ACTIVE_UID" osascript "/tmp/ZepwireSetupWizard.scpt" >/dev/null 2>&1 &
+    launchctl asuser "$ACTIVE_UID" osascript "$WIZARD_SCRIPT" >/dev/null 2>&1 &
 fi
 
 exit 0

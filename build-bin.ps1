@@ -147,8 +147,14 @@ if [ -d "\$INSTALL_DIR/Desktop" ]; then
     chmod +x "\$INSTALL_DIR/Desktop/Zepwire_Desktop" 2>/dev/null || true
 fi
 
-# Write ConnectionInfo.json
-DEVICE_ID="`$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || echo "linux-`$(date +%s)")"
+# Write ConnectionInfo.json with cryptographically generated Device ID
+if [ -r /proc/sys/kernel/random/uuid ]; then
+    DEVICE_ID="`$(cat /proc/sys/kernel/random/uuid)"
+elif command -v uuidgen >/dev/null 2>&1; then
+    DEVICE_ID="`$(uuidgen | tr '[:upper:]' '[:lower:]')"
+else
+    die "Unable to generate a random Device ID (missing /proc/sys/kernel/random/uuid and uuidgen)."
+fi
 cat > "\$INSTALL_DIR/ConnectionInfo.json" <<EOF
 {
   "DeviceID": "\$DEVICE_ID",
@@ -156,26 +162,31 @@ cat > "\$INSTALL_DIR/ConnectionInfo.json" <<EOF
   "OrganizationID": "\$Organization"
 }
 EOF
+chmod 600 "\$INSTALL_DIR/ConnectionInfo.json" 2>/dev/null || true
 success "Binaries extracted and connection profile generated."
 
 # Create CollectLogs.sh helper script in install directory
 cat > "\$INSTALL_DIR/CollectLogs.sh" <<'LOGEOF'
 #!/bin/bash
 LOG_DIR="/usr/local/zepwire/Agent/logs"
-OUT_FILE="/tmp/zepwire_agent_logs_`$(date +%Y%m%d_%H%M%S).tar.gz"
+WORK_DIR="`$(mktemp -d /var/log/zepwire_collect_XXXXXX)"
+chmod 700 "$WORK_DIR"
+OUT_FILE="/var/log/zepwire_agent_logs_`$(date +%Y%m%d_%H%M%S).tar.gz"
 echo "Collecting Zepwire agent logs..."
-journalctl -u zepwire-agent.service --no-pager -n 500 > /tmp/zepwire_journal.log 2>&1 || true
-tar -czf "$OUT_FILE" "$LOG_DIR" /tmp/zepwire_journal.log 2>/dev/null || true
+journalctl -u zepwire-agent.service --no-pager -n 500 > "$WORK_DIR/zepwire_journal.log" 2>&1 || true
+tar -czf "$OUT_FILE" "$LOG_DIR" "$WORK_DIR/zepwire_journal.log" 2>/dev/null || true
+chmod 600 "$OUT_FILE" 2>/dev/null || true
+rm -rf "$WORK_DIR"
 echo "Logs collected at: $OUT_FILE"
 LOGEOF
-chmod +x "\$INSTALL_DIR/CollectLogs.sh" 2>/dev/null || true
+chmod 700 "\$INSTALL_DIR/CollectLogs.sh" 2>/dev/null || true
 
 # Configure systemd service
 info "[4/4] Configuring systemd service..."
 
-# Detect DOTNET_ROOT if needed
+# Detect DOTNET_ROOT from trusted system locations only
 DOTNET_ROOT_VAL=""
-for candidate in /usr/share/dotnet /usr/local/share/dotnet /root/.dotnet /home/*/.dotnet; do
+for candidate in /usr/share/dotnet /usr/local/share/dotnet /root/.dotnet; do
     if [ -d "\$candidate/shared/Microsoft.NETCore.App" ]; then
         DOTNET_ROOT_VAL="\$candidate"
         break

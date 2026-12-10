@@ -18,6 +18,7 @@ import { GetSettings, SetSettings } from "./SettingsService";
 import { HubConnectionBuilder, LogLevel, HubConnection } from "@microsoft/signalr";
 import { MessagePackHubProtocol } from "@microsoft/signalr-protocol-msgpack";
 import { encode } from "@msgpack/msgpack";
+import { scrubSensitiveUrlParams } from "../urlSecurity";
 
 export class ViewerHubConnection {
     Connection: HubConnection;
@@ -41,7 +42,7 @@ export class ViewerHubConnection {
         }).catch(err => {
             console.error(err.toString());
             console.log("Connection closed.");
-            UI.StatusMessage.innerHTML = `Connection error: ${err.message}`;
+            UI.SetStatusMessage(`Connection error: ${err.message}`);
             UI.ToggleConnectUI(true);
         });
 
@@ -51,8 +52,6 @@ export class ViewerHubConnection {
             }
             UI.ToggleConnectUI(true);
         });
-
-        ViewerApp.ClipboardWatcher.WatchClipboard();
     }
 
     async ChangeWindowsSession(sessionID: number) {
@@ -243,12 +242,16 @@ export class ViewerHubConnection {
             this.Connection.stop();
         });
         hubConnection.on("RelaunchedScreenCasterReady", (newSessionId: string, newAccessKey: string) => {
+            const safeSessionId = encodeURIComponent(newSessionId);
+            const safeAccessKey = encodeURIComponent(newAccessKey);
+            const safeViewOnly = encodeURIComponent(String(ViewerApp.ViewOnlyMode));
             const newUrl =
                 `${location.origin}${location.pathname}` +
-                `?mode=Unattended&sessionId=${newSessionId}&accessKey=${newAccessKey}&viewOnly=${ViewerApp.ViewOnlyMode}`;
-            window.history.pushState(null, "", newUrl);
+                `?mode=Unattended&sessionId=${safeSessionId}&viewOnly=${safeViewOnly}#accessKey=${safeAccessKey}`;
+            window.history.replaceState(null, "", newUrl);
             ViewerApp.SessionId = newSessionId;
             ViewerApp.AccessKey = newAccessKey;
+            scrubSensitiveUrlParams(["accessKey", "otp"]);
             this.SendScreenCastRequestToDevice();
         });
 

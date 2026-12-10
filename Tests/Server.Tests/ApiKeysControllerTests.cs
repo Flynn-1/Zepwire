@@ -59,6 +59,13 @@ public class ApiKeysControllerTests
         if (!string.IsNullOrWhiteSpace(xOrgIdHeader))
         {
             httpContext.Request.Headers["X-OrganizationId"] = xOrgIdHeader;
+            httpContext.Request.Path = "/api/ApiKeys";
+            var filter = new Zepwire.Server.Auth.ApiAuthorizationFilter(
+                _dataService,
+                new Mock<ILogger<Zepwire.Server.Auth.ApiAuthorizationFilter>>().Object);
+            var actionContext = new ActionContext(httpContext, new Microsoft.AspNetCore.Routing.RouteData(), new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor());
+            var authContext = new Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext(actionContext, new List<Microsoft.AspNetCore.Mvc.Filters.IFilterMetadata>());
+            filter.OnAuthorizationAsync(authContext).GetAwaiter().GetResult();
         }
         controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
         return controller;

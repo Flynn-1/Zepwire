@@ -1,77 +1,55 @@
-﻿import { ViewerApp } from "./App";
+import { ViewerApp } from "./App";
 import { ShowToast } from "./UI";
 
 export class ClipboardWatcher {
-    ClipboardTimer: number;
-    LastClipboardText: string;
-    NewClipboardText: string;
+    ClipboardTimer: number = 0;
+    LastClipboardText: string = "";
+    NewClipboardText: string | null = null;
 
     async WatchClipboard() {
-        if (!location.protocol.includes("https") &&
-            !location.origin.includes("localhost")) {
-            console.warn("Clipboard API only works in a secure context (i.e. HTTPS or localhost).");
-            return;
-        }
-
-        if (!navigator.clipboard?.readText) {
-            console.warn("Clipboard API not supported.")
-            return;
-        }
-
-        if (this.ClipboardTimer) {
-            console.log("ClipboardWatcher is already running.");
-            return;
-        }
-
-        try {
-            // This will throw on Firefox, Safari, and possibly other browsers.
-            // MDN states that they have no intention of implementing clipboard
-            // permissions.
-            await navigator.permissions.query({
-                name: "clipboard-read" as PermissionName
-            });
-        }
-        catch (ex) {
-            console.error(ex);
-            if (!localStorage.getItem("clipboardWarning")) {
-                localStorage.setItem("clipboardWarning", "true");
-                alert("Clipboard sync is unavailable for this browser. Please see the console for details.");
-            }
-
-            console.warn(
-                "New restrictions have been placed on the Clipboard API in " +
-                "some browsers that make it impossible to sync the clipboard " +
-                "in the background.  You can read more about this topic here: " +
-                "https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API#security_considerations");
-            return;
-        }
-
-        this.ClipboardTimer = window.setInterval(async () => {
-            if (!document.hasFocus()) {
-                return;
-            }
-
-            if (this.NewClipboardText && navigator.clipboard.writeText) {
-                await navigator.clipboard.writeText(this.NewClipboardText);
-                this.LastClipboardText = this.NewClipboardText;
-                this.NewClipboardText = null;
-                ShowToast("Clipboard updated.");
-                return;
-            }
-
-            const newText = await navigator.clipboard.readText();
-            if (this.LastClipboardText != newText) {
-                this.LastClipboardText = newText;
-                ViewerApp.MessageSender.SendTextTransfer(newText, false);
-            }
-        }, 500);
+        // Automatic 500ms background clipboard polling is intentionally disabled
+        // to prevent silent clipboard exfiltration. Clipboard transfers require explicit user action.
+        return;
     }
 
-    SetClipboardText(text: string) {
-        if (text == this.LastClipboardText) {
+    async SyncClipboardOnce() {
+        if (ViewerApp.ViewOnlyMode) {
+            ShowToast("Clipboard transfer is disabled in view-only mode.");
+            return;
+        }
+        if (
+            location.protocol !== "https:" &&
+            location.hostname !== "localhost" &&
+            location.hostname !== "127.0.0.1"
+        ) {
+            ShowToast("Clipboard API requires HTTPS or localhost.");
+            return;
+        }
+        if (!navigator.clipboard?.readText) {
+            ShowToast("Clipboard API not supported.");
+            return;
+        }
+        const text = await navigator.clipboard.readText();
+        this.LastClipboardText = text;
+        await ViewerApp.MessageSender.SendTextTransfer(text, false);
+        ShowToast("Clipboard synced.");
+    }
+
+    async SetClipboardText(text: string) {
+        if (ViewerApp.ViewOnlyMode || text === this.LastClipboardText) {
             return;
         }
 
+        this.LastClipboardText = text;
         this.NewClipboardText = text;
+        if (navigator.clipboard?.writeText && document.hasFocus()) {
+            try {
+                await navigator.clipboard.writeText(text);
+                this.NewClipboardText = null;
+                ShowToast("Clipboard updated.");
+            } catch {
+                // Ignore if clipboard write is blocked outside user gesture
+            }
+        }
     }
 }

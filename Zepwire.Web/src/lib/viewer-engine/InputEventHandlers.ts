@@ -172,8 +172,9 @@ export function ApplyInputHandlers() {
     });
     TypeClipboardButton.addEventListener("click", (ev) => {
         if (
-            !location.protocol.includes("https") &&
-            !location.origin.includes("localhost")
+            location.protocol !== "https:" &&
+            location.hostname !== "localhost" &&
+            location.hostname !== "127.0.0.1"
         ) {
             alert(
                 "Clipboard API only works in a secure context (i.e. HTTPS or localhost)."
@@ -765,15 +766,19 @@ export function ApplyInputHandlers() {
         ShowToast(isBlocked ? "Remote input blocked." : "Remote input unblocked.");
         await ViewerApp.MessageSender.SendToggleBlockInput(isBlocked);
     });
-    InviteButton.addEventListener("click", (ev) => {
+    InviteButton.addEventListener("click", async () => {
         let url;
         if (ViewerApp.Mode == RemoteControlMode.Attended) {
-            url = `${location.origin}${location.pathname}?sessionId=${ViewerApp.SessionId}`;
+            url = `${location.origin}${location.pathname}?sessionId=${encodeURIComponent(ViewerApp.SessionId)}`;
         } else {
-            url = `${location.origin}${location.pathname}?mode=Unattended&sessionId=${ViewerApp.SessionId}&accessKey=${ViewerApp.AccessKey}`;
+            url = `${location.origin}${location.pathname}?mode=Unattended&sessionId=${encodeURIComponent(ViewerApp.SessionId)}#accessKey=${encodeURIComponent(ViewerApp.AccessKey)}`;
         }
-        ViewerApp.ClipboardWatcher.SetClipboardText(url);
-        ShowToast("Link copied to clipboard.");
+        try {
+            await navigator.clipboard?.writeText(url);
+            ShowToast("Link copied to clipboard.");
+        } catch {
+            ShowToast("Unable to copy invite link to clipboard.");
+        }
     });
     KeyboardButton.addEventListener("click", (ev) => {
         CloseAllPopupMenus(null);

@@ -5,6 +5,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -525,13 +527,34 @@ class Program
         {
             DeviceID = deviceId,
             Host = host,
-            OrganizationID = organizationID,
-            ServerVerificationToken = string.IsNullOrWhiteSpace(serverVerificationToken) ? null : serverVerificationToken
+            OrganizationID = organizationID
         };
         var connJson = JsonSerializer.Serialize(connObj, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(connInfoPath, connJson);
 
-        // Ensure DeviceId and Token are persisted to Registry as well
+        // Protect any legacy or migrated ServerVerificationToken strictly inside DPAPI-encrypted identity.dat
+        if (!string.IsNullOrWhiteSpace(serverVerificationToken))
+        {
+            try
+            {
+                var identityDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Zepwire");
+                Directory.CreateDirectory(identityDir);
+                var pdPath = Path.Combine(identityDir, "identity.dat");
+                var identityObj = new
+                {
+                    DeviceID = deviceId,
+                    Host = host,
+                    OrganizationID = organizationID,
+                    ServerVerificationToken = serverVerificationToken
+                };
+                var plainBytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(identityObj));
+                var encryptedBytes = ProtectedData.Protect(plainBytes, null, DataProtectionScope.LocalMachine);
+                File.WriteAllBytes(pdPath, encryptedBytes);
+            }
+            catch { }
+        }
+
+        // Persist non-secret DeviceId in Registry and scrub any legacy plaintext ServerVerificationToken
         try
         {
             var views = new[] { RegistryView.Registry64, RegistryView.Registry32 };
@@ -542,10 +565,7 @@ class Program
                 if (key != null)
                 {
                     key.SetValue("DeviceId", deviceId, RegistryValueKind.String);
-                    if (!string.IsNullOrWhiteSpace(serverVerificationToken))
-                    {
-                        key.SetValue("ServerVerificationToken", serverVerificationToken, RegistryValueKind.String);
-                    }
+                    try { key.DeleteValue("ServerVerificationToken", false); } catch { }
                 }
             }
         }
@@ -647,7 +667,9 @@ class Program
             }
 
             log("Downloading .NET 8 Desktop Runtime prerequisite...");
-            var tempInstaller = Path.Combine(Path.GetTempPath(), "windowsdesktop-runtime-8.0.14-win-x64.exe");
+            var workDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Zepwire", "work");
+            Directory.CreateDirectory(workDir);
+            var tempInstaller = Path.Combine(workDir, "windowsdesktop-runtime-8.0.14-win-x64.exe");
 
             using (var client = new HttpClient())
             {
@@ -657,6 +679,12 @@ class Program
                 response.EnsureSuccessStatusCode();
                 using var fs = new FileStream(tempInstaller, FileMode.Create, FileAccess.Write, FileShare.None);
                 response.Content.CopyToAsync(fs).GetAwaiter().GetResult();
+            }
+
+            if (VerifyWindowsAuthenticode(tempInstaller) != 0)
+            {
+                try { File.Delete(tempInstaller); } catch { }
+                throw new InvalidOperationException("Downloaded .NET 8 Desktop Runtime failed Windows Authenticode signature verification.");
             }
 
             log("Installing .NET 8 Desktop Runtime silently...");
@@ -678,6 +706,71 @@ class Program
         catch (Exception ex)
         {
             log($"Warning: Could not auto-install .NET Desktop Runtime: {ex.Message}");
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WINTRUST_FILE_INFO
+    {
+        public uint cbStruct;
+        public string pcwszFilePath;
+        public nint hFile;
+        public nint pgKnownSubject;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WINTRUST_DATA
+    {
+        public uint cbStruct;
+        public nint pPolicyCallbackData;
+        public nint pSIPClientData;
+        public uint dwUIChoice;
+        public uint fdwRevocationChecks;
+        public uint dwUnionChoice;
+        public nint pFile;
+        public uint dwStateAction;
+        public nint hWVTStateData;
+        public nint pwszURLReference;
+        public uint dwProvFlags;
+        public uint dwUIContext;
+        public nint pSignatureSettings;
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
+    private static extern int WinVerifyTrust(nint hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, ref WINTRUST_DATA pWVTData);
+
+    private static int VerifyWindowsAuthenticode(string filePath)
+    {
+        var actionGenericVerifyV2 = new Guid("{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}");
+        var fileInfo = new WINTRUST_FILE_INFO
+        {
+            cbStruct = (uint)Marshal.SizeOf<WINTRUST_FILE_INFO>(),
+            pcwszFilePath = Path.GetFullPath(filePath),
+            hFile = nint.Zero,
+            pgKnownSubject = nint.Zero
+        };
+        var fileInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_FILE_INFO>());
+        try
+        {
+            Marshal.StructureToPtr(fileInfo, fileInfoPtr, false);
+            var wvtData = new WINTRUST_DATA
+            {
+                cbStruct = (uint)Marshal.SizeOf<WINTRUST_DATA>(),
+                dwUIChoice = 2,
+                fdwRevocationChecks = 0,
+                dwUnionChoice = 1,
+                pFile = fileInfoPtr,
+                dwStateAction = 1,
+                dwProvFlags = 0x00000080
+            };
+            int result = WinVerifyTrust(nint.Zero, actionGenericVerifyV2, ref wvtData);
+            wvtData.dwStateAction = 2;
+            WinVerifyTrust(nint.Zero, actionGenericVerifyV2, ref wvtData);
+            return result;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(fileInfoPtr);
         }
     }
 

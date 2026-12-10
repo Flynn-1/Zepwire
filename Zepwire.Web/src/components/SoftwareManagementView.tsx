@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Asset } from '../types';
 import { api } from '../lib/api';
+import { buildCsvDocument } from '../lib/csv';
 import TablePagination from './TablePagination';
 import { getOnlineStatus } from '../lib/telemetry';
 import { getOsDisplay, OsPlatformIcon } from './InventoryView';
@@ -629,9 +630,7 @@ export default function SoftwareManagementView({
       });
     }
 
-    const csvContent = rows
-      .map(r => r.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
-      .join('\n');
+    const csvContent = buildCsvDocument(rows[0] ?? [], rows.slice(1));
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

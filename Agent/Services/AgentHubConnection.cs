@@ -3800,7 +3800,10 @@ rm -rf '/Library/Application Support/Zepwire' 2>/dev/null || true
 pkgutil --forget com.zepwire.agent 2>/dev/null || true
 ";
                 File.WriteAllText(scriptPath, scriptContent);
-                File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
             }
 
             // Launch detached uninstaller script in background

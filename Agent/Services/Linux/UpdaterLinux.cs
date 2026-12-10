@@ -8,6 +8,8 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -125,13 +127,20 @@ public class UpdaterLinux : IUpdater
             await _installLatestVersionLock.WaitAsync();
 
             var connectionInfo = _configService.GetConnectionInfo();
-            var serverUrl = connectionInfo.Host;
+            var serverUrl = connectionInfo.Host ?? string.Empty;
 
             _logger.LogInformation("Service Updater: Downloading install package.");
 
-            var zipPath = Path.Combine(Path.GetTempPath(), "ZepwireUpdate.zip");
+            const string updatesDir = "/var/lib/zepwire/updates";
+            Directory.CreateDirectory(updatesDir);
+            if (!OperatingSystem.IsWindows())
+            {
+                try { File.SetUnixFileMode(updatesDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); } catch { }
+            }
 
-            var installerPath = Path.Combine(Path.GetTempPath(), "ZepwireUpdate.sh");
+            var zipPath = Path.Combine(updatesDir, "ZepwireUpdate.zip");
+            var installerPath = Path.Combine(updatesDir, "ZepwireUpdate.sh");
+            var normalizedHost = serverUrl.Trim().TrimEnd('/');
 
             string platform;
 
@@ -148,13 +157,44 @@ public class UpdaterLinux : IUpdater
                 throw new PlatformNotSupportedException();
             }
 
+            string expectedSha256;
+            using (var shaClient = _httpClientFactory.CreateClient())
+            {
+                expectedSha256 = (await shaClient.GetStringAsync($"{normalizedHost}/api/AgentUpdate/DownloadPackage/linux/sha256"))
+                    .Trim()
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]
+                    .ToLowerInvariant();
+            }
+
+            if (!PeerToPeerCacheService.IsValidSha256Hex(expectedSha256))
+            {
+                _logger.LogError("Service Updater: Invalid or missing SHA-256 digest from server. Aborting Linux update.");
+                _lastUpdateFailure = DateTimeOffset.Now;
+                return;
+            }
+
             await _updateDownloader.DownloadFile(
-                   $"{serverUrl}/API/ClientDownloads/{platform}/{connectionInfo.OrganizationID}",
+                   $"{normalizedHost}/API/ClientDownloads/{platform}/{connectionInfo.OrganizationID}",
                    installerPath);
 
             await _updateDownloader.DownloadFile(
-               $"{serverUrl}/API/AgentUpdate/DownloadPackage/linux",
+               $"{normalizedHost}/API/AgentUpdate/DownloadPackage/linux",
                zipPath);
+
+            using (var fs = File.OpenRead(zipPath))
+            {
+                var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(fs)).ToLowerInvariant();
+                if (!CryptographicOperations.FixedTimeEquals(
+                    Encoding.ASCII.GetBytes(actualHash),
+                    Encoding.ASCII.GetBytes(expectedSha256)))
+                {
+                    _logger.LogError("Service Updater: SHA-256 mismatch for Linux update package. Aborting.");
+                    try { File.Delete(zipPath); } catch { }
+                    try { File.Delete(installerPath); } catch { }
+                    _lastUpdateFailure = DateTimeOffset.Now;
+                    return;
+                }
+            }
 
             _logger.LogInformation("Launching installer to perform update.");
 
@@ -163,9 +203,21 @@ public class UpdaterLinux : IUpdater
                 await File.WriteAllTextAsync("etag.txt", etag);
             }
 
-            Process.Start("sudo", $"chmod +x {installerPath}").WaitForExit();
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(installerPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
 
-            Process.Start("sudo", $"{installerPath} --path {zipPath}");
+            var psi = new ProcessStartInfo
+            {
+                FileName = "/bin/bash",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add(installerPath);
+            psi.ArgumentList.Add("--path");
+            psi.ArgumentList.Add(zipPath);
+            Process.Start(psi);
         }
         catch (WebException ex) when (ex.Status == WebExceptionStatus.Timeout)
         {

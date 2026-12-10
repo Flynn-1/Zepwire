@@ -1,4 +1,4 @@
-﻿using Zepwire.Shared.Extensions;
+using Zepwire.Shared.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Zepwire.Server.Auth;
 using Zepwire.Server.Extensions;

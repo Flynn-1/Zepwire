@@ -36,6 +36,10 @@ interface FileTransferState {
 }
 
 import { ICE_SERVERS } from '../lib/config';
+import { sanitizeDownloadFileName } from '../lib/viewer-engine/FileTransferService';
+
+const MAX_WEBRTC_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_WEBRTC_CHUNKS = 2048;
 
 export default function PublicShareView({ assetId }: PublicShareViewProps) {
   const [status, setStatus] = useState<string>('Ready to Share');
@@ -117,7 +121,11 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
       pcRef.current.close();
       pcRef.current = null;
     }
-    fetch(`/api/rtc/signal/${encodeURIComponent(assetId)}`, { method: 'DELETE' }).catch(() => { });
+    fetch(`/api/RtcSignal/${encodeURIComponent(assetId)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    }).catch(() => { });
     setSharing(false);
     setStatus('Ready to Share');
     setTechnicianPresent(false);
@@ -226,31 +234,48 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
         }]);
         break;
       case 'request-clipboard':
-        navigator.clipboard.readText().then(text => {
-          sendDataMessage({ type: 'clipboard', text });
-        }).catch(() => {
-          sendDataMessage({ type: 'chat', text: '[System] Clipboard access denied by Presenter.', sender: 'System' });
-        });
+        if (window.confirm('Technician requested access to read your clipboard. Allow once?')) {
+          navigator.clipboard.readText().then(text => {
+            sendDataMessage({ type: 'clipboard', text });
+          }).catch(() => {
+            sendDataMessage({ type: 'chat', text: '[System] Clipboard access denied by Presenter.', sender: 'System' });
+          });
+        } else {
+          sendDataMessage({ type: 'chat', text: '[System] Clipboard access declined by Presenter.', sender: 'System' });
+        }
         break;
-      case 'file-meta':
+      case 'file-meta': {
+        const declaredSize = Number(data.size);
+        const totalChunks = Math.ceil(declaredSize / 16384);
+        if (!Number.isFinite(declaredSize) || declaredSize < 0 || declaredSize > MAX_WEBRTC_FILE_BYTES || totalChunks > MAX_WEBRTC_CHUNKS) {
+          setMessages(prev => [...prev, {
+            id: Math.random().toString(),
+            sender: 'System',
+            text: `Blocked incoming file exceeding ${MAX_WEBRTC_FILE_BYTES / (1024 * 1024)} MB safety limit.`,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          }]);
+          break;
+        }
+        const safeName = sanitizeDownloadFileName(data.name);
         fileChunksBufferRef.current.set(data.id, {
-          name: data.name,
-          size: data.size,
-          mimeType: data.mimeType,
+          name: safeName,
+          size: declaredSize,
+          mimeType: typeof data.mimeType === 'string' && data.mimeType ? data.mimeType : 'application/octet-stream',
           chunks: [],
-          total: Math.ceil(data.size / 16384)
+          total: Math.max(1, totalChunks)
         });
         setFileTransfer({
           id: data.id,
-          name: data.name,
-          size: data.size,
+          name: safeName,
+          size: declaredSize,
           progress: 0,
           direction: 'in'
         });
         break;
+      }
       case 'file-chunk': {
         const fileSession = fileChunksBufferRef.current.get(data.id);
-        if (fileSession) {
+        if (fileSession && Number.isInteger(data.index) && data.index >= 0 && data.index < fileSession.total && typeof data.chunk === 'string') {
           fileSession.chunks[data.index] = data.chunk;
           const currentProgress = Math.round((fileSession.chunks.filter(Boolean).length / fileSession.total) * 100);
           setFileTransfer(prev => prev && prev.id === data.id ? { ...prev, progress: currentProgress } : prev);
@@ -263,7 +288,7 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
               byteNumbers[i] = byteCharacters.charCodeAt(i);
             }
             const byteArray = new Uint8Array(byteNumbers);
-            const blob = new Blob([byteArray], { type: fileSession.mimeType });
+            const blob = new Blob([byteArray], { type: 'application/octet-stream' });
             const fileUrl = URL.createObjectURL(blob);
 
             setMessages(prev => [...prev, {
@@ -397,9 +422,10 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
         pc.onicecandidate = (event) => {
           if (!event.candidate) {
             setStatus('Awaiting connection from IT Support...');
-            fetch(`/api/rtc/signal/${encodeURIComponent(assetId)}`, {
+            fetch(`/api/RtcSignal/${encodeURIComponent(assetId)}`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
               body: JSON.stringify({ role: 'presenter', sdp: pc.localDescription })
             }).then(() => {
               startPollingForAnswer();
@@ -455,9 +481,10 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
           if (!event.candidate) {
             setStatus('Awaiting connection from IT Support...');
 
-            fetch(`/api/rtc/signal/${encodeURIComponent(assetId)}`, {
+            fetch(`/api/RtcSignal/${encodeURIComponent(assetId)}`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
               body: JSON.stringify({ role: 'presenter', sdp: pc.localDescription })
             }).then(() => {
               startPollingForAnswer();
@@ -478,7 +505,10 @@ export default function PublicShareView({ assetId }: PublicShareViewProps) {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       pollIntervalRef.current = window.setInterval(async () => {
         try {
-          const res = await fetch(`/api/rtc/signal/${encodeURIComponent(assetId)}`);
+          const res = await fetch(`/api/RtcSignal/${encodeURIComponent(assetId)}`, {
+            credentials: 'include',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+          });
           const signal = await res.json();
 
           if (signal && signal.role === 'viewer' && signal.sdp) {

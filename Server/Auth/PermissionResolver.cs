@@ -33,7 +33,11 @@ public static class PermissionResolver
         if (user is null) return "Support Technician";
         if (user.IsServerAdmin || user.IsRootServerAdmin) return "Server Administrator";
         var explicitRole = user.UserOptions?.Role?.Trim();
-        if (!string.IsNullOrEmpty(explicitRole)) return explicitRole;
+        if (!string.IsNullOrEmpty(explicitRole) &&
+            (!user.IsAdministrator || !explicitRole.Equals("Support Technician", StringComparison.OrdinalIgnoreCase)))
+        {
+            return explicitRole;
+        }
         if (user.IsAdministrator) return "MSP Administrator";
         return "Support Technician";
     }

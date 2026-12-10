@@ -151,7 +151,7 @@ public class AgentHub : Hub<IAgentHubClient>
     {
         get
         {
-            if (Context.Items["Device"] is Device device)
+            if (Context.Items.TryGetValue("Device", out var deviceObj) && deviceObj is Device device)
             {
                 return device;
             }

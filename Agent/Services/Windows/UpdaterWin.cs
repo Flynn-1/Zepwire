@@ -11,6 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Zepwire.Agent.Services.Windows;
 
@@ -126,16 +128,52 @@ public class UpdaterWin : IUpdater
             await _installLatestVersionLock.WaitAsync();
 
             var connectionInfo = _configService.GetConnectionInfo();
-            var serverUrl = connectionInfo.Host;
+            var serverUrl = connectionInfo.Host ?? string.Empty;
 
             _logger.LogInformation("Service Updater: Downloading install package.");
 
-            var zipPath = Path.Combine(Path.GetTempPath(), "ZepwireUpdate.zip");
+            var updatesDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "Zepwire",
+                "updates");
+            Directory.CreateDirectory(updatesDir);
+            var zipPath = Path.Combine(updatesDir, "ZepwireUpdate.zip");
             var platform = Environment.Is64BitOperatingSystem ? "x64" : "x86";
+            var normalizedHost = serverUrl.Trim().TrimEnd('/');
+
+            string expectedSha256;
+            using (var shaClient = _httpClientFactory.CreateClient())
+            {
+                expectedSha256 = (await shaClient.GetStringAsync($"{normalizedHost}/api/AgentUpdate/DownloadPackage/win-{platform}/sha256"))
+                    .Trim()
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]
+                    .ToLowerInvariant();
+            }
+
+            if (!PeerToPeerCacheService.IsValidSha256Hex(expectedSha256))
+            {
+                _logger.LogError("Service Updater: Invalid or missing SHA-256 digest from server. Aborting update.");
+                _lastUpdateFailure = DateTimeOffset.Now;
+                return;
+            }
 
             await _updateDownloader.DownloadFile(
-               $"{serverUrl}/api/AgentUpdate/DownloadPackage/win-{platform}",
+               $"{normalizedHost}/api/AgentUpdate/DownloadPackage/win-{platform}",
                zipPath);
+
+            using (var fs = File.OpenRead(zipPath))
+            {
+                var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(fs)).ToLowerInvariant();
+                if (!CryptographicOperations.FixedTimeEquals(
+                    Encoding.ASCII.GetBytes(actualHash),
+                    Encoding.ASCII.GetBytes(expectedSha256)))
+                {
+                    _logger.LogError("Service Updater: SHA-256 mismatch for downloaded update (expected {Expected}, got {Actual}). Aborting.", expectedSha256, actualHash);
+                    try { File.Delete(zipPath); } catch { }
+                    _lastUpdateFailure = DateTimeOffset.Now;
+                    return;
+                }
+            }
 
             _logger.LogInformation("Launching installer to perform update.");
 
@@ -153,9 +191,9 @@ public class UpdaterWin : IUpdater
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = updaterPath,
-                    Arguments = $"{pid} \"{zipPath}\" \"{agentDir}\"",
-                    UseShellExecute = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
+                    Arguments = $"{pid} \"{zipPath}\" \"{agentDir}\" {expectedSha256}",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
                 });
             }
             else
@@ -163,12 +201,18 @@ public class UpdaterWin : IUpdater
                 _logger.LogInformation("Zepwire_Updater.exe not found at {UpdaterPath}. Extracting update package directly...", updaterPath);
                 try
                 {
-                    using (var archive = System.IO.Compression.ZipFile.OpenRead(zipPath))
+                    var canonicalAgentRoot = Path.GetFullPath(agentDir)
+                        .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    using (var archive = ZipFile.OpenRead(zipPath))
                     {
                         foreach (var entry in archive.Entries)
                         {
                             if (string.IsNullOrEmpty(entry.Name)) continue;
-                            var destinationPath = Path.Combine(agentDir, entry.FullName);
+                            var destinationPath = Path.GetFullPath(Path.Combine(agentDir, entry.FullName));
+                            if (!destinationPath.StartsWith(canonicalAgentRoot, StringComparison.OrdinalIgnoreCase))
+                            {
+                                throw new InvalidDataException($"Zip Slip entry blocked in direct update: {entry.FullName}");
+                            }
                             var destinationDir = Path.GetDirectoryName(destinationPath);
                             if (!string.IsNullOrEmpty(destinationDir) && !Directory.Exists(destinationDir))
                             {
@@ -184,6 +228,7 @@ public class UpdaterWin : IUpdater
                             }
                         }
                     }
+                    try { File.Delete(zipPath); } catch { }
                     _logger.LogInformation("Direct update extraction complete. Restarting agent...");
                     Environment.Exit(0);
                 }

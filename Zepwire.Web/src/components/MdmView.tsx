@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { buildCsvDocument } from '../lib/csv';
 import {
   ShieldCheck,
   Download,
@@ -592,10 +593,6 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
   }, [activeDevice?.installedCertsJson]);
 
   const exportComplianceCsv = () => {
-    const escapeCsv = (val: unknown) => {
-      const s = String(val ?? '');
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
     const headers = [
       'Device Name',
       'Serial Number',
@@ -622,7 +619,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
       d.activationLockBypassCode ? 'Escrowed' : 'None',
       d.lastCheckIn || '',
     ]);
-    const csv = [headers, ...rows].map(r => r.map(escapeCsv).join(',')).join('\n');
+    const csv = buildCsvDocument(headers, rows);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

@@ -9,6 +9,7 @@ import { api } from '../lib/api';
 import { AdminUser } from '../types';
 import { Briefcase, Users, Link as LinkIcon, Save, Plus, Shield, Globe, X, Check, Search, Trash2, KeyRound, Building, LayoutDashboard, ExternalLink, AlertTriangle, Loader2, CheckCircle2, RefreshCw, Paintbrush, Key } from 'lucide-react';
 import { usePermission } from '../hooks/usePermission';
+import { isSafeHttpUrl } from '../lib/urlSecurity';
 import { PERMISSIONS, isOrganizationAdmin } from '../lib/permissions';
 import BrandingView from './BrandingView';
 import ApiKeysView from './ApiKeysView';
@@ -1306,8 +1307,8 @@ export default function OrganizationView({
  <input type="checkbox" checked={inv.isAdmin} readOnly className="rounded border-[var(--border)] w-4 h-4 opacity-70" />
                         </td>
  <td className="px-4 py-3">
-                          {inv.link ? (
- <a href={inv.link} className="text-sky-600 dark:text-sky-400 hover:underline font-medium">
+                          {inv.link && isSafeHttpUrl(inv.link) ? (
+ <a href={inv.link} rel="noopener noreferrer" className="text-sky-600 dark:text-sky-400 hover:underline font-medium">
                               Join Link
                             </a>
                           ) : (

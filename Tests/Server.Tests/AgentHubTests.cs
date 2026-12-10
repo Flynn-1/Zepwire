@@ -167,8 +167,17 @@ public class AgentHubTests
     }
 
     [TestCleanup]
-    public void TestCleanup()
+    public async Task TestCleanup()
     {
+        if (_dataService is not null)
+        {
+            var settings = await _dataService.GetSettings();
+            if (settings.BannedDevices.Count > 0)
+            {
+                settings.BannedDevices = [];
+                await _dataService.SaveSettings(settings);
+            }
+        }
         _testData.ClearData();
     }
 

@@ -34,6 +34,8 @@ export default function ApiKeysView({
   );
   const [apiKeys, setApiKeys] = useState<ApiToken[]>([]);
   const [newKeyName, setNewKeyName] = useState<string>('');
+  const [newKeyScope, setNewKeyScope] = useState<number>(1);
+  const [newKeyExpiryDays, setNewKeyExpiryDays] = useState<string>('90');
   const [createdSecret, setCreatedSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -95,7 +97,12 @@ export default function ApiKeysView({
     if (!canCreateKey || !newKeyName.trim()) return;
 
     try {
-      const result = await api.createApiKey(newKeyName.trim(), effectiveOrgId || undefined);
+      let expiresAt: string | null = null;
+      const days = Number(newKeyExpiryDays);
+      if (Number.isFinite(days) && days > 0) {
+        expiresAt = new Date(Date.now() + days * 86400 * 1000).toISOString();
+      }
+      const result = await api.createApiKey(newKeyName.trim(), effectiveOrgId || undefined, newKeyScope, expiresAt);
       api.addActivity({
         type: 'addition',
         text: `Created new API key: ${newKeyName.trim()}`,
@@ -254,6 +261,39 @@ export default function ApiKeysView({
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
             />
+            <div className="space-y-1.5">
+              <label className="block text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase">
+                Permission Scope
+              </label>
+              <select
+                value={newKeyScope}
+                disabled={!canCreateKey}
+                onChange={(e) => setNewKeyScope(Number(e.target.value))}
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              >
+                <option value={1}>Devices (Read-only)</option>
+                <option value={3}>Devices (Read &amp; Write)</option>
+                <option value={5}>Devices &amp; Scripts (Read)</option>
+                <option value={15}>Devices &amp; Scripts (Execute)</option>
+                <option value={-1}>Full Access (Admin)</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase">
+                Expiration
+              </label>
+              <select
+                value={newKeyExpiryDays}
+                disabled={!canCreateKey}
+                onChange={(e) => setNewKeyExpiryDays(e.target.value)}
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              >
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+                <option value="365">1 year</option>
+                <option value="0">Never expires</option>
+              </select>
+            </div>
             <Button
               type="submit"
               variant="primary"

@@ -22,11 +22,11 @@
     <ProjectReference Include="..\..\Server\Server.csproj">
       <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
     </ProjectReference>
+    <ProjectReference Include="..\..\Updater\Updater.csproj" />
   </ItemGroup>
 
   <Target Name="RunMSTestOnVSTest" BeforeTargets="VSTest" DependsOnTargets="Build">
-    <Exec Command="HOME=/Users/sam DOTNET_CLI_HOME=/Users/sam &quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(TargetPath)&quot; --filter &quot;FullyQualifiedName=Zepwire.Server.Tests.AgentHubTests.DeviceCameOnline_MismatchedVerificationToken_RejectsRegistration&quot;" />
-    <Exec Command="HOME=/Users/sam DOTNET_CLI_HOME=/Users/sam &quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(TargetPath)&quot; --filter &quot;FullyQualifiedName!=Zepwire.Server.Tests.AgentHubTests.DeviceCameOnline_MismatchedVerificationToken_RejectsRegistration&quot;" />
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; exec &quot;$(TargetPath)&quot;" />
   </Target>
 
 </Project>

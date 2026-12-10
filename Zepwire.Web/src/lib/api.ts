@@ -150,6 +150,7 @@ export const api = {
     const dummyToken = "zepwire_cookie_active";
     localStorage.setItem('at_auth_token', dummyToken);
     localStorage.setItem('session_login_time', Date.now().toString());
+    this.trackSessionActivity();
 
     const user = await this.getMe();
     this.scheduleSilentSessionRefresh();
@@ -159,20 +160,43 @@ export const api = {
     };
   },
 
+  trackSessionActivity() {
+    if ((window as any)._zepwireActivityTracked) return;
+    (window as any)._zepwireActivityTracked = true;
+    (window as any)._zepwireLastActivityAt = Date.now();
+    const markActive = () => {
+      (window as any)._zepwireLastActivityAt = Date.now();
+    };
+    window.addEventListener('pointerdown', markActive, { passive: true });
+    window.addEventListener('keydown', markActive, { passive: true });
+  },
+
   scheduleSilentSessionRefresh() {
     if ((window as any)._zepwireRefreshTimer) {
       clearTimeout((window as any)._zepwireRefreshTimer);
     }
-    // Schedule background silent pre-fetch at ~18-22 hours with jitter to extend sliding expiration
-    const refreshDelayMs = (18 * 3600 + Math.floor(Math.random() * 7200)) * 1000;
+    const maxSessionAgeMs = 8 * 3600 * 1000;
+    const idleTimeoutMs = 30 * 60 * 1000;
+    const checkIntervalMs = 15 * 60 * 1000;
+
     (window as any)._zepwireRefreshTimer = setTimeout(async () => {
-      try {
-        await this.getMe();
-        this.scheduleSilentSessionRefresh();
-      } catch {
-        /* best-effort background refresh */
+      const loginTime = Number(localStorage.getItem('session_login_time') || '0');
+      const lastActivity = Number((window as any)._zepwireLastActivityAt || Date.now());
+      const now = Date.now();
+
+      if (loginTime > 0 && now - loginTime >= maxSessionAgeMs) {
+        return;
       }
-    }, refreshDelayMs);
+
+      if (now - lastActivity <= idleTimeoutMs) {
+        try {
+          await this.getMe();
+        } catch {
+          return;
+        }
+      }
+      this.scheduleSilentSessionRefresh();
+    }, checkIntervalMs);
   },
 
   async completeAdminPasswordSetup(email: string, newPassword: string, setupToken: string) {
@@ -286,9 +310,12 @@ export const api = {
 
   async logout() {
     localStorage.removeItem('at_auth_token');
-    // Also should hit the logout API to clear cookies
+    localStorage.removeItem('session_login_time');
+    if ((window as any)._zepwireRefreshTimer) {
+      clearTimeout((window as any)._zepwireRefreshTimer);
+    }
     try {
-      await fetch(`${API_URL}/api/Login/Logout`);
+      await fetch(`${API_URL}/api/Login/Logout`, getFetchOptions('POST'));
     } catch { /* ignore logout errors */ }
   },
 
@@ -333,9 +360,15 @@ export const api = {
     return await res.json();
   },
 
-  async disableTwoFactor() {
-    const res = await fetch(`${API_URL}/api/Login/TwoFactorDisable`, getFetchOptions('POST'));
-    if (!res.ok) throw new Error("Failed to disable 2FA");
+  async disableTwoFactor(verification?: { password?: string; code?: string }) {
+    const payload = verification
+      ? { Password: verification.password, Code: verification.code }
+      : undefined;
+    const res = await fetch(`${API_URL}/api/Login/TwoFactorDisable`, getFetchOptions('POST', payload));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to disable 2FA");
+    }
     return true;
   },
 
@@ -789,9 +822,13 @@ export const api = {
 
   // Scripting / Terminal
   async executeCommand(deviceId: string, shell: string, command: string) {
+    const baseOpts = getFetchOptions('POST', undefined, false);
     const res = await fetch(`${API_URL}/api/Scripting/ExecuteCommand/${shell}/${deviceId}`, {
-      ...getFetchOptions('POST'),
-      headers: { 'Content-Type': 'text/plain' },
+      ...baseOpts,
+      headers: {
+        ...(baseOpts.headers as Record<string, string>),
+        'Content-Type': 'text/plain'
+      },
       body: command
     });
 
@@ -911,6 +948,10 @@ export const api = {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `${API_URL}/api/FileSharing`);
       xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      const activeOrgId = localStorage.getItem('activeOrgId');
+      if (activeOrgId) {
+        xhr.setRequestHeader('X-OrganizationId', activeOrgId);
+      }
       xhr.withCredentials = true;
 
       if (onProgress) {
@@ -1133,8 +1174,12 @@ export const api = {
     }
     return await res.json();
   },
-  async createApiKey(name: string, organizationId?: string) {
-    const fetchOpts = getFetchOptions('POST', { Name: name });
+  async createApiKey(name: string, organizationId?: string, scope: number = 1, expiresAt?: string | null) {
+    const payload: Record<string, unknown> = { Name: name, Scope: scope };
+    if (expiresAt) {
+      payload.ExpiresAt = expiresAt;
+    }
+    const fetchOpts = getFetchOptions('POST', payload);
     if (organizationId) {
       (fetchOpts.headers as Record<string, string>)['X-OrganizationId'] = organizationId;
     }

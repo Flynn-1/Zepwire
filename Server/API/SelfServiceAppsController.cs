@@ -470,11 +470,17 @@ public class SelfServiceAppsController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, "Application is not authorized for this device organization.");
         }
 
-        // 4. Validate Integrity Attributes: Must have valid download URL
+        // 4. Validate Integrity Attributes: Must have valid download URL and SHA-256 hash
         if (string.IsNullOrWhiteSpace(app.DownloadUrl))
         {
             _logger.LogError("Refusing to deploy app {AppName}: Missing DownloadUrl in database catalog.", app.Name);
             return StatusCode(StatusCodes.Status500InternalServerError, "Application catalog record is missing required download URL.");
+        }
+
+        if (string.IsNullOrWhiteSpace(app.SHA256Hash))
+        {
+            _logger.LogError("Refusing to deploy app {AppName}: Missing SHA256Hash in database catalog.", app.Name);
+            return StatusCode(StatusCodes.Status500InternalServerError, "Application catalog record is missing required integrity metadata.");
         }
 
         if (_agentSessionCache.TryGetConnectionId(request.DeviceId, out var connectionId))

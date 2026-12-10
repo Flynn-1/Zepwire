@@ -1063,7 +1063,11 @@ function RemoteControlTab({ initialTechnicianName }: RemoteControlTabProps) {
   const handleConnect = (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetSessionId.trim()) return;
-    window.open(`/#/remote?sessionId=${targetSessionId.trim()}&requesterName=${encodeURIComponent(technicianName)}`, '_blank');
+    window.open(
+      `/#/remote?sessionId=${encodeURIComponent(targetSessionId.trim())}&requesterName=${encodeURIComponent(technicianName)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
   };
 
   return (

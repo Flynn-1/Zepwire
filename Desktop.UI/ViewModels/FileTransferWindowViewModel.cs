@@ -1,4 +1,4 @@
-﻿using Avalonia.Threading;
+using Avalonia.Threading;
 using Zepwire.Desktop.Shared.Services;
 using Zepwire.Desktop.Shared.ViewModels;
 using System.Collections.ObjectModel;

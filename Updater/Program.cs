@@ -2,7 +2,9 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 
 namespace Updater;
@@ -18,7 +20,7 @@ namespace Updater;
 /// 5. Cross-platform executable detection (Windows .exe, Linux/macOS binary).
 /// 6. Comprehensive audit logging to updater.log.
 /// </summary>
-class Program
+public class Program
 {
     private static string _logFile = "updater.log";
 
@@ -61,9 +63,17 @@ class Program
                 var companionHashFile = zipPath + ".sha256";
                 if (File.Exists(companionHashFile))
                 {
-                    expectedSha256 = File.ReadAllText(companionHashFile).Trim();
+                    expectedSha256 = File.ReadAllText(companionHashFile).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
                 }
             }
+
+#if !DEBUG
+            if (string.IsNullOrWhiteSpace(expectedSha256))
+            {
+                Log("FATAL: SHA-256 checksum is required in release builds. Aborting update.");
+                return;
+            }
+#endif
 
             if (!string.IsNullOrEmpty(expectedSha256))
             {
@@ -74,7 +84,8 @@ class Program
                 var actualHash = Convert.ToHexString(actualHashBytes).ToLowerInvariant();
                 var normalizedExpected = expectedSha256.ToLowerInvariant();
 
-                if (!string.Equals(actualHash, normalizedExpected, StringComparison.OrdinalIgnoreCase))
+                if (actualHash.Length != normalizedExpected.Length ||
+                    !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(actualHash), Encoding.ASCII.GetBytes(normalizedExpected)))
                 {
                     Log($"FATAL: Hash mismatch! Expected {normalizedExpected}, but computed {actualHash}. Aborting update.");
                     return;
@@ -110,56 +121,9 @@ class Program
             }
             Directory.CreateDirectory(backupDir);
 
-            // Step 4: Extract files with backup and retry logic
+            // Step 4: Extract files with Zip Slip containment check, backup, and retry logic
             Log("Beginning archive extraction...");
-            using (var archive = ZipFile.OpenRead(zipPath))
-            {
-                foreach (var entry in archive.Entries)
-                {
-                    if (string.IsNullOrEmpty(entry.Name)) continue; // Skip directory entries
-
-                    var destPath = Path.Combine(extractDir, entry.FullName);
-                    var destSubDir = Path.GetDirectoryName(destPath);
-                    if (!string.IsNullOrEmpty(destSubDir))
-                    {
-                        Directory.CreateDirectory(destSubDir);
-                    }
-
-                    // Backup existing file if present
-                    if (File.Exists(destPath))
-                    {
-                        var relativePath = Path.GetRelativePath(extractDir, destPath);
-                        var backupFilePath = Path.Combine(backupDir, relativePath);
-                        var backupFileDir = Path.GetDirectoryName(backupFilePath);
-                        if (!string.IsNullOrEmpty(backupFileDir))
-                        {
-                            Directory.CreateDirectory(backupFileDir);
-                        }
-                        File.Copy(destPath, backupFilePath, true);
-                    }
-
-                    // Extract with retry loop (for file lock resilience)
-                    bool extracted = false;
-                    for (int attempt = 1; attempt <= 5; attempt++)
-                    {
-                        try
-                        {
-                            entry.ExtractToFile(destPath, overwrite: true);
-                            extracted = true;
-                            break;
-                        }
-                        catch (IOException) when (attempt < 5)
-                        {
-                            Thread.Sleep(500 * attempt);
-                        }
-                    }
-
-                    if (!extracted)
-                    {
-                        throw new IOException($"Failed to overwrite '{destPath}' after multiple attempts.");
-                    }
-                }
-            }
+            ExtractZipWithBackup(zipPath, extractDir, backupDir);
             Log("Archive extracted successfully.");
 
             // Step 5: Locate agent binary (cross-platform)
@@ -173,6 +137,23 @@ class Program
                 }
             }
 
+            if (File.Exists(agentExe) && OperatingSystem.IsWindows())
+            {
+                var sigStatus = VerifyWindowsAuthenticode(agentExe);
+#if !DEBUG
+                if (sigStatus != 0)
+                {
+                    throw new InvalidOperationException($"Authenticode verification failed for '{agentExe}' (WinVerifyTrust=0x{sigStatus:X8}). Aborting update.");
+                }
+#else
+                // In Debug builds allow unsigned local dev binaries (TRUST_E_NOSIGNATURE = 0x800B0100), but still fail on tampered signatures.
+                if (sigStatus != 0 && sigStatus != unchecked((int)0x800B0100))
+                {
+                    throw new InvalidOperationException($"Authenticode signature verification failed for '{agentExe}' (WinVerifyTrust=0x{sigStatus:X8}).");
+                }
+#endif
+            }
+
             // Step 6: Launch new agent binary & perform health check
             Log($"Starting agent binary: {agentExe}");
             Process? newProcess = null;
@@ -182,7 +163,7 @@ class Program
                 {
                     FileName = agentExe,
                     WorkingDirectory = extractDir,
-                    UseShellExecute = true
+                    UseShellExecute = false
                 };
 
                 newProcess = Process.Start(psi);
@@ -244,10 +225,17 @@ class Program
             }
 
             var backupFiles = Directory.GetFiles(backupDir, "*", SearchOption.AllDirectories);
+            var canonicalExtractRoot = Path.GetFullPath(extractDir)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             foreach (var backupFile in backupFiles)
             {
                 var relPath = Path.GetRelativePath(backupDir, backupFile);
-                var targetPath = Path.Combine(extractDir, relPath);
+                var targetPath = Path.GetFullPath(Path.Combine(extractDir, relPath));
+                if (!targetPath.StartsWith(canonicalExtractRoot, pathComparison))
+                {
+                    throw new InvalidDataException($"Rollback path traversal blocked: {relPath}");
+                }
                 var targetDir = Path.GetDirectoryName(targetPath);
                 if (!string.IsNullOrEmpty(targetDir))
                 {
@@ -274,7 +262,7 @@ class Program
                 {
                     FileName = agentExe,
                     WorkingDirectory = extractDir,
-                    UseShellExecute = true
+                    UseShellExecute = false
                 });
                 Log("Previous agent binary restored and relaunched.");
             }
@@ -282,6 +270,145 @@ class Program
         catch (Exception rollbackEx)
         {
             Log($"FATAL: Rollback also failed: {rollbackEx.Message}");
+        }
+    }
+
+    public static void ExtractZipWithBackup(string zipPath, string extractDir, string? backupDir = null)
+    {
+        var canonicalExtractRoot = Path.GetFullPath(extractDir)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var canonicalBackupRoot = string.IsNullOrEmpty(backupDir)
+            ? null
+            : Path.GetFullPath(backupDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        using var archive = ZipFile.OpenRead(zipPath);
+        foreach (var entry in archive.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.Name))
+            {
+                continue;
+            }
+
+            var destPath = Path.GetFullPath(Path.Combine(extractDir, entry.FullName));
+            if (!destPath.StartsWith(canonicalExtractRoot, comparison))
+            {
+                throw new InvalidDataException($"Blocked Zip Slip entry: '{entry.FullName}'");
+            }
+
+            var destSubDir = Path.GetDirectoryName(destPath);
+            if (!string.IsNullOrEmpty(destSubDir))
+            {
+                Directory.CreateDirectory(destSubDir);
+            }
+
+            if (canonicalBackupRoot != null && File.Exists(destPath))
+            {
+                var relativePath = Path.GetRelativePath(extractDir, destPath);
+                var backupFilePath = Path.GetFullPath(Path.Combine(backupDir!, relativePath));
+                if (!backupFilePath.StartsWith(canonicalBackupRoot, comparison))
+                {
+                    throw new InvalidDataException($"Blocked backup path traversal: '{relativePath}'");
+                }
+                var backupFileDir = Path.GetDirectoryName(backupFilePath);
+                if (!string.IsNullOrEmpty(backupFileDir))
+                {
+                    Directory.CreateDirectory(backupFileDir);
+                }
+                File.Copy(destPath, backupFilePath, true);
+            }
+
+            bool extracted = false;
+            for (int attempt = 1; attempt <= 5; attempt++)
+            {
+                try
+                {
+                    entry.ExtractToFile(destPath, overwrite: true);
+                    extracted = true;
+                    break;
+                }
+                catch (IOException) when (attempt < 5)
+                {
+                    Thread.Sleep(500 * attempt);
+                }
+            }
+
+            if (!extracted)
+            {
+                throw new IOException($"Failed to overwrite '{destPath}' after multiple attempts.");
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WINTRUST_FILE_INFO
+    {
+        public uint cbStruct;
+        public string pcwszFilePath;
+        public nint hFile;
+        public nint pgKnownSubject;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WINTRUST_DATA
+    {
+        public uint cbStruct;
+        public nint pPolicyCallbackData;
+        public nint pSIPClientData;
+        public uint dwUIChoice;
+        public uint fdwRevocationChecks;
+        public uint dwUnionChoice;
+        public nint pFile;
+        public uint dwStateAction;
+        public nint hWVTStateData;
+        public nint pwszURLReference;
+        public uint dwProvFlags;
+        public uint dwUIContext;
+        public nint pSignatureSettings;
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
+    private static extern int WinVerifyTrust(nint hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, ref WINTRUST_DATA pWVTData);
+
+    public static int VerifyWindowsAuthenticode(string filePath)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return 0;
+        }
+
+        var actionGenericVerifyV2 = new Guid("{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}");
+        var fileInfo = new WINTRUST_FILE_INFO
+        {
+            cbStruct = (uint)Marshal.SizeOf<WINTRUST_FILE_INFO>(),
+            pcwszFilePath = Path.GetFullPath(filePath),
+            hFile = nint.Zero,
+            pgKnownSubject = nint.Zero
+        };
+
+        var fileInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_FILE_INFO>());
+        try
+        {
+            Marshal.StructureToPtr(fileInfo, fileInfoPtr, false);
+            var wvtData = new WINTRUST_DATA
+            {
+                cbStruct = (uint)Marshal.SizeOf<WINTRUST_DATA>(),
+                dwUIChoice = 2, // WTD_UI_NONE
+                fdwRevocationChecks = 0, // WTD_REVOKE_NONE (do not break offline hosts)
+                dwUnionChoice = 1, // WTD_CHOICE_FILE
+                pFile = fileInfoPtr,
+                dwStateAction = 1, // WTD_STATEACTION_VERIFY
+                dwProvFlags = 0x00000080 // WTD_CACHE_ONLY_URL_RETRIEVAL
+            };
+
+            int result = WinVerifyTrust(nint.Zero, actionGenericVerifyV2, ref wvtData);
+            wvtData.dwStateAction = 2; // WTD_STATEACTION_CLOSE
+            WinVerifyTrust(nint.Zero, actionGenericVerifyV2, ref wvtData);
+            return result;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(fileInfoPtr);
         }
     }
 

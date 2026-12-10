@@ -15,14 +15,14 @@ public class BrandingController : ControllerBase
 {
     private readonly IDataService _dataService;
     private readonly ILogger<BrandingController> _logger;
-    private readonly IHubContext<AgentHub, IAgentHubClient> _agentHubContext;
-    private readonly IAgentHubSessionCache _sessionCache;
+    private readonly IHubContext<AgentHub, IAgentHubClient>? _agentHubContext;
+    private readonly IAgentHubSessionCache? _sessionCache;
 
     public BrandingController(
         IDataService dataService,
         ILogger<BrandingController> logger,
-        IHubContext<AgentHub, IAgentHubClient> agentHubContext,
-        IAgentHubSessionCache sessionCache)
+        IHubContext<AgentHub, IAgentHubClient>? agentHubContext = null,
+        IAgentHubSessionCache? sessionCache = null)
     {
         _dataService = dataService;
         _logger = logger;
@@ -143,6 +143,10 @@ public class BrandingController : ControllerBase
     {
         try
         {
+            if (_sessionCache == null || _agentHubContext == null)
+            {
+                return;
+            }
             var onlineDevices = _sessionCache.GetAllDevices()
                 .Where(d => string.Equals(d.OrganizationID, orgId, StringComparison.OrdinalIgnoreCase))
                 .ToList();

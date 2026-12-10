@@ -241,8 +241,8 @@ export default function LoginView({
     e.preventDefault();
     clearMessages();
 
-    if (permPassword.length < 6) {
-      setErrorMessage('Password must be at least 6 characters.');
+    if (permPassword.length < 12) {
+      setErrorMessage('Password must be at least 12 characters.');
       return;
     }
     if (permPassword !== confirmPermPassword) {
@@ -309,8 +309,8 @@ export default function LoginView({
       setErrorMessage('Please fill in all required fields.');
       return;
     }
-    if (password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters long.');
+    if (password.length < 12) {
+      setErrorMessage('Password must be at least 12 characters long.');
       return;
     }
 
@@ -374,8 +374,8 @@ export default function LoginView({
       setOtpError('Please enter the 6-digit verification code.');
       return;
     }
-    if (newPassword.length < 6) {
-      setOtpError('New password must be at least 6 characters.');
+    if (newPassword.length < 12) {
+      setOtpError('New password must be at least 12 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {

@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { isTrustedSameOrigin, moveSecretParamsToFragment } from '../lib/urlSecurity';
 import {
   Laptop,
   Monitor,
@@ -750,6 +751,7 @@ export default function HardwareDetailsView({
     if (!asset) return;
     const newTab = window.open('about:blank', '_blank');
     if (newTab) {
+      newTab.opener = null;
       const targetName = String(asset.brandModel || asset.hostname || asset.id || '');
       const safeTargetName = targetName
         .replace(/&/g, '&amp;')
@@ -782,7 +784,11 @@ export default function HardwareDetailsView({
     }
 
     try {
-      const sessionUrl = await api.startRemoteControl(asset.id);
+      const rawUrl = await api.startRemoteControl(asset.id);
+      if (!isTrustedSameOrigin(rawUrl)) {
+        throw new Error('Blocked untrusted remote control target URL.');
+      }
+      const sessionUrl = moveSecretParamsToFragment(rawUrl);
       api.addActivity({
         type: 'maintenance',
         text: `Started remote control session on ${asset.hostname || asset.brandModel || asset.id}`,
@@ -792,7 +798,7 @@ export default function HardwareDetailsView({
       if (newTab && !newTab.closed) {
         newTab.location.href = sessionUrl;
       } else {
-        window.open(sessionUrl, '_blank');
+        window.open(sessionUrl, '_blank', 'noopener,noreferrer');
       }
     } catch (e: any) {
       const msg = e.message || "Could not start remote control.";

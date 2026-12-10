@@ -1,4 +1,4 @@
-﻿/* Legacy lint rules disabled for legacy code (pragmatic scoping) */
+import { parseViewerParams } from "../urlSecurity";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unused-vars */
 
@@ -36,13 +36,7 @@ export function EncodeForHTML(text: string) {
 }
 
 export function ParseSearchString() {
-    const queryStrings = {};
-    const queryArray = location.search.substring(1).split("&");
-    queryArray.forEach(value => {
-        const keyValue = value.split("=");
-        queryStrings[keyValue[0]] = keyValue[1];
-    });
-    return queryStrings;
+    return parseViewerParams(location.search, location.hash);
 }
 
 export function GetDistanceBetween(fromX: number, fromY: number, toX: number, toY: number) {

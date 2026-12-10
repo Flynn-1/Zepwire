@@ -479,8 +479,8 @@ export default function UserManagementView({
       setResetPasswordError('Please enter a new password.');
       return;
     }
-    if (newPassword.length < 6) {
-      setResetPasswordError('Password must be at least 6 characters.');
+    if (newPassword.length < 12) {
+      setResetPasswordError('Password must be at least 12 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {

@@ -38,18 +38,24 @@ public class SavedScriptsControllerTests
         {
             Id = scriptId,
             Name = "Get System Update Status",
-            Content = "Get-HotFix"
+            Content = "Get-HotFix",
+            OrganizationID = "org-1"
         };
 
         _mockDataService
             .Setup(s => s.GetSavedScript(scriptId))
             .ReturnsAsync(Result.Ok(script));
 
+        _controller.Request.Headers["OrganizationID"] = "org-1";
         var actionResult = await _controller.GetScript(scriptId);
 
         Assert.IsNotNull(actionResult.Value);
         Assert.AreEqual(scriptId, actionResult.Value.Id);
         Assert.AreEqual("Get-HotFix", actionResult.Value.Content);
+
+        _controller.Request.Headers["OrganizationID"] = "org-2";
+        var crossTenantResult = await _controller.GetScript(scriptId);
+        Assert.IsInstanceOfType(crossTenantResult.Result, typeof(UnauthorizedResult));
     }
 
     [TestMethod]

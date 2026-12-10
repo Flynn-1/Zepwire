@@ -1,4 +1,4 @@
-﻿using Zepwire.Desktop.Shared.Abstractions;
+using Zepwire.Desktop.Shared.Abstractions;
 using Zepwire.Desktop.Shared.Services;
 using Zepwire.Desktop.Shared.ViewModels;
 using Zepwire.Desktop.UI.Controls.Dialogs;

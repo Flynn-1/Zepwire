@@ -22,14 +22,22 @@ dotnet publish Desktop.Linux/Desktop.Linux.csproj -c Release -r linux-x64 --no-s
 # Compress Linux agent package including Desktop binary
 $linuxZipPath = "$contentDir/Zepwire-Linux.zip"
 Compress-Archive -Path "$linuxAgentPublishDir/*" -DestinationPath $linuxZipPath -CompressionLevel Optimal
-Write-Host "Packed Zepwire-Linux.zip" -ForegroundColor Green
+$linuxHash = (Get-FileHash -Path $linuxZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+[System.IO.File]::WriteAllText("$linuxZipPath.sha256", $linuxHash)
+Write-Host "Packed Zepwire-Linux.zip (sha256: $linuxHash)" -ForegroundColor Green
+
+# Build Linux .bin installer package
+& "$PSScriptRoot/build-bin.ps1"
+
+$binPath = "$contentDir/Zepwire_LinuxAgent_x64.bin"
+if (Test-Path $binPath) {
+    $binHash = (Get-FileHash -Path $binPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    [System.IO.File]::WriteAllText("$binPath.sha256", $binHash)
+}
 
 # Sync to Zepwire.Web/public/Content
 Copy-Item "$contentDir/*" "$webPublicContentDir/" -Recurse -Force
 Write-Host "Synced installer files to $webPublicContentDir" -ForegroundColor Green
-
-# Build Linux .bin installer package
-& "$PSScriptRoot/build-bin.ps1"
 
 Get-Item "$contentDir/Zepwire-Linux.zip", "$contentDir/Zepwire_LinuxAgent_x64.bin" | ForEach-Object {
     Write-Host "$($_.Name) => $([math]::Round($_.Length/1MB, 1)) MB"

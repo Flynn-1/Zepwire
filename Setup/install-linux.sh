@@ -82,7 +82,16 @@ if [ -n "$EXISTING_DEVICE_ID" ]; then
   DEVICE_ID="$EXISTING_DEVICE_ID"
   echo "Preserving existing Device ID: $DEVICE_ID"
 else
-  DEVICE_ID=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || echo "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d")
+  if [ -r /proc/sys/kernel/random/uuid ]; then
+    DEVICE_ID=$(cat /proc/sys/kernel/random/uuid)
+  elif command -v uuidgen >/dev/null 2>&1; then
+    DEVICE_ID=$(uuidgen | tr '[:upper:]' '[:lower:]')
+  elif command -v openssl >/dev/null 2>&1; then
+    DEVICE_ID=$(openssl rand -hex 16 | sed 's/^\(........\)\(....\)\(....\)\(....\)\(............\)$/\1-\2-\3-\4-\5/')
+  else
+    echo "Error: Unable to generate a cryptographically random Device ID." >&2
+    exit 1
+  fi
   echo "Generated new Device ID: $DEVICE_ID"
 fi
 

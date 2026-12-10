@@ -6,6 +6,7 @@ import { SessionRecorder } from "./SessionRecorder";
 import { ViewerHubConnection } from "./ViewerHubConnection";
 import { RemoteControlMode } from "./Enums/RemoteControlMode";
 import { ParseSearchString } from "./Utilities";
+import { scrubSensitiveUrlParams } from "../urlSecurity";
 
 export class ViewerApp {
     static Mode: RemoteControlMode = RemoteControlMode.Unknown;
@@ -30,7 +31,9 @@ export class ViewerApp {
         this.SessionId = queryString["sessionId"] || "";
         this.AccessKey = queryString["accessKey"] || "";
         this.RequesterName = queryString["requesterName"] || "";
-        this.ViewOnlyMode = queryString["viewOnly"] === "true";
+        this.ViewOnlyMode = (queryString["viewOnly"] ?? queryString["viewonly"]) === "true";
+
+        scrubSensitiveUrlParams(["accessKey", "otp"]);
 
         this.ClipboardWatcher = new ClipboardWatcher();
         this.DtoMessageHandler = new DtoMessageHandler();

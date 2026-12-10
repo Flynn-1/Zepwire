@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Distributed;
 using Zepwire.Server.Auth;
+using Zepwire.Server.Extensions;
 using Zepwire.Server.Hubs;
 using Zepwire.Server.Services;
 using Zepwire.Shared;
@@ -183,13 +184,20 @@ public class FileManagerController : ControllerBase
             return NotFound("Device not online");
         }
 
-        // Add file to shared storage
-        var fileId = await _dataService.AddSharedFile(file, string.Empty);
+        // Add file to shared storage, stamped with the verified caller organization
+        // so the file can never be retrieved cross-tenant (F-04).
+        if (!Request.Headers.TryGetOrganizationId(out var callerOrgId) ||
+            string.IsNullOrWhiteSpace(callerOrgId))
+        {
+            return Forbid();
+        }
+
+        var fileId = await _dataService.AddSharedFile(file, callerOrgId);
         var transferId = Guid.NewGuid().ToString();
-        // Issue a real expiring token so the agent's authenticated fetch of the
-        // shared file from /API/FileSharing/{id} succeeds.  Previously a random
-        // placeholder GUID was sent, which the ExpiringTokenFilter rejected.
-        var expiringToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(5));
+        // Issue a real expiring token, bound to this organization and device, so the
+        // agent's authenticated fetch of the shared file from /API/FileSharing/{id}
+        // succeeds only for the intended transfer (F-04).
+        var expiringToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(5), callerOrgId, deviceId);
 
         await _agentHubContext.Clients.Client(connectionId).TransferFileFromBrowserToAgent(
             transferId,

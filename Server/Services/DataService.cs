@@ -2739,6 +2739,13 @@ public class DataService : IDataService
         string contentType,
         string organizationId)
     {
+        // Shared files must always be organization-stamped; a null organization
+        // would bypass tenant isolation on download (F-04). Fail closed.
+        if (string.IsNullOrWhiteSpace(organizationId))
+        {
+            throw new ArgumentException("Organization ID is required for shared files.", nameof(organizationId));
+        }
+
         var settings = await GetSettings();
         using var dbContext = _appDbFactory.GetContext();
 

@@ -34,10 +34,27 @@ public class FileSharingController : ControllerBase
 
         var sharedFile = sharedFileResult.Value;
 
+        // Files without an organization (created before F-04 org-stamping) are
+        // quarantined: deny access rather than allowing any tenant to download.
+        if (string.IsNullOrWhiteSpace(sharedFile.OrganizationID))
+        {
+            _logger.LogWarning("Denying download of shared file {FileId} with no organization stamp (legacy record).", id);
+            return Forbid();
+        }
+
         if (!Request.Headers.TryGetOrganizationId(out var callerOrgId) ||
             string.IsNullOrWhiteSpace(callerOrgId) ||
-            (!string.IsNullOrWhiteSpace(sharedFile.OrganizationID) &&
-             !string.Equals(sharedFile.OrganizationID, callerOrgId, StringComparison.OrdinalIgnoreCase)))
+            !string.Equals(sharedFile.OrganizationID, callerOrgId, StringComparison.OrdinalIgnoreCase))
+        {
+            return Forbid();
+        }
+
+        // When an expiring token was used, its bound organization must also match
+        // the file's organization (defense in depth, F-04).
+        if (HttpContext.Items.TryGetValue("ExpiringTokenContext", out var ctxObj) &&
+            ctxObj is ExpiringTokenContext tokenCtx &&
+            !string.IsNullOrWhiteSpace(tokenCtx.OrganizationId) &&
+            !string.Equals(tokenCtx.OrganizationId, sharedFile.OrganizationID, StringComparison.OrdinalIgnoreCase))
         {
             return Forbid();
         }
@@ -94,9 +111,12 @@ public class FileSharingController : ControllerBase
 
         var fileIds = new List<string>();
 
-        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        // Uploads must be stamped with the verified caller organization (F-04);
+        // unstamped/null-org files are no longer created.
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) ||
+            string.IsNullOrWhiteSpace(orgId))
         {
-            orgId = string.Empty;
+            return Forbid();
         }
 
         foreach (var item in uploadFiles)

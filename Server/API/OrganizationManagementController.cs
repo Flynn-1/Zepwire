@@ -10,6 +10,7 @@ using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
 using Zepwire.Shared.Interfaces;
 using Zepwire.Shared.ViewModels;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 
@@ -29,6 +30,7 @@ public class OrganizationManagementController : ControllerBase
     private readonly IAgentHubSessionCache _sessionCache;
     private readonly IHubContext<AgentHub, IAgentHubClient> _agentHubContext;
     private readonly IUpgradeService _upgradeService;
+    private readonly ISessionRevocationService? _sessionRevocation;
 
     public OrganizationManagementController(
         UserManager<ZepwireUser> userManager,
@@ -38,7 +40,8 @@ public class OrganizationManagementController : ControllerBase
         IAgentHubSessionCache sessionCache,
         IHubContext<AgentHub, IAgentHubClient> agentHubContext,
         IUpgradeService upgradeService,
-        ILogger<OrganizationManagementController> logger)
+        ILogger<OrganizationManagementController> logger,
+        ISessionRevocationService? sessionRevocation = null)
     {
         _dataService = dataService;
         _signInManager = signInManager;
@@ -48,7 +51,22 @@ public class OrganizationManagementController : ControllerBase
         _agentHubContext = agentHubContext;
         _upgradeService = upgradeService;
         _logger = logger;
+        _sessionRevocation = sessionRevocation;
     }
+
+    private static int GetRoleRank(string? role) => (role ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "root server administrator" => 120,
+        "server administrator" => 120,
+        "system administrator" => 100,
+        "msp administrator" => 100,
+        "tenant administrator" => 100,
+        "it administrator" => 80,
+        "it security specialist" => 60,
+        "network engineer" => 40,
+        "support technician" => 20,
+        _ => 30
+    };
 
     [HttpGet]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
@@ -121,6 +139,40 @@ public class OrganizationManagementController : ControllerBase
             return BadRequest("Server Administrator accounts cannot be created here. Server Administrators can only be created by receiving an invitation from the root server admin.");
         }
 
+        var targetRole = string.IsNullOrWhiteSpace(request.Role) ? "Support Technician" : request.Role.Trim();
+        var targetRank = GetRoleRank(targetRole);
+        ZepwireUser? caller = null;
+        if (User.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(User.Identity.Name))
+        {
+            var callerResult = await _dataService.GetUserByName(User.Identity.Name);
+            if (callerResult.IsSuccess)
+            {
+                caller = callerResult.Value;
+            }
+        }
+
+        var isCallerServerAdmin = caller?.IsServerAdmin == true || caller?.IsRootServerAdmin == true;
+        if (!isCallerServerAdmin && targetRank >= 100)
+        {
+            return StatusCode(403, "Only Server Administrators can assign System, MSP, or Tenant Administrator roles.");
+        }
+
+        if (caller is null)
+        {
+            if (targetRank >= 80)
+            {
+                return StatusCode(403, "API keys cannot create administrator accounts.");
+            }
+        }
+        else if (!isCallerServerAdmin)
+        {
+            var callerRole = PermissionResolver.ResolveEffectiveRole(caller);
+            if (targetRank >= GetRoleRank(callerRole))
+            {
+                return StatusCode(403, "Hierarchy Restriction: You cannot create a user with a role rank equal to or higher than your own.");
+            }
+        }
+
         var existingUser = await _userManager.FindByEmailAsync(request.Email);
         if (existingUser != null)
         {
@@ -132,9 +184,9 @@ public class OrganizationManagementController : ControllerBase
             UserName = request.Email,
             Email = request.Email,
             OrganizationID = orgId,
-            IsAdministrator = request.Role == "IT Administrator",
-            IsL1Technician = request.Role == "Support Technician",
-            UserOptions = new Zepwire.Shared.Models.ZepwireUserOptions { Role = string.IsNullOrWhiteSpace(request.Role) ? "Support Technician" : request.Role }
+            IsAdministrator = string.Equals(targetRole, "IT Administrator", StringComparison.OrdinalIgnoreCase) || targetRank >= 100,
+            IsL1Technician = string.Equals(targetRole, "Support Technician", StringComparison.OrdinalIgnoreCase),
+            UserOptions = new Zepwire.Shared.Models.ZepwireUserOptions { Role = targetRole }
         };
 
         var result = await _userManager.CreateAsync(newUser, request.Password);
@@ -181,53 +233,62 @@ public class OrganizationManagementController : ControllerBase
             return BadRequest("Server Administrator accounts cannot have their role changed through organization role assignment.");
         }
 
-        if (User.Identity?.IsAuthenticated == true)
+        var requestedRole = string.IsNullOrWhiteSpace(request.Role) ? "Support Technician" : request.Role.Trim();
+        var requestedRank = GetRoleRank(requestedRole);
+        var previousRank = GetRoleRank(PermissionResolver.ResolveEffectiveRole(user));
+
+        if (User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(User.Identity.Name))
         {
-            var callerResult = await _dataService.GetUserByName($"{User.Identity.Name}");
-            if (callerResult.IsSuccess)
+            return StatusCode(403, "Interactive authentication is required to modify user roles.");
+        }
+
+        var callerResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+        if (!callerResult.IsSuccess || callerResult.Value == null)
+        {
+            return StatusCode(403, "Unable to resolve caller identity.");
+        }
+
+        var caller = callerResult.Value;
+        if (caller.Id == user.Id)
+        {
+            return BadRequest("Self-Elevation Restriction: You cannot change your own role or elevate your permissions.");
+        }
+
+        var isCallerServerAdmin = caller.IsServerAdmin || caller.IsRootServerAdmin;
+        if (!isCallerServerAdmin)
+        {
+            if (requestedRank >= 100)
             {
-                var caller = callerResult.Value;
-                if (caller.Id == user.Id)
-                {
-                    return BadRequest("Self-Elevation Restriction: You cannot change your own role or elevate your permissions.");
-                }
+                return StatusCode(403, "Hierarchy Restriction: Only Server Administrators can grant System, MSP, or Tenant Administrator roles.");
+            }
 
-                var callerRole = caller.UserOptions?.Role ?? (caller.IsServerAdmin ? "System Administrator" : (caller.IsAdministrator ? "IT Administrator" : "Support Technician"));
-                var targetRole = user.UserOptions?.Role ?? (user.IsServerAdmin ? "System Administrator" : (user.IsAdministrator ? "IT Administrator" : "Support Technician"));
+            var callerRole = PermissionResolver.ResolveEffectiveRole(caller);
+            var targetRole = PermissionResolver.ResolveEffectiveRole(user);
 
-                static int GetRank(string role) => role switch
-                {
-                    "System Administrator" => 100,
-                    "IT Administrator" => 80,
-                    "IT Security Specialist" => 60,
-                    "Network Engineer" => 40,
-                    "Support Technician" => 20,
-                    _ => 30
-                };
-
-                if (!caller.IsServerAdmin && callerRole != "System Administrator")
-                {
-                    if (GetRank(targetRole) >= GetRank(callerRole))
-                    {
-                        return BadRequest("Hierarchy Restriction: You cannot change the role of a user with an equal or higher role rank.");
-                    }
-                    if (GetRank(request.Role) >= GetRank(callerRole))
-                    {
-                        return BadRequest("Hierarchy Restriction: You cannot grant a role rank equal to or higher than your own.");
-                    }
-                }
+            if (GetRoleRank(targetRole) >= GetRoleRank(callerRole))
+            {
+                return BadRequest("Hierarchy Restriction: You cannot change the role of a user with an equal or higher role rank.");
+            }
+            if (requestedRank >= GetRoleRank(callerRole))
+            {
+                return BadRequest("Hierarchy Restriction: You cannot grant a role rank equal to or higher than your own.");
             }
         }
 
-        user.IsAdministrator = request.Role == "IT Administrator";
-        user.IsL1Technician = request.Role == "Support Technician";
+        user.IsAdministrator = string.Equals(requestedRole, "IT Administrator", StringComparison.OrdinalIgnoreCase) || requestedRank >= 100;
+        user.IsL1Technician = string.Equals(requestedRole, "Support Technician", StringComparison.OrdinalIgnoreCase);
         user.UserOptions ??= new Zepwire.Shared.Models.ZepwireUserOptions();
-        user.UserOptions.Role = request.Role;
+        user.UserOptions.Role = requestedRole;
 
         var result = await _userManager.UpdateAsync(user);
         if (!result.Succeeded)
         {
             return BadRequest(string.Join(", ", result.Errors.Select(e => e.Description)));
+        }
+
+        if (_sessionRevocation != null && requestedRank < previousRank)
+        {
+            await _sessionRevocation.RevokeUserSessionsAsync(user.Id);
         }
 
         return NoContent();
@@ -365,10 +426,9 @@ public class OrganizationManagementController : ControllerBase
         }
 
         var caller = callerResult.Value;
-        var callerRole = caller.UserOptions?.Role ?? (caller.IsServerAdmin ? "System Administrator" : (caller.IsAdministrator ? "IT Administrator" : "Support Technician"));
-        if (!caller.IsServerAdmin && !caller.IsAdministrator && callerRole != "System Administrator" && callerRole != "IT Administrator")
+        if (!caller.IsServerAdmin && !caller.IsRootServerAdmin)
         {
-            return StatusCode(403, "Hierarchy Restriction: Only Administrators can modify the global RBAC permission matrix.");
+            return StatusCode(403, "Hierarchy Restriction: Only Server Administrators can modify the global RBAC permission matrix.");
         }
 
         await _dataService.SaveRolePermissions(config);
@@ -477,6 +537,11 @@ public class OrganizationManagementController : ControllerBase
             return NotFound("User not found in organization.");
         }
 
+        if (targetUser.IsServerAdmin || targetUser.IsRootServerAdmin)
+        {
+            return StatusCode(403, "Server Administrator accounts must be removed from Server Configuration.");
+        }
+
         if (User.Identity?.IsAuthenticated == true)
         {
             var caller = await _userManager.FindByNameAsync(User.Identity.Name ?? string.Empty);
@@ -490,6 +555,11 @@ public class OrganizationManagementController : ControllerBase
         if (!result.IsSuccess)
         {
             return BadRequest(result.Reason);
+        }
+
+        if (_sessionRevocation != null)
+        {
+            await _sessionRevocation.RevokeUserSessionsAsync(targetUser.Id);
         }
 
         return NoContent();
@@ -509,14 +579,24 @@ public class OrganizationManagementController : ControllerBase
             var caller = await _userManager.FindByNameAsync(User.Identity.Name ?? string.Empty);
             if (caller != null && caller.OrganizationID == orgId)
             {
-                var deleteResult = await _dataService.DeleteOrganization(orgId);
-                if (!deleteResult.IsSuccess)
+                if (caller.IsRootServerAdmin)
                 {
-                    return BadRequest(deleteResult.Reason);
+                    return BadRequest("The primary Root Server Administrator account cannot be self-deleted.");
+                }
+
+                var deleteResult = await _userManager.DeleteAsync(caller);
+                if (!deleteResult.Succeeded)
+                {
+                    return BadRequest(string.Join(", ", deleteResult.Errors.Select(e => e.Description)));
+                }
+
+                if (_sessionRevocation != null)
+                {
+                    await _sessionRevocation.RevokeUserSessionsAsync(caller.Id);
                 }
 
                 await _signInManager.SignOutAsync();
-                return Ok(new { message = "Full Organization and Account successfully deleted." });
+                return Ok(new { message = "Account successfully deleted." });
             }
         }
 
@@ -641,8 +721,20 @@ public class OrganizationManagementController : ControllerBase
     [RequiresPermission("groups:view")]
     public async Task<IActionResult> UserDeviceGroups(string userID)
     {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+
+        var isCallerServerAdmin = false;
+        if (User.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(User.Identity.Name))
+        {
+            var caller = await _userManager.FindByNameAsync(User.Identity.Name);
+            isCallerServerAdmin = caller?.IsServerAdmin == true || caller?.IsRootServerAdmin == true;
+        }
+
         var user = await _userManager.FindByIdAsync(userID);
-        if (user == null || user.UserName == null)
+        if (user == null || user.UserName == null || (!isCallerServerAdmin && user.OrganizationID != orgId))
             return NotFound("User not found.");
 
         var groups = _dataService.GetDeviceGroups(user.UserName);
@@ -661,22 +753,40 @@ public class OrganizationManagementController : ControllerBase
             return Unauthorized();
         }
 
-        var callerName = User.Identity?.Name ?? string.Empty;
-        var caller = await _userManager.FindByNameAsync(callerName);
-        var isCallerServerAdmin = caller?.IsServerAdmin == true;
+        if (User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(User.Identity.Name))
+        {
+            return Unauthorized();
+        }
+
+        var caller = await _userManager.FindByNameAsync(User.Identity.Name);
+        if (caller == null)
+        {
+            return Unauthorized();
+        }
+
+        var isCallerServerAdmin = caller.IsServerAdmin || caller.IsRootServerAdmin;
 
         var user = await _userManager.FindByIdAsync(userId);
-        if (user == null || (!isCallerServerAdmin && user.OrganizationID != orgId && !string.IsNullOrEmpty(user.OrganizationID)))
+        if (user == null || (!isCallerServerAdmin && user.OrganizationID != orgId))
         {
             user = await _userManager.FindByEmailAsync(userId);
-            if (user == null || (!isCallerServerAdmin && user.OrganizationID != orgId && !string.IsNullOrEmpty(user.OrganizationID)))
+            if (user == null || (!isCallerServerAdmin && user.OrganizationID != orgId))
             {
                 return NotFound("User not found in organization.");
             }
         }
 
+        if ((user.IsServerAdmin || user.IsRootServerAdmin) && !caller.IsRootServerAdmin)
+        {
+            return StatusCode(403, "Only the Root Server Administrator can reset 2FA for Server Administrators.");
+        }
+
         await _userManager.SetTwoFactorEnabledAsync(user, false);
         await _userManager.ResetAuthenticatorKeyAsync(user);
+        if (_sessionRevocation != null)
+        {
+            await _sessionRevocation.RevokeUserSessionsAsync(user.Id);
+        }
         _logger.LogInformation("Two-factor authentication reset for user {Email} by admin {Admin}.", user.Email, User.Identity?.Name);
 
         return Ok(new { Success = true, Message = $"Two-factor authentication has been successfully reset for {user.Email}." });
@@ -692,9 +802,18 @@ public class OrganizationManagementController : ControllerBase
             return Unauthorized();
         }
 
-        var callerName = User.Identity?.Name ?? string.Empty;
-        var caller = await _userManager.FindByNameAsync(callerName);
-        var isCallerServerAdmin = caller?.IsServerAdmin == true;
+        if (User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(User.Identity.Name))
+        {
+            return Unauthorized();
+        }
+
+        var caller = await _userManager.FindByNameAsync(User.Identity.Name);
+        if (caller == null)
+        {
+            return Unauthorized();
+        }
+
+        var isCallerServerAdmin = caller.IsServerAdmin || caller.IsRootServerAdmin;
 
         var user = await _userManager.FindByIdAsync(userId);
         if (user is null)
@@ -707,9 +826,14 @@ public class OrganizationManagementController : ControllerBase
             return NotFound();
         }
 
-        if (!isCallerServerAdmin && user.OrganizationID != orgId && !string.IsNullOrEmpty(user.OrganizationID))
+        if (!isCallerServerAdmin && user.OrganizationID != orgId)
         {
             return Unauthorized();
+        }
+
+        if ((user.IsServerAdmin || user.IsRootServerAdmin) && !caller.IsRootServerAdmin)
+        {
+            return StatusCode(403, "Only the Root Server Administrator can generate reset links for Server Administrators.");
         }
 
         var code = await _userManager.GeneratePasswordResetTokenAsync(user);
@@ -755,6 +879,17 @@ public class OrganizationManagementController : ControllerBase
         if (!Request.Headers.TryGetOrganizationId(out var orgId))
         {
             return Unauthorized();
+        }
+
+        if (User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(User.Identity.Name))
+        {
+            return StatusCode(403, "Only Server Administrators can change the default organization.");
+        }
+
+        var callerResult = await _dataService.GetUserByName(User.Identity.Name);
+        if (!callerResult.IsSuccess || (!callerResult.Value.IsServerAdmin && !callerResult.Value.IsRootServerAdmin))
+        {
+            return StatusCode(403, "Only Server Administrators can change the default organization.");
         }
 
         await _dataService.SetIsDefaultOrganization(orgId, isDefault);
@@ -874,6 +1009,14 @@ public class OrganizationManagementController : ControllerBase
         if (string.IsNullOrWhiteSpace(orgId))
         {
             return Unauthorized();
+        }
+
+        var existingConfig = await _dataService.GetOrganizationConfig(orgId);
+        if (string.IsNullOrWhiteSpace(config.P2PHmacKey))
+        {
+            config.P2PHmacKey = !string.IsNullOrWhiteSpace(existingConfig.P2PHmacKey)
+                ? existingConfig.P2PHmacKey
+                : (config.EnableP2PCache ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) : string.Empty);
         }
 
         await _dataService.SaveOrganizationConfig(orgId, config);
@@ -1033,24 +1176,13 @@ public class OrganizationManagementController : ControllerBase
             return orgId;
         }
 
-        if (Request.Headers.TryGetValue("X-OrganizationId", out var customOrg) && !string.IsNullOrWhiteSpace(customOrg))
+        if (User.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(User.Identity.Name))
         {
-            return customOrg.ToString();
-        }
-
-        if (User.Identity?.IsAuthenticated == true)
-        {
-            var userResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+            var userResult = await _dataService.GetUserByName(User.Identity.Name);
             if (userResult.IsSuccess && !string.IsNullOrWhiteSpace(userResult.Value.OrganizationID))
             {
                 return userResult.Value.OrganizationID;
             }
-        }
-
-        var defaultOrg = await _dataService.GetDefaultOrganization();
-        if (defaultOrg.IsSuccess)
-        {
-            return defaultOrg.Value.ID;
         }
 
         return null;

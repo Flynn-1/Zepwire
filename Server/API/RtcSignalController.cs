@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Distributed;
 using Zepwire.Server.Auth;
+using Zepwire.Server.Extensions;
 using System.Text.Json;
-
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace Zepwire.Server.API;
 
@@ -15,6 +15,8 @@ namespace Zepwire.Server.API;
 [Route("api/[controller]")]
 [EnableRateLimiting(RateLimiting.PolicyNames.RtcSignal)]
 [ServiceFilter(typeof(ApiAuthorizationFilter))]
+[ValidateDeviceAccess("assetId")]
+[RequiresPermission("remote-control:connect")]
 public class RtcSignalController : ControllerBase
 {
     private static readonly TimeSpan SignalTtl = TimeSpan.FromMinutes(5);
@@ -27,15 +29,12 @@ public class RtcSignalController : ControllerBase
         _logger = logger;
     }
 
-    /// <summary>
-    /// GET /api/RtcSignal/{assetId}
-    /// Returns the most recent SDP signal stored for this assetId (any role).
-    /// </summary>
     [HttpGet("{assetId}")]
     public async Task<IActionResult> Get(string assetId)
     {
-        var presenterKey = BuildKey(assetId, "presenter");
-        var viewerKey    = BuildKey(assetId, "viewer");
+        var orgId = GetAuthorizedOrgId();
+        var presenterKey = BuildKey(orgId, assetId, "presenter");
+        var viewerKey = BuildKey(orgId, assetId, "viewer");
 
         var presenterSignal = await _cache.GetStringAsync(presenterKey);
         if (!string.IsNullOrEmpty(presenterSignal))
@@ -49,17 +48,19 @@ public class RtcSignalController : ControllerBase
             return Content(viewerSignal, "application/json");
         }
 
-        return Ok(new { });   // empty — no signal yet, caller retries
+        return Ok(new { });
     }
 
-    /// <summary>
-    /// GET /api/RtcSignal/{assetId}/{role}
-    /// Returns the SDP signal for a specific role (presenter | viewer).
-    /// </summary>
     [HttpGet("{assetId}/{role}")]
     public async Task<IActionResult> GetByRole(string assetId, string role)
     {
-        var key = BuildKey(assetId, role.ToLowerInvariant());
+        var normalizedRole = role.ToLowerInvariant();
+        if (normalizedRole != "presenter" && normalizedRole != "viewer")
+        {
+            return BadRequest("role must be 'presenter' or 'viewer'.");
+        }
+
+        var key = BuildKey(GetAuthorizedOrgId(), assetId, normalizedRole);
         var signal = await _cache.GetStringAsync(key);
         if (!string.IsNullOrEmpty(signal))
         {
@@ -68,10 +69,6 @@ public class RtcSignalController : ControllerBase
         return Ok(new { });
     }
 
-    /// <summary>
-    /// POST /api/RtcSignal/{assetId}
-    /// Stores an SDP offer or answer. Body must contain { role: "presenter"|"viewer", sdp: ... }
-    /// </summary>
     [HttpPost("{assetId}")]
     public async Task<IActionResult> Post(string assetId, [FromBody] RtcSignalPayload payload)
     {
@@ -86,7 +83,7 @@ public class RtcSignalController : ControllerBase
             return BadRequest("role must be 'presenter' or 'viewer'.");
         }
 
-        var key = BuildKey(assetId, role);
+        var key = BuildKey(GetAuthorizedOrgId(), assetId, role);
         var json = JsonSerializer.Serialize(new { role, sdp = payload.Sdp });
         await _cache.SetStringAsync(key, json, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = SignalTtl });
 
@@ -94,25 +91,29 @@ public class RtcSignalController : ControllerBase
         return Ok(new { stored = true });
     }
 
-    /// <summary>
-    /// DELETE /api/RtcSignal/{assetId}
-    /// Clears both presenter and viewer signals for this assetId (called on session end).
-    /// </summary>
     [HttpDelete("{assetId}")]
     public async Task<IActionResult> Delete(string assetId)
     {
-        await _cache.RemoveAsync(BuildKey(assetId, "presenter"));
-        await _cache.RemoveAsync(BuildKey(assetId, "viewer"));
+        var orgId = GetAuthorizedOrgId();
+        await _cache.RemoveAsync(BuildKey(orgId, assetId, "presenter"));
+        await _cache.RemoveAsync(BuildKey(orgId, assetId, "viewer"));
         _logger.LogDebug("RtcSignal cleared from distributed cache: assetId={AssetId}", assetId);
         return Ok(new { cleared = true });
     }
 
-    private static string BuildKey(string assetId, string role)
-        => $"rtc_signal:{assetId.ToLowerInvariant()}:{role}";
+    private string GetAuthorizedOrgId()
+    {
+        return Request.Headers.TryGetOrganizationId(out var orgId) && !string.IsNullOrWhiteSpace(orgId)
+            ? orgId.ToLowerInvariant()
+            : "unknown";
+    }
+
+    private static string BuildKey(string orgId, string assetId, string role)
+        => $"rtc_signal:{orgId}:{assetId.ToLowerInvariant()}:{role}";
 }
 
 public class RtcSignalPayload
 {
     public string Role { get; set; } = string.Empty;
-    public object? Sdp  { get; set; }
+    public object? Sdp { get; set; }
 }

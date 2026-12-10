@@ -61,6 +61,7 @@ public class RemoteControlController : ControllerBase
     }
 
     [HttpPost]
+    [EnableRateLimiting(RatePolicyNames.RemoteControl)]
     [Obsolete("This method is deprecated. Use the GET method along with API keys instead.")]
     public async Task<IActionResult> Post([FromBody] RemoteControlRequest rcRequest)
     {
@@ -72,12 +73,13 @@ public class RemoteControlController : ControllerBase
         }
 
         var userResult = await _dataService.GetUserByName(rcRequest.Email);
-        if (!userResult.IsSuccess)
+        if (!userResult.IsSuccess || userResult.Value == null)
         {
             return NotFound();
         }
 
-        var orgId = userResult.Value.OrganizationID;
+        var user = userResult.Value;
+        var orgId = user.OrganizationID;
 
         var settings = await _dataService.GetSettings();
         var orgConfig = await _dataService.GetOrganizationConfig(orgId);
@@ -86,9 +88,25 @@ public class RemoteControlController : ControllerBase
             return NotFound();
         }
 
+        if (!user.IsServerAdminApproved || user.MustChangePasswordOnLogin)
+        {
+            return Forbid();
+        }
+
+        if (!user.IsServerAdmin)
+        {
+            var role = PermissionResolver.ResolveEffectiveRole(user);
+            var roleConfig = await _dataService.GetRolePermissions();
+            var perms = PermissionResolver.ResolvePermissions(role, isServerAdmin: false, roleConfig);
+            if (!perms.Contains("remote-control:connect"))
+            {
+                return Forbid();
+            }
+        }
+
         var result = await _signInManager.PasswordSignInAsync(rcRequest.Email, rcRequest.Password, false, true);
         if (result.Succeeded &&
-            _dataService.DoesUserHaveAccessToDevice(rcRequest.DeviceID, userResult.Value))
+            _dataService.DoesUserHaveAccessToDevice(rcRequest.DeviceID, user))
         {
             _logger.LogInformation("API login successful for {rcRequestEmail}.", rcRequest.Email);
             return await InitiateRemoteControl(rcRequest.DeviceID, orgId);

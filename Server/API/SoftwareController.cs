@@ -390,10 +390,24 @@ public class SoftwareController : ControllerBase
             return NotFound("Device not online");
         }
 
+        if (string.IsNullOrWhiteSpace(request?.Name))
+        {
+            return BadRequest("Software name is required.");
+        }
+
+        var dbSoftware = await _dbContext.DeviceSoftware
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.DeviceID == deviceId && x.Name.ToLower() == request.Name.Trim().ToLower());
+
+        if (dbSoftware == null || string.IsNullOrWhiteSpace(dbSoftware.UninstallString))
+        {
+            return BadRequest("No recorded uninstall command was found for this software on the device.");
+        }
+
         var requestId = Guid.NewGuid().ToString();
         AgentHub.ServiceRequestCompletions.TryAdd(requestId, new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
 
-        await _agentHubContext.Clients.Client(connectionId).UninstallSoftware(requestId, request.Name, request.UninstallString);
+        await _agentHubContext.Clients.Client(connectionId).UninstallSoftware(requestId, dbSoftware.Name, dbSoftware.UninstallString);
 
         try
         {

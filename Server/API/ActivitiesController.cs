@@ -84,6 +84,7 @@ public class ActivitiesController : ControllerBase
 
     [HttpPost]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
     public async Task<IActionResult> Post([FromBody] Activity activity)
     {
         string? orgId = null;

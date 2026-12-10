@@ -3,11 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
@@ -22,6 +26,7 @@ using Zepwire.Shared.Entities;
 using Zepwire.Shared.Enums;
 using Zepwire.Shared.Interfaces;
 using Zepwire.Shared.Utilities;
+using RatePolicyNames = Zepwire.Server.RateLimiting.PolicyNames;
 
 namespace Zepwire.Server.API;
 
@@ -207,22 +212,73 @@ public class MdmController : ControllerBase
         _dataService = dataService;
     }
 
-    private async Task<string?> ResolveEffectiveOrgId(string? queryOrgId = null)
+    private async Task<string?> ResolveEffectiveOrgId()
     {
         if (Request.Headers.TryGetOrganizationId(out var headerOrgId) && !string.IsNullOrWhiteSpace(headerOrgId))
         {
             return headerOrgId;
         }
-        if (!string.IsNullOrWhiteSpace(queryOrgId))
-        {
-            return queryOrgId;
-        }
         var userRes = await _authService.GetUser();
-        if (userRes.IsSuccess && !string.IsNullOrWhiteSpace(userRes.Value.OrganizationID))
+        if (userRes.IsSuccess && userRes.Value != null && !string.IsNullOrWhiteSpace(userRes.Value.OrganizationID))
         {
             return userRes.Value.OrganizationID;
         }
         return null;
+    }
+
+    private async Task<bool> CanCallerEditSecretsAsync()
+    {
+        if (User?.Identity?.IsAuthenticated == true)
+        {
+            var userRes = await _authService.GetUser();
+            if (!userRes.IsSuccess || userRes.Value == null) return false;
+            if (userRes.Value.IsServerAdmin) return true;
+            var role = PermissionResolver.ResolveEffectiveRole(userRes.Value);
+            var permsCfg = await _dataService.GetRolePermissions();
+            return PermissionResolver.ResolvePermissions(role, false, permsCfg).Contains("inventory:edit");
+        }
+        if (HttpContext.Items.TryGetValue("ValidatedApiToken", out var obj) && obj is ApiToken tok)
+        {
+            return tok.Scope == ApiTokenScope.FullAccess || tok.Scope.HasFlag(ApiTokenScope.DevicesWrite);
+        }
+        return false;
+    }
+
+    private async Task<bool> IsAuthorizedForOrgAsync(AppDb db, string? targetOrgId)
+    {
+        var effectiveOrgId = await ResolveEffectiveOrgId();
+        if (User?.Identity?.IsAuthenticated == true)
+        {
+            var userRes = await _authService.GetUser();
+            if (userRes.IsSuccess && userRes.Value != null && userRes.Value.IsServerAdmin)
+            {
+                return true;
+            }
+            if (string.IsNullOrWhiteSpace(effectiveOrgId))
+            {
+                return false;
+            }
+            if (string.Equals(targetOrgId, effectiveOrgId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+            if (userRes.IsSuccess && userRes.Value != null && PermissionResolver.IsOrganizationAdmin(userRes.Value) && !string.IsNullOrWhiteSpace(targetOrgId))
+            {
+                return await db.Organizations.AsNoTracking()
+                    .AnyAsync(o => o.ID == targetOrgId && o.ParentOrganizationId == userRes.Value.OrganizationID);
+            }
+            return false;
+        }
+
+        return !string.IsNullOrWhiteSpace(effectiveOrgId) &&
+               string.Equals(targetOrgId, effectiveOrgId, StringComparison.Ordinal);
+    }
+
+    private async Task<MdmDevice?> GetAuthorizedMdmDeviceAsync(AppDb db, string udid)
+    {
+        var device = await db.MdmDevices.FindAsync(udid);
+        if (device == null) return null;
+        return await IsAuthorizedForOrgAsync(db, device.OrganizationID) ? device : null;
     }
 
     private async Task<MdmConfig?> GetOrCreateConfig(AppDb db, string? orgId)
@@ -240,9 +296,9 @@ public class MdmController : ControllerBase
     [HttpGet("config")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("inventory:view")]
-    public async Task<IActionResult> GetConfig([FromQuery] string? organizationId = null)
+    public async Task<IActionResult> GetConfig()
     {
-        var orgId = await ResolveEffectiveOrgId(organizationId);
+        var orgId = await ResolveEffectiveOrgId();
         using var db = _appDbFactory.GetContext();
         var config = await GetOrCreateConfig(db, orgId);
 
@@ -273,9 +329,9 @@ public class MdmController : ControllerBase
     [HttpPost("config/settings")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("inventory:edit")]
-    public async Task<IActionResult> UpdateSettings([FromBody] MdmSettingsRequest request, [FromQuery] string? organizationId = null)
+    public async Task<IActionResult> UpdateSettings([FromBody] MdmSettingsRequest request)
     {
-        var orgId = await ResolveEffectiveOrgId(organizationId);
+        var orgId = await ResolveEffectiveOrgId();
         using var db = _appDbFactory.GetContext();
         var config = await db.MdmConfigs.FirstOrDefaultAsync(c => c.OrganizationID == orgId);
         if (config == null)
@@ -294,7 +350,7 @@ public class MdmController : ControllerBase
     [HttpPost("config/push-cert")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("inventory:edit")]
-    public async Task<IActionResult> UploadPushCertificate([FromForm] IFormFile file, [FromForm] string? password = null, [FromQuery] string? organizationId = null)
+    public async Task<IActionResult> UploadPushCertificate([FromForm] IFormFile file, [FromForm] string? password = null)
     {
         if (file == null || file.Length == 0)
         {
@@ -319,7 +375,7 @@ public class MdmController : ControllerBase
             return BadRequest("Could not extract APNs Topic (com.apple.mgmt.External.*) from the certificate Subject.");
         }
 
-        var orgId = await ResolveEffectiveOrgId(organizationId);
+        var orgId = await ResolveEffectiveOrgId();
         using var db = _appDbFactory.GetContext();
         var config = await db.MdmConfigs.FirstOrDefaultAsync(c => c.OrganizationID == orgId);
         if (config == null)
@@ -328,8 +384,8 @@ public class MdmController : ControllerBase
             await db.MdmConfigs.AddAsync(config);
         }
 
-        config.PushCertP12Base64 = Convert.ToBase64String(p12Bytes);
-        config.PushCertPassword = password ?? string.Empty;
+        config.PushCertP12Base64 = _mdmService.SecretProtection.Protect(Convert.ToBase64String(p12Bytes));
+        config.PushCertPassword = _mdmService.SecretProtection.Protect(password ?? string.Empty);
         config.PushTopic = inspection.Topic;
         config.PushCertSubject = inspection.Subject;
         config.PushCertExpiresAt = inspection.ExpiresAt;
@@ -351,9 +407,9 @@ public class MdmController : ControllerBase
     [HttpGet("enroll-profile")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("inventory:view")]
-    public async Task<IActionResult> DownloadEnrollmentProfile([FromQuery] string? organizationId = null)
+    public async Task<IActionResult> DownloadEnrollmentProfile()
     {
-        var orgId = await ResolveEffectiveOrgId(organizationId);
+        var orgId = await ResolveEffectiveOrgId();
         using var db = _appDbFactory.GetContext();
         var config = await GetOrCreateConfig(db, orgId);
 
@@ -365,9 +421,10 @@ public class MdmController : ControllerBase
         var (clientP12, clientPassword, caDer) = _mdmService.IssueEnrollmentIdentity(config, orgId ?? "global");
         await db.SaveChangesAsync();
 
-        var scheme = Request.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? Request.Scheme;
-        var host = Request.Headers["X-Forwarded-Host"].FirstOrDefault() ?? Request.Host.Value;
-        var serverBaseUrl = $"{scheme}://{host}";
+        var settings = await _dataService.GetSettings();
+        var serverBaseUrl = !string.IsNullOrWhiteSpace(settings.ServerUrl)
+            ? settings.ServerUrl.TrimEnd('/')
+            : $"{Request.Scheme}://{Request.Host.Value}";
 
         var profileXml = _mdmService.BuildEnrollmentProfile(serverBaseUrl, orgId ?? "", config.PushTopic, clientP12, clientPassword, caDer);
         var bytes = Encoding.UTF8.GetBytes(profileXml);
@@ -377,17 +434,31 @@ public class MdmController : ControllerBase
     [HttpGet("devices")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("inventory:view")]
-    public async Task<IActionResult> GetDevices([FromQuery] string? organizationId = null)
+    public async Task<IActionResult> GetDevices()
     {
-        var orgId = await ResolveEffectiveOrgId(organizationId);
-        using var db = _appDbFactory.GetContext();
-        var query = db.MdmDevices.AsQueryable();
-        if (!string.IsNullOrEmpty(orgId))
+        var orgId = await ResolveEffectiveOrgId();
+        if (string.IsNullOrWhiteSpace(orgId))
         {
-            query = query.Where(d => d.OrganizationID == orgId);
+            return Forbid();
         }
 
-        var devices = await query.OrderByDescending(d => d.LastCheckIn).ToListAsync();
+        using var db = _appDbFactory.GetContext();
+        var devices = await db.MdmDevices
+            .AsNoTracking()
+            .Where(d => d.OrganizationID == orgId)
+            .OrderByDescending(d => d.LastCheckIn)
+            .ToListAsync();
+
+        var canEdit = await CanCallerEditSecretsAsync();
+        foreach (var d in devices)
+        {
+            d.PushMagic = null;
+            d.DeviceTokenBase64 = null;
+            d.UnlockTokenBase64 = null;
+            d.FileVaultRecoveryKey = canEdit ? _mdmService.SecretProtection.Unprotect(d.FileVaultRecoveryKey) : null;
+            d.ActivationLockBypassCode = canEdit ? _mdmService.SecretProtection.Unprotect(d.ActivationLockBypassCode) : null;
+        }
+
         return Ok(devices);
     }
 
@@ -397,8 +468,12 @@ public class MdmController : ControllerBase
     public async Task<IActionResult> GetDeviceCommands(string udid)
     {
         using var db = _appDbFactory.GetContext();
+        var device = await GetAuthorizedMdmDeviceAsync(db, udid);
+        if (device == null) return NotFound("MDM device not found.");
+
         var commands = await db.MdmCommands
-            .Where(c => c.MdmDeviceUDID == udid)
+            .AsNoTracking()
+            .Where(c => c.MdmDeviceUDID == udid && c.OrganizationID == device.OrganizationID)
             .OrderByDescending(c => c.CreatedAt)
             .Take(50)
             .ToListAsync();
@@ -452,6 +527,13 @@ public class MdmController : ControllerBase
     [RequiresPermission("inventory:view")]
     public async Task<IActionResult> SyncDevice(string udid)
     {
+        using (var db = _appDbFactory.GetContext())
+        {
+            if (await GetAuthorizedMdmDeviceAsync(db, udid) == null)
+            {
+                return NotFound("MDM device not found.");
+            }
+        }
         var queriesXml = """
             <key>Queries</key>
             <array>
@@ -475,16 +557,15 @@ public class MdmController : ControllerBase
     [HttpGet("templates")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("inventory:view")]
-    public async Task<IActionResult> GetTemplates([FromQuery] string? organizationId = null)
+    public async Task<IActionResult> GetTemplates()
     {
-        var orgId = await ResolveEffectiveOrgId(organizationId);
+        var orgId = await ResolveEffectiveOrgId();
+        if (string.IsNullOrWhiteSpace(orgId)) return Forbid();
         using var db = _appDbFactory.GetContext();
-        var query = db.MdmPolicyTemplates.AsQueryable();
-        if (!string.IsNullOrEmpty(orgId))
-        {
-            query = query.Where(t => t.OrganizationID == orgId || t.OrganizationID == null);
-        }
-        var templates = await query.OrderByDescending(t => t.UpdatedAt).ToListAsync();
+        var templates = await db.MdmPolicyTemplates
+            .Where(t => t.OrganizationID == orgId || t.OrganizationID == null)
+            .OrderByDescending(t => t.UpdatedAt)
+            .ToListAsync();
         return Ok(templates);
     }
 
@@ -498,7 +579,8 @@ public class MdmController : ControllerBase
             return BadRequest("Template name is required.");
         }
 
-        var orgId = await ResolveEffectiveOrgId(request.OrganizationId);
+        var orgId = await ResolveEffectiveOrgId();
+        if (string.IsNullOrWhiteSpace(orgId)) return Forbid();
         using var db = _appDbFactory.GetContext();
         var template = new MdmPolicyTemplate
         {
@@ -524,6 +606,7 @@ public class MdmController : ControllerBase
         using var db = _appDbFactory.GetContext();
         var template = await db.MdmPolicyTemplates.FindAsync(id);
         if (template == null) return NotFound("Template not found.");
+        if (!await IsAuthorizedForOrgAsync(db, template.OrganizationID)) return Forbid();
 
         if (!string.IsNullOrWhiteSpace(request.Name)) template.Name = request.Name.Trim();
         if (!string.IsNullOrWhiteSpace(request.PolicyType)) template.PolicyType = request.PolicyType.Trim().ToLowerInvariant();
@@ -543,6 +626,7 @@ public class MdmController : ControllerBase
         using var db = _appDbFactory.GetContext();
         var template = await db.MdmPolicyTemplates.FindAsync(id);
         if (template == null) return NotFound("Template not found.");
+        if (!await IsAuthorizedForOrgAsync(db, template.OrganizationID)) return Forbid();
         db.MdmPolicyTemplates.Remove(template);
         await db.SaveChangesAsync();
         return Ok(new { deleted = true });
@@ -553,21 +637,21 @@ public class MdmController : ControllerBase
     [RequiresPermission("inventory:edit")]
     public async Task<IActionResult> DeployTemplate(string id, [FromBody] MdmDeployTemplateRequest request)
     {
+        var orgId = await ResolveEffectiveOrgId();
+        if (string.IsNullOrWhiteSpace(orgId)) return Forbid();
+
         using var db = _appDbFactory.GetContext();
         var template = await db.MdmPolicyTemplates.FindAsync(id);
         if (template == null) return NotFound("Template not found.");
+        if (template.OrganizationID != null && !await IsAuthorizedForOrgAsync(db, template.OrganizationID)) return Forbid();
 
         var extraXml = BuildTemplateExtraXml(template);
         if (extraXml == null) return BadRequest("Invalid template payload.");
 
-        var targetQuery = db.MdmDevices.Where(d => d.Status == "Enrolled");
+        var targetQuery = db.MdmDevices.Where(d => d.Status == "Enrolled" && d.OrganizationID == orgId);
         if (request?.Udids != null && request.Udids.Count > 0)
         {
             targetQuery = targetQuery.Where(d => request.Udids.Contains(d.UDID));
-        }
-        else if (!string.IsNullOrEmpty(template.OrganizationID))
-        {
-            targetQuery = targetQuery.Where(d => d.OrganizationID == template.OrganizationID);
         }
 
         var devices = await targetQuery.ToListAsync();
@@ -603,9 +687,12 @@ public class MdmController : ControllerBase
             return BadRequest("Select at least one Mac.");
         }
 
+        var orgId = await ResolveEffectiveOrgId();
+        if (string.IsNullOrWhiteSpace(orgId)) return Forbid();
+
         using var db = _appDbFactory.GetContext();
         var devices = await db.MdmDevices
-            .Where(d => request.Udids.Contains(d.UDID) && d.Status == "Enrolled")
+            .Where(d => request.Udids.Contains(d.UDID) && d.Status == "Enrolled" && d.OrganizationID == orgId)
             .ToListAsync();
         if (devices.Count == 0) return BadRequest("No enrolled Macs selected.");
 
@@ -680,17 +767,19 @@ public class MdmController : ControllerBase
     {
         try
         {
-            var padded = token.Replace('-', '+').Replace('_', '/');
-            switch (padded.Length % 4)
+            if (!_mdmService.SecretProtection.TryVerifySignedToken(token, out var json, TimeSpan.FromDays(30)) ||
+                string.IsNullOrWhiteSpace(json))
             {
-                case 2: padded += "=="; break;
-                case 3: padded += "="; break;
+                return NotFound();
             }
-            var json = Encoding.UTF8.GetString(Convert.FromBase64String(padded));
+
             var req = System.Text.Json.JsonSerializer.Deserialize<MdmInstallAppRequest>(
                 json,
                 new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (req == null || string.IsNullOrWhiteSpace(req.PkgUrl))
+            if (req == null ||
+                string.IsNullOrWhiteSpace(req.PkgUrl) ||
+                !Uri.TryCreate(req.PkgUrl.Trim(), UriKind.Absolute, out var pkgUri) ||
+                pkgUri.Scheme != Uri.UriSchemeHttps)
             {
                 return NotFound();
             }
@@ -723,9 +812,12 @@ public class MdmController : ControllerBase
             return BadRequest("A valid HTTPS URL to a signed .pkg installer is required.");
         }
 
+        var orgId = await ResolveEffectiveOrgId();
+        if (string.IsNullOrWhiteSpace(orgId)) return Forbid();
+
         using var db = _appDbFactory.GetContext();
         var devices = await db.MdmDevices
-            .Where(d => request.Udids.Contains(d.UDID) && d.Status == "Enrolled")
+            .Where(d => request.Udids.Contains(d.UDID) && d.Status == "Enrolled" && d.OrganizationID == orgId)
             .ToListAsync();
         if (devices.Count == 0) return BadRequest("No enrolled Macs selected.");
 
@@ -748,14 +840,13 @@ public class MdmController : ControllerBase
             bundleVersion,
             sha256 = request.Sha256
         });
-        var token = Convert.ToBase64String(Encoding.UTF8.GetBytes(manifestPayload))
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
+        var token = _mdmService.SecretProtection.SignToken(manifestPayload);
 
-        var scheme = Request.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? Request.Scheme;
-        var host = Request.Headers["X-Forwarded-Host"].FirstOrDefault() ?? Request.Host.Value;
-        var manifestUrl = $"{scheme}://{host}/api/Mdm/manifest/{token}.plist";
+        var settings = await _dataService.GetSettings();
+        var serverBaseUrl = !string.IsNullOrWhiteSpace(settings.ServerUrl)
+            ? settings.ServerUrl.TrimEnd('/')
+            : $"{Request.Scheme}://{Request.Host.Value}";
+        var manifestUrl = $"{serverBaseUrl}/api/Mdm/manifest/{Uri.EscapeDataString(token)}.plist";
         var extraXml = MdmService.BuildInstallApplicationCommandExtraXml(manifestUrl);
 
         var label = $"Install PKG: {(string.IsNullOrWhiteSpace(request.Title) ? uri.Segments.LastOrDefault() : request.Title!.Trim())}";
@@ -888,9 +979,13 @@ public class MdmController : ControllerBase
     {
         var extraXml = "<key>Identifier</key><string>com.zepwire.mdm.profile</string>";
         var res = await QueueAndWake(udid, "RemoveProfile", "Disenroll Device (Remove MDM)", extraXml);
+        if (res is NotFoundObjectResult || res is ForbidResult)
+        {
+            return res;
+        }
 
         using var db = _appDbFactory.GetContext();
-        var device = await db.MdmDevices.FindAsync(udid);
+        var device = await GetAuthorizedMdmDeviceAsync(db, udid);
         if (device != null)
         {
             device.Status = "Disenrolled";
@@ -923,7 +1018,7 @@ public class MdmController : ControllerBase
 
     [HttpPost("devices/{udid}/create-user")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
-    [RequiresPermission("inventory:edit")]
+    [RequiresPermission("scripts:run")]
     public async Task<IActionResult> CreateLocalUser(string udid, [FromBody] MdmCreateLocalUserRequest request)
     {
         var userName = (request?.UserName ?? string.Empty).Trim();
@@ -956,7 +1051,7 @@ public class MdmController : ControllerBase
 
     [HttpPost("devices/{udid}/reset-password")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
-    [RequiresPermission("inventory:edit")]
+    [RequiresPermission("scripts:run")]
     public async Task<IActionResult> ResetLocalUserPassword(string udid, [FromBody] MdmResetUserPasswordRequest request)
     {
         var userName = (request?.UserName ?? string.Empty).Trim();
@@ -995,7 +1090,7 @@ public class MdmController : ControllerBase
 
     [HttpPost("devices/{udid}/user-role")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
-    [RequiresPermission("inventory:edit")]
+    [RequiresPermission("scripts:run")]
     public async Task<IActionResult> UpdateLocalUserRole(string udid, [FromBody] MdmUpdateUserRoleRequest request)
     {
         var userName = (request?.UserName ?? string.Empty).Trim();
@@ -1030,7 +1125,7 @@ public class MdmController : ControllerBase
 
     [HttpPost("devices/{udid}/rename-user")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
-    [RequiresPermission("inventory:edit")]
+    [RequiresPermission("scripts:run")]
     public async Task<IActionResult> RenameLocalUser(string udid, [FromBody] MdmRenameUserRequest request)
     {
         var oldUser = (request?.OldUserName ?? string.Empty).Trim();
@@ -1085,7 +1180,7 @@ public class MdmController : ControllerBase
 
     [HttpPost("devices/{udid}/delete-user")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
-    [RequiresPermission("inventory:edit")]
+    [RequiresPermission("scripts:run")]
     public async Task<IActionResult> DeleteLocalUser(string udid, [FromBody] MdmDeleteUserRequest request)
     {
         var userName = (request?.UserName ?? string.Empty).Trim();
@@ -1134,6 +1229,13 @@ public class MdmController : ControllerBase
     [RequiresPermission("inventory:view")]
     public async Task<IActionResult> RefreshApps(string udid)
     {
+        using (var db = _appDbFactory.GetContext())
+        {
+            if (await GetAuthorizedMdmDeviceAsync(db, udid) == null)
+            {
+                return NotFound("MDM device not found.");
+            }
+        }
         await QueueCommandOnly(udid, "ManagedApplicationList", "Query Managed Applications", "");
         return await QueueAndWake(udid, "InstalledApplicationList", "Query Installed Applications", "");
     }
@@ -1176,7 +1278,7 @@ public class MdmController : ControllerBase
     public async Task<IActionResult> RequestActivationLockBypass(string udid)
     {
         using var db = _appDbFactory.GetContext();
-        var device = await db.MdmDevices.FindAsync(udid);
+        var device = await GetAuthorizedMdmDeviceAsync(db, udid);
         if (device == null) return NotFound("MDM device not found.");
         if (device.IsSupervised == false)
         {
@@ -1239,7 +1341,7 @@ public class MdmController : ControllerBase
     private async Task<(bool Ok, string? Output, string? Error)> RunBashOnLinkedAgentAsync(string mdmUdid, string command)
     {
         using var db = _appDbFactory.GetContext();
-        var mdmDevice = await db.MdmDevices.FindAsync(mdmUdid);
+        var mdmDevice = await GetAuthorizedMdmDeviceAsync(db, mdmUdid);
         if (mdmDevice == null) return (false, null, "MDM device not found.");
 
         var orgDevices = await db.Devices
@@ -1265,7 +1367,7 @@ public class MdmController : ControllerBase
         }
 
         var requestId = Guid.NewGuid().ToString();
-        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes));
+        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes), mdmDevice.OrganizationID, linkedDevice.ID);
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         AgentHub.ApiScriptCompletions.TryAdd(requestId, tcs);
 
@@ -1423,7 +1525,7 @@ public class MdmController : ControllerBase
     public async Task<IActionResult> DeleteDevice(string udid)
     {
         using var db = _appDbFactory.GetContext();
-        var device = await db.MdmDevices.FindAsync(udid);
+        var device = await GetAuthorizedMdmDeviceAsync(db, udid);
         if (device == null) return NotFound();
 
         var cmds = await db.MdmCommands.Where(c => c.MdmDeviceUDID == udid).ToListAsync();
@@ -1458,7 +1560,7 @@ public class MdmController : ControllerBase
     private async Task<IActionResult> QueueAndWake(string udid, string requestType, string displayLabel, string extraXml)
     {
         using var db = _appDbFactory.GetContext();
-        var device = await db.MdmDevices.FindAsync(udid);
+        var device = await GetAuthorizedMdmDeviceAsync(db, udid);
         if (device == null)
         {
             return NotFound("MDM device not found.");
@@ -1498,14 +1600,119 @@ public class MdmController : ControllerBase
 
     #region Apple MDM Device Protocol Endpoints
 
+    private async Task<(bool Authorized, string? VerifiedOrgId)> VerifyMdmProtocolRequestAsync(
+        AppDb db,
+        byte[] bodyBytes,
+        string? udid,
+        MdmDevice? existingDevice,
+        string? enrollToken,
+        bool allowEnrollTokenOnly)
+    {
+        string? tokenOrgId = null;
+        var hasValidEnrollToken = !string.IsNullOrWhiteSpace(enrollToken) &&
+            _mdmService.SecretProtection.TryVerifySignedToken(enrollToken, out tokenOrgId, TimeSpan.FromDays(30));
+
+        var candidateOrgId = existingDevice?.OrganizationID ?? (hasValidEnrollToken ? tokenOrgId : null);
+        var config = await GetOrCreateConfig(db, candidateOrgId);
+
+        // 1. Try mTLS client certificate (direct Kestrel TLS or proxy-forwarded cert)
+        var clientCert = HttpContext.Connection.ClientCertificate;
+        if (clientCert != null && config != null && !string.IsNullOrWhiteSpace(config.IdentityCaP12Base64))
+        {
+            if (ValidateMdmClientCertificate(clientCert, config))
+            {
+                return (true, candidateOrgId);
+            }
+        }
+
+        // 2. Try Apple MDM Mdm-Signature CMS detached signature over raw plist body
+        if (Request.Headers.TryGetValue("Mdm-Signature", out var sigHeader) &&
+            !string.IsNullOrWhiteSpace(sigHeader) &&
+            config != null &&
+            !string.IsNullOrWhiteSpace(config.IdentityCaP12Base64))
+        {
+            try
+            {
+                var sigBytes = Convert.FromBase64String(sigHeader.ToString().Trim());
+                var contentInfo = new ContentInfo(bodyBytes);
+                var signedCms = new SignedCms(contentInfo, detached: true);
+                signedCms.Decode(sigBytes);
+                signedCms.CheckSignature(verifySignatureOnly: true);
+
+                foreach (var signerInfo in signedCms.SignerInfos)
+                {
+                    if (signerInfo.Certificate != null && ValidateMdmClientCertificate(signerInfo.Certificate, config))
+                    {
+                        return (true, candidateOrgId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "MDM signature verification failed for UDID {UDID}.", udid);
+            }
+        }
+
+        // 3. Initial enrollment Authenticate check-in before device certificate is active:
+        // require a valid server-signed enrollToken and prevent cross-org takeover.
+        if (allowEnrollTokenOnly && hasValidEnrollToken)
+        {
+            if (existingDevice == null ||
+                string.IsNullOrWhiteSpace(existingDevice.OrganizationID) ||
+                string.Equals(existingDevice.OrganizationID, tokenOrgId, StringComparison.Ordinal))
+            {
+                return (true, tokenOrgId);
+            }
+        }
+
+        return (false, null);
+    }
+
+    private bool ValidateMdmClientCertificate(X509Certificate2 clientCert, MdmConfig config)
+    {
+        try
+        {
+            var caB64 = _mdmService.SecretProtection.Unprotect(config.IdentityCaP12Base64);
+            var caPass = _mdmService.SecretProtection.Unprotect(config.IdentityCaPassword);
+            if (string.IsNullOrWhiteSpace(caB64)) return false;
+
+            using var caCert = new X509Certificate2(
+                Convert.FromBase64String(caB64),
+                caPass ?? string.Empty,
+                X509KeyStorageFlags.EphemeralKeySet);
+
+            using var chain = new X509Chain();
+            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+            chain.ChainPolicy.CustomTrustStore.Add(caCert);
+            chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+
+            if (!chain.Build(clientCert))
+            {
+                return false;
+            }
+
+            return chain.ChainElements
+                .Cast<X509ChainElement>()
+                .Any(e => string.Equals(e.Certificate.Thumbprint, caCert.Thumbprint, StringComparison.OrdinalIgnoreCase));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     [AllowAnonymous]
+    [EnableRateLimiting(RatePolicyNames.MdmProtocol)]
     [HttpPut("checkin")]
     [HttpPost("checkin")]
-    public async Task<IActionResult> CheckIn([FromQuery] string? orgId = null)
+    public async Task<IActionResult> CheckIn([FromQuery] string? enrollToken = null, [FromQuery] string? orgId = null)
     {
-        using var reader = new StreamReader(Request.Body, Encoding.UTF8);
-        var body = await reader.ReadToEndAsync();
-        if (string.IsNullOrWhiteSpace(body)) return BadRequest();
+        using var bodyStream = new MemoryStream();
+        await Request.Body.CopyToAsync(bodyStream);
+        var bodyBytes = bodyStream.ToArray();
+        if (bodyBytes.Length == 0) return BadRequest();
+        var body = Encoding.UTF8.GetString(bodyBytes);
 
         try
         {
@@ -1517,21 +1724,36 @@ public class MdmController : ControllerBase
             using var db = _appDbFactory.GetContext();
             var device = await db.MdmDevices.FindAsync(udid);
 
-            if (string.Equals(messageType, "Authenticate", StringComparison.OrdinalIgnoreCase))
+            var isAuthenticate = string.Equals(messageType, "Authenticate", StringComparison.OrdinalIgnoreCase);
+            var (authorized, verifiedOrgId) = await VerifyMdmProtocolRequestAsync(
+                db,
+                bodyBytes,
+                udid,
+                device,
+                enrollToken,
+                allowEnrollTokenOnly: isAuthenticate);
+
+            if (!authorized)
+            {
+                _logger.LogWarning("Rejected unauthenticated MDM CheckIn ({MessageType}) for UDID {UDID}.", messageType, udid);
+                return Unauthorized();
+            }
+
+            if (isAuthenticate)
             {
                 if (device == null)
                 {
                     device = new MdmDevice
                     {
                         UDID = udid,
-                        OrganizationID = string.IsNullOrWhiteSpace(orgId) ? null : orgId,
+                        OrganizationID = string.IsNullOrWhiteSpace(verifiedOrgId) ? null : verifiedOrgId,
                         EnrolledAt = DateTimeOffset.UtcNow
                     };
                     await db.MdmDevices.AddAsync(device);
                 }
-                else if (!string.IsNullOrWhiteSpace(orgId))
+                else if (string.IsNullOrWhiteSpace(device.OrganizationID) && !string.IsNullOrWhiteSpace(verifiedOrgId))
                 {
-                    device.OrganizationID = orgId;
+                    device.OrganizationID = verifiedOrgId;
                 }
 
                 device.SerialNumber = dict.TryGetValue("SerialNumber", out var sn) ? sn?.ToString() : device.SerialNumber;
@@ -1553,7 +1775,7 @@ public class MdmController : ControllerBase
                     device = new MdmDevice
                     {
                         UDID = udid,
-                        OrganizationID = string.IsNullOrWhiteSpace(orgId) ? null : orgId,
+                        OrganizationID = string.IsNullOrWhiteSpace(verifiedOrgId) ? null : verifiedOrgId,
                         EnrolledAt = DateTimeOffset.UtcNow
                     };
                     await db.MdmDevices.AddAsync(device);
@@ -1566,7 +1788,7 @@ public class MdmController : ControllerBase
                 }
                 if (dict.TryGetValue("UnlockToken", out var utok) && utok is byte[] utokBytes)
                 {
-                    device.UnlockTokenBase64 = Convert.ToBase64String(utokBytes);
+                    device.UnlockTokenBase64 = _mdmService.SecretProtection.Protect(Convert.ToBase64String(utokBytes));
                 }
                 device.Status = "Enrolled";
                 device.LastCheckIn = DateTimeOffset.UtcNow;
@@ -1632,13 +1854,16 @@ public class MdmController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting(RatePolicyNames.MdmProtocol)]
     [HttpPut("server")]
     [HttpPost("server")]
-    public async Task<IActionResult> ServerCheck([FromQuery] string? orgId = null)
+    public async Task<IActionResult> ServerCheck([FromQuery] string? enrollToken = null, [FromQuery] string? orgId = null)
     {
-        using var reader = new StreamReader(Request.Body, Encoding.UTF8);
-        var body = await reader.ReadToEndAsync();
-        if (string.IsNullOrWhiteSpace(body)) return Ok();
+        using var bodyStream = new MemoryStream();
+        await Request.Body.CopyToAsync(bodyStream);
+        var bodyBytes = bodyStream.ToArray();
+        if (bodyBytes.Length == 0) return Ok();
+        var body = Encoding.UTF8.GetString(bodyBytes);
 
         try
         {
@@ -1651,10 +1876,21 @@ public class MdmController : ControllerBase
 
             using var db = _appDbFactory.GetContext();
             var device = await db.MdmDevices.FindAsync(udid);
-            if (device != null)
+            var (authorized, _) = await VerifyMdmProtocolRequestAsync(
+                db,
+                bodyBytes,
+                udid,
+                device,
+                enrollToken,
+                allowEnrollTokenOnly: false);
+
+            if (!authorized || device == null)
             {
-                device.LastCheckIn = DateTimeOffset.UtcNow;
+                _logger.LogWarning("Rejected unauthenticated MDM ServerCheck for UDID {UDID}.", udid);
+                return Unauthorized();
             }
+
+            device.LastCheckIn = DateTimeOffset.UtcNow;
 
             if (!string.IsNullOrWhiteSpace(commandUuid))
             {
@@ -1694,7 +1930,7 @@ public class MdmController : ControllerBase
                                 }
                                 if (si.TryGetValue("FDE_PersonalRecoveryKey", out var prk) && prk != null)
                                 {
-                                    device.FileVaultRecoveryKey = prk.ToString();
+                                    device.FileVaultRecoveryKey = _mdmService.SecretProtection.Protect(prk.ToString());
                                 }
                                 if (si.TryGetValue("SystemIntegrityProtectionEnabled", out var sip) && sip is bool bSip)
                                 {
@@ -1807,7 +2043,8 @@ public class MdmController : ControllerBase
                                 var code = albcObj.ToString();
                                 if (!string.IsNullOrWhiteSpace(code))
                                 {
-                                    device.ActivationLockBypassCode = code.Length > 200 ? code[..200] : code;
+                                    var trimmed = code.Length > 200 ? code[..200] : code;
+                                    device.ActivationLockBypassCode = _mdmService.SecretProtection.Protect(trimmed);
                                 }
                             }
                         }

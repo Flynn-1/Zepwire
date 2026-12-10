@@ -70,8 +70,10 @@ public class ScriptingController : ControllerBase
             {
                 return Unauthorized();
             }
-            
-            orgId = userResult.Value.OrganizationID;
+
+            orgId = Request.Headers.TryGetOrganizationId(out var headerOrgId) && !string.IsNullOrWhiteSpace(headerOrgId)
+                ? headerOrgId
+                : userResult.Value.OrganizationID;
         }
         else if (!Request.Headers.TryGetOrganizationId(out orgId))
         {
@@ -105,7 +107,7 @@ public class ScriptingController : ControllerBase
         }
 
         var requestID = Guid.NewGuid().ToString();
-        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes));
+        var authToken = _expiringTokenService.GetToken(Time.Now.AddMinutes(AppConstants.ScriptRunExpirationMinutes), orgId, deviceID);
 
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         AgentHub.ApiScriptCompletions.TryAdd(requestID, tcs);

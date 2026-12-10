@@ -54,17 +54,6 @@ public class FileManagerController : ControllerBase
             return true;
         }
 
-        var match = _sessionCache.GetAllDevices().FirstOrDefault(d =>
-            (d.ID != null && d.ID.Equals(deviceId, StringComparison.OrdinalIgnoreCase)) ||
-            (d.DeviceName != null && d.DeviceName.Equals(deviceId, StringComparison.OrdinalIgnoreCase)) ||
-            (d.SerialNumber != null && d.SerialNumber.Equals(deviceId, StringComparison.OrdinalIgnoreCase))
-        );
-
-        if (match != null && match.ID != null && _sessionCache.TryGetConnectionId(match.ID, out connectionId))
-        {
-            return true;
-        }
-
         connectionId = null;
         return false;
     }
@@ -125,7 +114,7 @@ public class FileManagerController : ControllerBase
     }
 
     [HttpGet("{deviceId}/download")]
-    [RequiresPermission("inventory:view")]
+    [RequiresPermission("remote-control:file-transfer")]
     public async Task<IActionResult> DownloadFile(string deviceId, [FromQuery] string path)
     {
         if (string.IsNullOrWhiteSpace(path))

@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Zepwire.Server.RateLimiting;
 using Zepwire.Server.Services;
 
 namespace Zepwire.Server.API;
@@ -7,6 +9,7 @@ namespace Zepwire.Server.API;
 [Route("api/[controller]")]
 [ApiController]
 [AllowAnonymous]
+[EnableRateLimiting(PolicyNames.PublicSupport)]
 public class PublicSupportController : ControllerBase
 {
     private readonly IDataService _dataService;
@@ -34,7 +37,8 @@ public class PublicSupportController : ControllerBase
         var device = await _dataService.GetDevice(deviceId);
         if (!device.IsSuccess)
         {
-            return NotFound("Device not found.");
+            // Return uniform response to prevent unauthenticated deviceId enumeration
+            return Ok(new { Message = "Support request submitted successfully." });
         }
 
         var orgId = device.Value.OrganizationID;

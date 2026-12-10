@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Zepwire.Server.Auth;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Models;
 using Zepwire.Shared.Services;
@@ -15,7 +16,11 @@ public class CustomBinariesController(
     [HttpGet("win-x86/desktop/{organizationId}")]
     public async Task<IActionResult> GetWinX86Desktop(string organizationId)
     {
-        var embeddedData = await GetEmbeddedData(organizationId);
+        if (!Guid.TryParse(organizationId, out var parsedOrgGuid))
+        {
+            return BadRequest("Invalid organization identifier.");
+        }
+        var embeddedData = await GetEmbeddedData(parsedOrgGuid.ToString());
         var customPath = Path.Combine(_hostingEnvironment.ContentRootPath, "AppData", "Win-x86", "Zepwire_Desktop.exe");
         var contentPath = Path.Combine(_hostingEnvironment.WebRootPath, "Content", "Win-x86", "Zepwire_Desktop.exe");
         var filePath = System.IO.File.Exists(customPath) ? customPath : (System.IO.File.Exists(contentPath) ? contentPath : null);
@@ -33,7 +38,11 @@ public class CustomBinariesController(
     [HttpGet("win-x64/desktop/{organizationId}")]
     public async Task<IActionResult> GetWinX64Desktop(string organizationId)
     {
-        var embeddedData = await GetEmbeddedData(organizationId);
+        if (!Guid.TryParse(organizationId, out var parsedOrgGuid))
+        {
+            return BadRequest("Invalid organization identifier.");
+        }
+        var embeddedData = await GetEmbeddedData(parsedOrgGuid.ToString());
         var customPath = Path.Combine(_hostingEnvironment.ContentRootPath, "AppData", "Win-x64", "Zepwire_Desktop.exe");
         var contentPath = Path.Combine(_hostingEnvironment.WebRootPath, "Content", "Win-x64", "Zepwire_Desktop.exe");
         var filePath = System.IO.File.Exists(customPath) ? customPath : (System.IO.File.Exists(contentPath) ? contentPath : null);
@@ -49,13 +58,22 @@ public class CustomBinariesController(
     }
 
     [HttpPost("win-x86/desktop")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequestSizeLimit(500_000_000)]
     public async Task<IActionResult> UploadWinX86Desktop([FromForm] IFormFile file)
     {
-        var user = await _dataService.GetUserByName(User.Identity?.Name ?? "");
-        if (!user.IsSuccess || !user.Value.IsServerAdmin)
+        if (User?.Identity?.IsAuthenticated != true)
         {
             return Unauthorized();
+        }
+        var user = await _dataService.GetUserByName(User.Identity.Name ?? "");
+        if (!user.IsSuccess || user.Value == null || !user.Value.IsServerAdmin)
+        {
+            return Forbid();
+        }
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest("No file was uploaded.");
         }
 
         using (var checkStream = file.OpenReadStream())
@@ -76,13 +94,22 @@ public class CustomBinariesController(
     }
 
     [HttpPost("win-x64/desktop")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequestSizeLimit(500_000_000)]
     public async Task<IActionResult> UploadWinX64Desktop([FromForm] IFormFile file)
     {
-        var user = await _dataService.GetUserByName(User.Identity?.Name ?? "");
-        if (!user.IsSuccess || !user.Value.IsServerAdmin)
+        if (User?.Identity?.IsAuthenticated != true)
         {
             return Unauthorized();
+        }
+        var user = await _dataService.GetUserByName(User.Identity.Name ?? "");
+        if (!user.IsSuccess || user.Value == null || !user.Value.IsServerAdmin)
+        {
+            return Forbid();
+        }
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest("No file was uploaded.");
         }
 
         using (var checkStream = file.OpenReadStream())
@@ -106,8 +133,6 @@ public class CustomBinariesController(
     {
         var defaultOrg = await _dataService.GetDefaultOrganization();
 
-        // The default org will be used if unspecified, so might as well save the
-        // space in the file name.
         if (defaultOrg.IsSuccess &&
             defaultOrg.Value.ID.Equals(organizationId, StringComparison.OrdinalIgnoreCase))
         {
@@ -115,8 +140,9 @@ public class CustomBinariesController(
         }
 
         var settings = await _dataService.GetSettings();
-        var effectiveScheme = settings.ForceClientHttps ? "https" : Request.Scheme;
-        var serverUrl = $"{effectiveScheme}://{Request.Host}";
+        var serverUrl = !string.IsNullOrWhiteSpace(settings.ServerUrl)
+            ? settings.ServerUrl.TrimEnd('/')
+            : $"{(settings.ForceClientHttps ? "https" : Request.Scheme)}://{Request.Host}";
         return new EmbeddedServerData(new Uri(serverUrl), organizationId);
     }
 }

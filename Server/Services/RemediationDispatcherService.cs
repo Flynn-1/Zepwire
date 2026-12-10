@@ -77,7 +77,7 @@ public class RemediationDispatcherService : BackgroundService, IRemediationDispa
                     if (_sessionCache.TryGetConnectionId(deviceId, out var connectionId))
                     {
                         var expiringTokenService = scope.ServiceProvider.GetRequiredService<IExpiringTokenService>();
-                        var authToken = expiringTokenService.GetToken(Time.Now.AddMinutes(15));
+                        var authToken = expiringTokenService.GetToken(Time.Now.AddMinutes(15), orgId, deviceId, policy.SavedScriptId);
 
                         await _agentHubContext.Clients.Client(connectionId).RunScript(
                             policy.SavedScriptId,

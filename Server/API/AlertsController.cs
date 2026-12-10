@@ -31,11 +31,21 @@ public class AlertsController : ControllerBase
     }
 
     [HttpPost("Create")]
+    [RequiresPermission("inventory:edit")]
     public async Task<IActionResult> Create(AlertOptions alertOptions)
     {
         if (!Request.Headers.TryGetOrganizationId(out var orgId))
         {
             return Unauthorized();
+        }
+
+        if (!string.IsNullOrWhiteSpace(alertOptions.AlertDeviceID))
+        {
+            var devCheck = await _dataService.GetDevice(orgId, alertOptions.AlertDeviceID);
+            if (!devCheck.IsSuccess)
+            {
+                return Forbid();
+            }
         }
 
         _logger.LogInformation("Alert created.  Alert Options: {options}", JsonSerializer.Serialize(alertOptions));
@@ -68,6 +78,16 @@ public class AlertsController : ControllerBase
                 {
                     return BadRequest("Email body is required to send email.");
                 }
+
+                var orgUsers = await _dataService.GetAllUsersInOrganization(orgId);
+                var isOrgMemberEmail = orgUsers.Any(u =>
+                    !string.IsNullOrWhiteSpace(u.Email) &&
+                    string.Equals(u.Email.Trim(), alertOptions.EmailTo.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (!isOrgMemberEmail)
+                {
+                    return BadRequest("Alert emails may only be sent to verified members of your organization.");
+                }
+
                 await _emailSender.SendEmailAsync(
                     alertOptions.EmailTo,
                     alertOptions.EmailSubject,
@@ -78,7 +98,6 @@ public class AlertsController : ControllerBase
             {
                 _logger.LogError(ex, "Error while sending email.");
             }
-
         }
 
         if (alertOptions.ShouldSendApiRequest)
@@ -98,14 +117,20 @@ public class AlertsController : ControllerBase
                     return BadRequest("API request body is required to send API request.");
                 }
 
-                using var httpClient = _httpClientFactory.CreateClient();
+                var (isSafeUrl, urlError, validatedUri) = await SafeOutboundHttpValidator.ValidateUrlAsync(alertOptions.ApiRequestUrl, requireHttps: false);
+                if (!isSafeUrl || validatedUri == null)
+                {
+                    return BadRequest(urlError ?? "Outbound API request URL is forbidden.");
+                }
+
+                using var httpClient = SafeOutboundHttpValidator.CreateSafeHttpClient(TimeSpan.FromSeconds(15));
                 using var request = new HttpRequestMessage(
                     new HttpMethod(alertOptions.ApiRequestMethod),
-                    alertOptions.ApiRequestUrl);
+                    validatedUri);
 
                 request.Content = new StringContent(alertOptions.ApiRequestBody);
                 request.Content.Headers.ContentType = new("application/json");
-                
+
                 foreach (var header in alertOptions.ApiRequestHeaders)
                 {
                     request.Headers.TryAddWithoutValidation(header.Key, header.Value);
@@ -118,7 +143,6 @@ public class AlertsController : ControllerBase
             {
                 _logger.LogError(ex, "Error while sending alert API request.");
             }
-
         }
 
         return Ok();

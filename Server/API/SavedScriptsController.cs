@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Zepwire.Server.Auth;
+using Zepwire.Server.Extensions;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
 
@@ -20,15 +21,24 @@ public class SavedScriptsController : ControllerBase
     [HttpGet("{scriptId}")]
     public async Task<ActionResult<SavedScript>> GetScript(Guid scriptId)
     {
-        var result =  await _dataService.GetSavedScript(scriptId);
+        if (HttpContext.Items.TryGetValue("ExpiringTokenContext", out var ctxObj) &&
+            ctxObj is ExpiringTokenContext tokenCtx)
+        {
+            if (tokenCtx.SavedScriptId.HasValue && tokenCtx.SavedScriptId.Value != scriptId)
+            {
+                return Forbid();
+            }
+        }
+
+        var result = await _dataService.GetSavedScript(scriptId);
         if (!result.IsSuccess || result.Value == null)
         {
             return NotFound();
         }
 
-        if (Request.Headers.TryGetValue("OrganizationID", out var orgHeader) &&
-            !string.IsNullOrWhiteSpace(orgHeader.ToString()) &&
-            !string.Equals(result.Value.OrganizationID, orgHeader.ToString(), StringComparison.OrdinalIgnoreCase))
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) ||
+            string.IsNullOrWhiteSpace(orgId) ||
+            !string.Equals(result.Value.OrganizationID, orgId, StringComparison.OrdinalIgnoreCase))
         {
             return Unauthorized();
         }

@@ -31,11 +31,18 @@ public class DevicesController : ControllerBase
     }
 
 
-    [HttpGet("force-agent-update")]
+    [HttpPost("force-agent-update")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
-    [RequiresPermission("inventory:edit")]
+    [RequiresPermission("deploy")]
     public async Task<IActionResult> ForceAgentUpdate()
     {
+        if (User.Identity?.IsAuthenticated != true) return Forbid();
+        var userRes = await _dataService.GetUserByName($"{User.Identity.Name}");
+        if (!userRes.IsSuccess || userRes.Value is null || !userRes.Value.IsServerAdmin)
+        {
+            return Forbid();
+        }
+
         var agentCleanPath = System.IO.Path.Combine(AppContext.BaseDirectory, "AgentClean", "*");
         var cmd = "$targetDir = if (Test-Path 'C:\\Program Files\\Zepwire\\Agent') { 'C:\\Program Files\\Zepwire\\Agent\\' } else { 'C:\\Program Files (x86)\\Zepwire\\Agent\\' }; " +
                   $"Copy-Item -Path '{agentCleanPath}' -Destination $targetDir -Force; Restart-Service Zepwire_Service";
@@ -50,11 +57,18 @@ public class DevicesController : ControllerBase
         return Ok("Force agent update command dispatched.");
     }
 
-    [HttpGet("trigger-update")]
+    [HttpPost("trigger-update")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("deploy")]
     public async Task<IActionResult> TriggerUpdate()
     {
+        if (User.Identity?.IsAuthenticated != true) return Forbid();
+        var userRes = await _dataService.GetUserByName($"{User.Identity.Name}");
+        if (!userRes.IsSuccess || userRes.Value is null || !userRes.Value.IsServerAdmin)
+        {
+            return Forbid();
+        }
+
         await _agentHubContext.Clients.All.ReinstallAgent();
         return Ok("Agent update triggered for all connected devices.");
     }
@@ -62,16 +76,27 @@ public class DevicesController : ControllerBase
     [HttpGet]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("inventory:view")]
-    public IEnumerable<Device> Get()
+    public async Task<IEnumerable<Device>> Get()
     {
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            var userResult = await _dataService.GetUserByName($"{User.Identity.Name}");
+            if (userResult.IsSuccess && userResult.Value != null)
+            {
+                if (Request.Headers.TryGetOrganizationId(out var headerOrgId) &&
+                    !string.IsNullOrWhiteSpace(headerOrgId) &&
+                    (userResult.Value.IsServerAdmin || PermissionResolver.IsOrganizationAdmin(userResult.Value)))
+                {
+                    return _dataService.GetAllDevices(headerOrgId);
+                }
+
+                return _dataService.GetDevicesForUser($"{User.Identity.Name}");
+            }
+        }
+
         if (Request.Headers.TryGetOrganizationId(out var orgId) && !string.IsNullOrWhiteSpace(orgId))
         {
             return _dataService.GetAllDevices(orgId);
-        }
-
-        if (User.Identity?.IsAuthenticated == true)
-        {
-            return _dataService.GetDevicesForUser($"{User.Identity.Name}");
         }
 
         return Array.Empty<Device>();
@@ -196,7 +221,15 @@ public class DevicesController : ControllerBase
                 return Unauthorized();
             }
         }
-        else if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        else if (Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            var devCheck = await _dataService.GetDevice(orgId, id);
+            if (!devCheck.IsSuccess)
+            {
+                return NotFound();
+            }
+        }
+        else
         {
             return Unauthorized();
         }
@@ -230,7 +263,15 @@ public class DevicesController : ControllerBase
                 return Unauthorized();
             }
         }
-        else if (!Request.Headers.TryGetOrganizationId(out _))
+        else if (Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            var devCheck = await _dataService.GetDevice(orgId, deviceId);
+            if (!devCheck.IsSuccess)
+            {
+                return NotFound();
+            }
+        }
+        else
         {
             return Unauthorized();
         }

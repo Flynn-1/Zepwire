@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Zepwire.Server.Auth;
 using Zepwire.Server.Extensions;
 using Zepwire.Server.Services;
 using Zepwire.Shared;
+using RatePolicyNames = Zepwire.Server.RateLimiting.PolicyNames;
 
 namespace Zepwire.Server.API;
 
@@ -31,19 +33,29 @@ public class FileSharingController : ControllerBase
         }
 
         var sharedFile = sharedFileResult.Value;
+
+        if (!Request.Headers.TryGetOrganizationId(out var callerOrgId) ||
+            string.IsNullOrWhiteSpace(callerOrgId) ||
+            (!string.IsNullOrWhiteSpace(sharedFile.OrganizationID) &&
+             !string.Equals(sharedFile.OrganizationID, callerOrgId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Forbid();
+        }
+
         var fileContents = await _dataService.GetSharedFileContents(id);
         if (fileContents is null)
         {
             return NotFound();
         }
 
-        var contentType = sharedFile.ContentType ?? "application/octet-stream";
-        return File(fileContents, contentType, sharedFile.FileName);
+        var safeName = Path.GetFileName(sharedFile.FileName) ?? "download.bin";
+        return File(fileContents, "application/octet-stream", safeName);
     }
 
     [HttpPost]
     [ServiceFilter(typeof(ExpiringTokenFilter))]
-    [DisableRequestSizeLimit]
+    [EnableRateLimiting(RatePolicyNames.FileUpload)]
+    [RequestSizeLimit(AppConstants.MaxUploadFileSize)]
     [RequestFormLimits(MultipartBodyLengthLimit = AppConstants.MaxUploadFileSize)]
     public async Task<IActionResult> Post([FromForm] IFormFile? file, [FromForm] List<IFormFile>? files, [FromForm] string? deviceId)
     {

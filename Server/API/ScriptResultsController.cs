@@ -92,15 +92,19 @@ public class ScriptResultsController : ControllerBase
     [HttpGet("{scriptId}")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("scripts:view")]
-    public ActionResult<FileResult> DownloadResults(string scriptId)
+    public async Task<ActionResult<FileResult>> DownloadResults(string scriptId)
     {
         if (!Request.Headers.TryGetOrganizationId(out var orgId))
         {
             return Unauthorized();
         }
 
-        var commandResult = _dataService.GetScriptResult(scriptId, orgId);
-        var content = System.Text.Json.JsonSerializer.Serialize(commandResult);
+        var commandResult = await _dataService.GetScriptResult(scriptId, orgId);
+        if (!commandResult.IsSuccess)
+        {
+            return NotFound();
+        }
+        var content = System.Text.Json.JsonSerializer.Serialize(commandResult.Value);
         return File(Encoding.UTF8.GetBytes(content), "application/octet-stream", "ScriptResults.json");
     }
 
@@ -109,6 +113,32 @@ public class ScriptResultsController : ControllerBase
     [ServiceFilter(typeof(ExpiringTokenFilter))]
     public async Task<ActionResult<ScriptResultResponse>> Post([FromBody] ScriptResultDto result)
     {
+        if (string.IsNullOrWhiteSpace(result?.DeviceID))
+        {
+            return BadRequest("DeviceID is required.");
+        }
+
+        if (HttpContext.Items.TryGetValue("ExpiringTokenContext", out var ctxObj) &&
+            ctxObj is ExpiringTokenContext tokenCtx &&
+            !string.IsNullOrWhiteSpace(tokenCtx.DeviceId) &&
+            !string.Equals(tokenCtx.DeviceId, result.DeviceID, StringComparison.OrdinalIgnoreCase))
+        {
+            return Forbid();
+        }
+
+        if (Request.Headers.TryGetOrganizationId(out var callerOrgId) && !string.IsNullOrWhiteSpace(callerOrgId))
+        {
+            var devCheck = await _dataService.GetDevice(callerOrgId, result.DeviceID);
+            if (!devCheck.IsSuccess)
+            {
+                return Forbid();
+            }
+        }
+        else if (HttpContext.Items.TryGetValue("ExpiringTokenContext", out _) == false)
+        {
+            return Unauthorized();
+        }
+
         var scriptResult = await _dataService.AddScriptResult(result);
 
         if (!scriptResult.IsSuccess)

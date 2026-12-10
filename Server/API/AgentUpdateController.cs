@@ -6,6 +6,7 @@ using Zepwire.Server.RateLimiting;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Interfaces;
 using System.Net;
+using System.Security.Cryptography;
 
 namespace Zepwire.Server.API;
 
@@ -34,50 +35,30 @@ public class AgentUpdateController : ControllerBase
 
     [HttpGet("[action]/{platform}")]
     [EnableRateLimiting(PolicyNames.AgentUpdateDownloads)]
-    public async Task<ActionResult> DownloadPackage(string platform)
+    public async Task<ActionResult> DownloadPackage(string platform, [FromQuery] string? deviceId = null)
     {
         try
         {
-            var remoteIp = $"{Request?.HttpContext?.Connection?.RemoteIpAddress}";
-
-            if (await CheckForDeviceBan(remoteIp))
+            if (!string.IsNullOrWhiteSpace(deviceId) && await CheckForDeviceBanById(deviceId))
             {
                 return BadRequest();
             }
 
-            string filePath;
-
-            switch (platform.ToLower())
+            if (!TryResolvePackagePath(platform, out var filePath) || !System.IO.File.Exists(filePath))
             {
-                case "win-x64":
-                    filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-Win-x64.zip");
-                    break;
-                case "win-x86":
-                    filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-Win-x86.zip");
-                    break;
-                case "linux":
-                    filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-Linux.zip");
-                    break;
-                case "macos-x64":
-                    filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-MacOS-x64.zip");
-                    break;
-                case "macos-arm64":
-                case "macos":
-                    filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-MacOS-arm64.zip");
-                    break;
-                default:
-                    _logger.LogWarning(
-                        "Unknown platform requested in {className}. " +
-                        "Platform: {platform}. " +
-                        "IP: {remoteIp}.",
-                        nameof(AgentUpdateController),
-                        platform,
-                        remoteIp);
-                    return BadRequest();
+                var remoteIp = $"{Request?.HttpContext?.Connection?.RemoteIpAddress}";
+                _logger.LogWarning(
+                    "Unknown or missing platform package requested in {className}. Platform: {platform}. IP: {remoteIp}.",
+                    nameof(AgentUpdateController),
+                    platform,
+                    remoteIp);
+                return BadRequest();
             }
 
-            var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var sha256 = await ComputeOrReadSha256Async(filePath);
+            Response.Headers["X-Package-Sha256"] = sha256;
 
+            var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             return File(fileStream, "application/octet-stream", "ZepwireUpdate.zip");
         }
         catch (Exception ex)
@@ -85,6 +66,48 @@ public class AgentUpdateController : ControllerBase
             _logger.LogError(ex, "Error while downloading package.");
             return StatusCode((int)HttpStatusCode.InternalServerError);
         }
+    }
+
+    [HttpGet("[action]/{platform}/sha256")]
+    [EnableRateLimiting(PolicyNames.AgentUpdateDownloads)]
+    public async Task<ActionResult> DownloadPackageSha256(string platform)
+    {
+        if (!TryResolvePackagePath(platform, out var filePath) || !System.IO.File.Exists(filePath))
+        {
+            return NotFound();
+        }
+        var sha256 = await ComputeOrReadSha256Async(filePath);
+        return Content(sha256, "text/plain");
+    }
+
+    private bool TryResolvePackagePath(string platform, out string filePath)
+    {
+        filePath = platform.ToLowerInvariant() switch
+        {
+            "win-x64" => Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-Win-x64.zip"),
+            "win-x86" => Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-Win-x86.zip"),
+            "linux" => Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-Linux.zip"),
+            "macos-x64" => Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-MacOS-x64.zip"),
+            "macos-arm64" or "macos" => Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-MacOS-arm64.zip"),
+            _ => string.Empty
+        };
+        return !string.IsNullOrEmpty(filePath);
+    }
+
+    private static async Task<string> ComputeOrReadSha256Async(string filePath)
+    {
+        var sidecar = filePath + ".sha256";
+        if (System.IO.File.Exists(sidecar))
+        {
+            var sidecarContent = (await System.IO.File.ReadAllTextAsync(sidecar)).Trim();
+            if (!string.IsNullOrWhiteSpace(sidecarContent))
+            {
+                return sidecarContent.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].ToLowerInvariant();
+            }
+        }
+        await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var hash = await SHA256.HashDataAsync(fs);
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
 
@@ -96,23 +119,21 @@ public class AgentUpdateController : ControllerBase
         return await DownloadPackage(platform);
     }
 
-    private async Task<bool> CheckForDeviceBan(string deviceIp)
+    private async Task<bool> CheckForDeviceBanById(string deviceId)
     {
-        if (string.IsNullOrWhiteSpace(deviceIp))
+        if (string.IsNullOrWhiteSpace(deviceId))
         {
             return false;
         }
 
         var settings = await _dataService.GetSettings();
-        if (settings.BannedDevices.Contains(deviceIp))
+        if (settings.BannedDevices.Any(x => x.Equals(deviceId, StringComparison.OrdinalIgnoreCase)))
         {
-            _logger.LogInformation("Device IP ({deviceIp}) is banned.  Sending uninstall command.", deviceIp);
-
-            
-            var bannedDevices = _serviceSessionCache.GetAllDevices().Where(x => x.PublicIP == deviceIp);
-            var connectionIds = _serviceSessionCache.GetConnectionIdsByDeviceIds(bannedDevices.Select(x => x.ID));
-            await _agentHubContext.Clients.Clients(connectionIds).UninstallAgent();
-
+            _logger.LogInformation("Device ID ({deviceId}) is banned. Sending uninstall command.", deviceId);
+            if (_serviceSessionCache.TryGetConnectionId(deviceId, out var connId))
+            {
+                await _agentHubContext.Clients.Client(connId).UninstallAgent();
+            }
             return true;
         }
 

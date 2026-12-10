@@ -79,35 +79,43 @@ public class ClientDownloadsController : ControllerBase
     }
 
 
+    private static string BashSingleQuote(string value) => "'" + (value ?? string.Empty).Replace("'", "'\\''") + "'";
+    private static string PowerShellSingleQuote(string value) => "'" + (value ?? string.Empty).Replace("'", "''") + "'";
+
     [HttpGet("desktop/{platformId}/{organizationId}")]
     public async Task<IActionResult> GetDesktop(string platformId, string organizationId)
     {
+        if (!Guid.TryParse(organizationId, out var parsedOrgGuid))
+        {
+            return BadRequest("Invalid organization identifier.");
+        }
+        var orgId = parsedOrgGuid.ToString();
         switch (platformId)
         {
             case "WindowsDesktop-x64":
                 {
                     var filePath = Path.Combine("Content", "Win-x64", "Zepwire_Desktop.exe");
-                    return await GetDesktopFile(filePath, organizationId);
+                    return await GetDesktopFile(filePath, orgId);
                 }
             case "WindowsDesktop-x86":
                 {
                     var filePath = Path.Combine("Content", "Win-x86", "Zepwire_Desktop.exe");
-                    return await GetDesktopFile(filePath, organizationId);
+                    return await GetDesktopFile(filePath, orgId);
                 }
             case "UbuntuDesktop":
                 {
                     var filePath = Path.Combine("Content", "Linux-x64", "Zepwire_Desktop");
-                    return await GetDesktopFile(filePath, organizationId);
+                    return await GetDesktopFile(filePath, orgId);
                 }
             case "MacOS-x64":
                 {
                     var filePath = Path.Combine("Content", "MacOS-x64", "Zepwire_Desktop.zip");
-                    return await GetDesktopFile(filePath, organizationId);
+                    return await GetDesktopFile(filePath, orgId);
                 }
             case "MacOS-arm64":
                 {
                     var filePath = Path.Combine("Content", "MacOS-arm64", "Zepwire_Desktop.zip");
-                    return await GetDesktopFile(filePath, organizationId);
+                    return await GetDesktopFile(filePath, orgId);
                 }
             default:
                 return NotFound();
@@ -119,11 +127,11 @@ public class ClientDownloadsController : ControllerBase
     [HttpGet("{platformID}")]
     public async Task<IActionResult> GetInstaller(string platformID)
     {
-        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || !Guid.TryParse(orgId, out var parsedOrgGuid))
         {
             return Unauthorized();
         }
-        return await GetInstallFile(orgId, platformID);
+        return await GetInstallFile(parsedOrgGuid.ToString(), platformID);
     }
 
     [HttpGet("{platformId}/{organizationId}")]
@@ -149,6 +157,11 @@ public class ClientDownloadsController : ControllerBase
     [HttpGet("WindowsMsiInstaller/{organizationId}")]
     public async Task<IActionResult> GetWindowsMsiInstaller(string? organizationId)
     {
+        if (string.IsNullOrWhiteSpace(organizationId) || !Guid.TryParse(organizationId, out var parsedOrgGuid))
+        {
+            return BadRequest("Invalid organization identifier format.");
+        }
+        organizationId = parsedOrgGuid.ToString();
         await LogRequest(nameof(GetWindowsMsiInstaller));
         var defaultOrg = await _dataService.GetDefaultOrganization();
 
@@ -223,10 +236,18 @@ public class ClientDownloadsController : ControllerBase
                 organizationId = defaultOrg.Value.ID;
             }
         }
+        else if (!Guid.TryParse(organizationId, out var parsedExeOrgGuid))
+        {
+            return BadRequest("Invalid organization identifier format.");
+        }
         else if (defaultOrg.IsSuccess &&
-            defaultOrg.Value.ID.Equals(organizationId, StringComparison.OrdinalIgnoreCase))
+            defaultOrg.Value.ID.Equals(parsedExeOrgGuid.ToString(), StringComparison.OrdinalIgnoreCase))
         {
             organizationId = defaultOrg.Value.ID;
+        }
+        else
+        {
+            organizationId = parsedExeOrgGuid.ToString();
         }
 
         var baseExePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire_Agent.exe");
@@ -318,7 +339,7 @@ public class ClientDownloadsController : ControllerBase
                         <key>Allowed</key>
                         <true/>
                         <key>CodeRequirement</key>
-                        <string>identifier "com.zepwire.agent"</string>
+                        <string>anchor apple generic and identifier "com.zepwire.agent"</string>
                         <key>Comment</key>
                         <string>Full Disk Access for Zepwire Agent</string>
                         <key>Identifier</key>
@@ -326,13 +347,13 @@ public class ClientDownloadsController : ControllerBase
                         <key>IdentifierType</key>
                         <string>bundleID</string>
                         <key>StaticCode</key>
-                        <false/>
+                        <true/>
                     </dict>
                     <dict>
                         <key>Allowed</key>
                         <true/>
                         <key>CodeRequirement</key>
-                        <string>identifier "com.zepwire.agent"</string>
+                        <string>anchor apple generic and identifier "com.zepwire.agent"</string>
                         <key>Comment</key>
                         <string>Full Disk Access for Zepwire Agent executable</string>
                         <key>Identifier</key>
@@ -340,7 +361,7 @@ public class ClientDownloadsController : ControllerBase
                         <key>IdentifierType</key>
                         <string>path</string>
                         <key>StaticCode</key>
-                        <false/>
+                        <true/>
                     </dict>
                 </array>
                 <key>Accessibility</key>
@@ -349,7 +370,7 @@ public class ClientDownloadsController : ControllerBase
                         <key>Allowed</key>
                         <true/>
                         <key>CodeRequirement</key>
-                        <string>identifier "com.zepwire.agent"</string>
+                        <string>anchor apple generic and identifier "com.zepwire.agent"</string>
                         <key>Comment</key>
                         <string>Accessibility control for Zepwire Agent</string>
                         <key>Identifier</key>
@@ -357,7 +378,7 @@ public class ClientDownloadsController : ControllerBase
                         <key>IdentifierType</key>
                         <string>bundleID</string>
                         <key>StaticCode</key>
-                        <false/>
+                        <true/>
                     </dict>
                 </array>
                 <key>ScreenCapture</key>
@@ -366,7 +387,7 @@ public class ClientDownloadsController : ControllerBase
                         <key>Authorization</key>
                         <string>AllowStandardUserToSetSystemService</string>
                         <key>CodeRequirement</key>
-                        <string>identifier "com.zepwire.agent"</string>
+                        <string>anchor apple generic and identifier "com.zepwire.agent"</string>
                         <key>Comment</key>
                         <string>Allow standard users to enable Screen Recording for Zepwire Agent</string>
                         <key>Identifier</key>
@@ -374,7 +395,7 @@ public class ClientDownloadsController : ControllerBase
                         <key>IdentifierType</key>
                         <string>bundleID</string>
                         <key>StaticCode</key>
-                        <false/>
+                        <true/>
                     </dict>
                 </array>
             </dict>
@@ -431,8 +452,8 @@ public class ClientDownloadsController : ControllerBase
 
         var serverUrl = await GetServerUrl();
 
-        if (hostIndex >= 0) fileContents[hostIndex] = $"HostName=\"{serverUrl}\"";
-        if (orgIndex >= 0) fileContents[orgIndex] = $"Organization=\"{organizationId}\"";
+        if (hostIndex >= 0) fileContents[hostIndex] = $"HostName={BashSingleQuote(serverUrl)}";
+        if (orgIndex >= 0) fileContents[orgIndex] = $"Organization={BashSingleQuote(organizationId)}";
         var fileBytes = Encoding.UTF8.GetBytes(string.Join("\n", fileContents));
         return File(fileBytes, "application/octet-stream", fileName);
     }
@@ -473,8 +494,8 @@ public class ClientDownloadsController : ControllerBase
             .Replace("\r\n", "\n")
             .Replace("\r", "\n");
 
-        headerText = headerText.Replace("HostName=\"\"", $"HostName=\"{serverUrl}\"");
-        headerText = headerText.Replace("Organization=\"\"", $"Organization=\"{organizationId}\"");
+        headerText = headerText.Replace("HostName=\"\"", $"HostName={BashSingleQuote(serverUrl)}");
+        headerText = headerText.Replace("Organization=\"\"", $"Organization={BashSingleQuote(organizationId)}");
 
         var modifiedHeaderBytes = Encoding.UTF8.GetBytes(headerText + "\n::tar::$\n");
         var payloadStart = markerIndex + markerLength;
@@ -559,8 +580,8 @@ public class ClientDownloadsController : ControllerBase
                             return NotFound();
                         }
 
-                        fileContents[hostIndex] = $"[string]$HostName = \"{serverUrl}\"";
-                        fileContents[orgIndex] = $"[string]$Organization = \"{organizationId}\"";
+                        fileContents[hostIndex] = $"[string]$HostName = {PowerShellSingleQuote(serverUrl)}";
+                        fileContents[orgIndex] = $"[string]$Organization = {PowerShellSingleQuote(organizationId)}";
                         var fileBytes = Encoding.UTF8.GetBytes(string.Join("\n", fileContents));
 
                         return File(fileBytes, "application/octet-stream", "Install-Zepwire.ps1");
@@ -690,15 +711,29 @@ public class ClientDownloadsController : ControllerBase
     private async Task<string> GetServerUrl()
     {
         var settings = await _dataService.GetSettings();
+        if (!string.IsNullOrWhiteSpace(settings.ServerUrl) &&
+            Uri.TryCreate(settings.ServerUrl.Trim(), UriKind.Absolute, out var configuredUri) &&
+            (configuredUri.Scheme == Uri.UriSchemeHttp || configuredUri.Scheme == Uri.UriSchemeHttps))
+        {
+            return configuredUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+        }
+
         var effectiveScheme = settings.ForceClientHttps ? "https" : Request.Scheme;
         var host = Request.Host.Value;
-        
-        // Map Vite dev server proxy port 3000 to ASP.NET Core backend port 5000
+
         if (host.Contains(":3000"))
         {
             host = host.Replace(":3000", ":5000");
         }
-        
-        return $"{effectiveScheme}://{host}";
+
+        var candidate = $"{effectiveScheme}://{host}";
+        if (!Uri.TryCreate(candidate, UriKind.Absolute, out var validatedUri) ||
+            (validatedUri.Scheme != Uri.UriSchemeHttp && validatedUri.Scheme != Uri.UriSchemeHttps) ||
+            candidate.IndexOfAny(new[] { '"', '\'', '$', '`', ';', '\r', '\n', ' ', '\t', '&', '|', '<', '>' }) >= 0)
+        {
+            throw new InvalidOperationException("Invalid server host header.");
+        }
+
+        return validatedUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
     }
 }

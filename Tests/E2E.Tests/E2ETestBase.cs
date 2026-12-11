@@ -114,13 +114,16 @@ public abstract class E2ETestBase
             await db.SaveChangesAsync();
         }
 
-        // Seed Users
+        // Seed Users. F-07: Require2FA defaults on, so the authorization
+        // filter blocks non-enrolled users; fixtures simulate fully onboarded
+        // operators (TwoFactorEnabled = true).
         Org1Admin = new ZepwireUser
         {
             UserName = "org1admin@test.com",
             Email = "org1admin@test.com",
             IsAdministrator = true,
             IsServerAdmin = false,
+            TwoFactorEnabled = true,
             OrganizationID = Org1.ID,
             UserOptions = new ZepwireUserOptions { Role = "MSP Administrator" }
         };
@@ -132,6 +135,7 @@ public abstract class E2ETestBase
             Email = "org1tech@test.com",
             IsAdministrator = false,
             IsServerAdmin = false,
+            TwoFactorEnabled = true,
             OrganizationID = Org1.ID,
             UserOptions = new ZepwireUserOptions { Role = "Support Technician" }
         };
@@ -143,6 +147,7 @@ public abstract class E2ETestBase
             Email = "org2admin@test.com",
             IsAdministrator = true,
             IsServerAdmin = false,
+            TwoFactorEnabled = true,
             OrganizationID = Org2.ID,
             UserOptions = new ZepwireUserOptions { Role = "IT Administrator" }
         };
@@ -154,6 +159,7 @@ public abstract class E2ETestBase
             Email = "org2tech@test.com",
             IsAdministrator = false,
             IsServerAdmin = false,
+            TwoFactorEnabled = true,
             OrganizationID = Org2.ID,
             UserOptions = new ZepwireUserOptions { Role = "Support Technician" }
         };
@@ -165,6 +171,7 @@ public abstract class E2ETestBase
             Email = "superadmin@test.com",
             IsAdministrator = true,
             IsServerAdmin = true,
+            TwoFactorEnabled = true,
             OrganizationID = Org1.ID,
             UserOptions = new ZepwireUserOptions { Role = "Server Administrator" }
         };

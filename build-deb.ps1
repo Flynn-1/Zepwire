@@ -15,12 +15,12 @@ $desktopPublishDir = "$agentPublishDir/Desktop"
 
 if (-not (Test-Path "$agentPublishDir/Zepwire_Agent")) {
     Write-Host "Publishing Agent for linux-x64..." -ForegroundColor Yellow
-    dotnet publish "$PSScriptRoot/Agent/Agent.csproj" -c Release -f net10.0 -r linux-x64 --no-self-contained
+    dotnet publish "$PSScriptRoot/Agent/Agent.csproj" -c Release -f net10.0 -r linux-x64 --self-contained true
 }
 
 if (-not (Test-Path "$desktopPublishDir/Zepwire_Desktop")) {
     Write-Host "Publishing Desktop.Linux for linux-x64..." -ForegroundColor Yellow
-    dotnet publish "$PSScriptRoot/Desktop.Linux/Desktop.Linux.csproj" -c Release -r linux-x64 --no-self-contained -o $desktopPublishDir
+    dotnet publish "$PSScriptRoot/Desktop.Linux/Desktop.Linux.csproj" -c Release -r linux-x64 --self-contained true -o $desktopPublishDir
 }
 
 # 2. Clean & recreate staging directory
@@ -79,8 +79,7 @@ ExecStart=/usr/share/zepwire/Agent/Zepwire_Agent
 Restart=always
 RestartSec=5
 User=root
-Environment=DOTNET_ROOT=/usr/share/dotnet
-Environment=PATH=/usr/share/dotnet:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 [Install]
 WantedBy=multi-user.target

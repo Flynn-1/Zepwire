@@ -15,10 +15,10 @@ $agentPublishDir = "$PSScriptRoot/Agent/bin/Release/net10.0/linux-x64/publish"
 $desktopPublishDir = "$agentPublishDir/Desktop"
 
 Write-Host "Publishing Agent for linux-x64..." -ForegroundColor Yellow
-dotnet publish "$PSScriptRoot/Agent/Agent.csproj" -c Release -f net10.0 -r linux-x64 --no-self-contained -o $agentPublishDir
+dotnet publish "$PSScriptRoot/Agent/Agent.csproj" -c Release -f net10.0 -r linux-x64 --self-contained true -o $agentPublishDir
 
 Write-Host "Publishing Desktop.Linux for linux-x64..." -ForegroundColor Yellow
-dotnet publish "$PSScriptRoot/Desktop.Linux/Desktop.Linux.csproj" -c Release -r linux-x64 --no-self-contained -o $desktopPublishDir
+dotnet publish "$PSScriptRoot/Desktop.Linux/Desktop.Linux.csproj" -c Release -r linux-x64 --self-contained true -o $desktopPublishDir
 
 # 2. Create tar.gz payload in a temporary location
 $tempTarPath = "$env:TEMP/zepwire-linux-payload.tar.gz"
@@ -184,16 +184,7 @@ chmod 700 "\$INSTALL_DIR/CollectLogs.sh" 2>/dev/null || true
 # Configure systemd service
 info "[4/4] Configuring systemd service..."
 
-# Detect DOTNET_ROOT from trusted system locations only
-DOTNET_ROOT_VAL=""
-for candidate in /usr/share/dotnet /usr/local/share/dotnet /root/.dotnet; do
-    if [ -d "\$candidate/shared/Microsoft.NETCore.App" ]; then
-        DOTNET_ROOT_VAL="\$candidate"
-        break
-    fi
-done
-[ -z "\$DOTNET_ROOT_VAL" ] && DOTNET_ROOT_VAL="/usr/share/dotnet"
-
+# Self-contained payload bundles the .NET runtime; no DOTNET_ROOT needed.
 cat > "\$SYSTEMD_DIR/\$SERVICE_NAME" <<EOF
 [Unit]
 Description=Zepwire Remote Management Agent Service
@@ -206,8 +197,7 @@ ExecStart=\$INSTALL_DIR/Zepwire_Agent
 Restart=always
 RestartSec=5
 User=root
-Environment=DOTNET_ROOT=\${DOTNET_ROOT_VAL}
-Environment=PATH=\${DOTNET_ROOT_VAL}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 [Install]
 WantedBy=multi-user.target

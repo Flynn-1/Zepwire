@@ -27,9 +27,9 @@ using Zepwire.Shared.Models;
 using Bitbound.SimpleMessenger;
 using Zepwire.Desktop.Win.Helpers;
 using Zepwire.Desktop.Win.Models;
-using SharpDX;
-using SharpDX.Direct3D11;
-using SharpDX.DXGI;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using SharpGenResult = SharpGen.Runtime.Result;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using System.Collections.Concurrent;
@@ -292,9 +292,9 @@ public class ScreenCapturerWin : IScreenCapturer
             var texture2D = dxOutput.Texture2D;
             var bounds = dxOutput.Bounds;
 
-            var result = outputDuplication.TryAcquireNextFrame(timeoutInMilliseconds: 25, out var duplicateFrameInfo, out var screenResource);
+            var result = outputDuplication.AcquireNextFrame(25, out var duplicateFrameInfo, out var screenResource);
 
-            if (!result.Success)
+            if (result.Failure)
             {
                 return DxCaptureResult.TryAcquireFailed(result);
             }
@@ -309,35 +309,38 @@ public class ScreenCapturerWin : IScreenCapturer
                 return DxCaptureResult.NoAccumulatedFrames(result);
             }
 
-            using Texture2D screenTexture2D = screenResource.QueryInterface<Texture2D>();
-            device.ImmediateContext.CopyResource(screenTexture2D, texture2D);
-            var dataBox = device.ImmediateContext.MapSubresource(texture2D, 0, MapMode.Read, SharpDX.Direct3D11.MapFlags.None);
+            using ID3D11Texture2D screenTexture2D = screenResource.QueryInterface<ID3D11Texture2D>();
+            device.ImmediateContext.CopyResource(texture2D, screenTexture2D);
+            var dataBox = device.ImmediateContext.Map(texture2D, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
             using var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
             var bitmapData = bitmap.LockBits(bounds, ImageLockMode.WriteOnly, bitmap.PixelFormat);
             var dataBoxPointer = dataBox.DataPointer;
             var bitmapDataPointer = bitmapData.Scan0;
             for (var y = 0; y < bounds.Height; y++)
             {
-                Utilities.CopyMemory(bitmapDataPointer, dataBoxPointer, bounds.Width * 4);
-                dataBoxPointer = nint.Add(dataBoxPointer, dataBox.RowPitch);
+                unsafe
+                {
+                    Buffer.MemoryCopy(dataBoxPointer.ToPointer(), bitmapDataPointer.ToPointer(), bounds.Width * 4, bounds.Width * 4);
+                }
+                dataBoxPointer = nint.Add(dataBoxPointer, (int)dataBox.RowPitch);
                 bitmapDataPointer = nint.Add(bitmapDataPointer, bitmapData.Stride);
             }
             bitmap.UnlockBits(bitmapData);
-            device.ImmediateContext.UnmapSubresource(texture2D, 0);
+            device.ImmediateContext.Unmap(texture2D, 0);
             screenResource?.Dispose();
 
             switch (dxOutput.Rotation)
             {
-                case DisplayModeRotation.Unspecified:
-                case DisplayModeRotation.Identity:
+                case ModeRotation.Unspecified:
+                case ModeRotation.Identity:
                     break;
-                case DisplayModeRotation.Rotate90:
+                case ModeRotation.Rotate90:
                     bitmap.RotateFlip(RotateFlipType.Rotate270FlipNone);
                     break;
-                case DisplayModeRotation.Rotate180:
+                case ModeRotation.Rotate180:
                     bitmap.RotateFlip(RotateFlipType.Rotate180FlipNone);
                     break;
-                case DisplayModeRotation.Rotate270:
+                case ModeRotation.Rotate270:
                     bitmap.RotateFlip(RotateFlipType.Rotate90FlipNone);
                     break;
                 default:
@@ -390,36 +393,41 @@ public class ScreenCapturerWin : IScreenCapturer
         {
             ClearDirectXOutputs();
 
-            using var factory = new Factory1();
-            foreach (var adapter in factory.Adapters1.Where(x => (x.Outputs?.Length ?? 0) > 0))
+            using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            for (uint adapterIndex = 0; factory.EnumAdapters1(adapterIndex, out var adapter).Success; adapterIndex++)
             {
-                foreach (var output in adapter.Outputs)
+                for (uint outputIndex = 0; adapter.EnumOutputs(outputIndex, out var output).Success; outputIndex++)
                 {
                     try
                     {
-                        var device = new SharpDX.Direct3D11.Device(adapter);
-                        var output1 = output.QueryInterface<Output1>();
+                        var createResult = D3D11.D3D11CreateDevice(adapter, Vortice.Direct3D.DriverType.Hardware, DeviceCreationFlags.None, Array.Empty<Vortice.Direct3D.FeatureLevel>(), out ID3D11Device? device);
+                        createResult.CheckError();
+                        if (device is null)
+                        {
+                            throw new InvalidOperationException("Failed to create D3D11 device.");
+                        }
+                        var output1 = output.QueryInterface<IDXGIOutput1>();
 
-                        var bounds = output1.Description.DesktopBounds;
-                        var width = bounds.Right - bounds.Left;
-                        var height = bounds.Bottom - bounds.Top;
+                        var bounds = output1.Description.DesktopCoordinates;
+                        var width = (uint)(bounds.Right - bounds.Left);
+                        var height = (uint)(bounds.Bottom - bounds.Top);
 
                         // Create Staging texture CPU-accessible
                         var textureDesc = new Texture2DDescription
                         {
-                            CpuAccessFlags = CpuAccessFlags.Read,
+                            CPUAccessFlags = CpuAccessFlags.Read,
                             BindFlags = BindFlags.None,
                             Format = Format.B8G8R8A8_UNorm,
                             Width = width,
                             Height = height,
-                            OptionFlags = ResourceOptionFlags.None,
+                            MiscFlags = ResourceOptionFlags.None,
                             MipLevels = 1,
                             ArraySize = 1,
-                            SampleDescription = { Count = 1, Quality = 0 },
+                            SampleDescription = new SampleDescription { Count = 1, Quality = 0 },
                             Usage = ResourceUsage.Staging
                         };
 
-                        var texture2D = new Texture2D(device, textureDesc);
+                        var texture2D = device.CreateTexture2D(textureDesc);
 
                         _directxScreens.Add(
                             output1.Description.DeviceName,
@@ -516,7 +524,7 @@ public class ScreenCapturerWin : IScreenCapturer
     private class DxCaptureResult
     {
         public SKBitmap? Bitmap { get; init; }
-        public SharpDX.Result? DxResult { get; init; }
+        public SharpGenResult? DxResult { get; init; }
         public string FailureReason { get; init; } = string.Empty;
 
         [MemberNotNull(nameof(Bitmap))]
@@ -532,7 +540,7 @@ public class ScreenCapturerWin : IScreenCapturer
             };
         }
 
-        internal static DxCaptureResult Fail(string failureReason, SharpDX.Result dxResult)
+        internal static DxCaptureResult Fail(string failureReason, SharpGenResult dxResult)
         {
             return new DxCaptureResult()
             {
@@ -541,7 +549,7 @@ public class ScreenCapturerWin : IScreenCapturer
             };
         }
 
-        internal static DxCaptureResult NoAccumulatedFrames(SharpDX.Result dxResult)
+        internal static DxCaptureResult NoAccumulatedFrames(SharpGenResult dxResult)
         {
             return new DxCaptureResult()
             {
@@ -551,7 +559,7 @@ public class ScreenCapturerWin : IScreenCapturer
             };
         }
 
-        internal static DxCaptureResult Ok(SKBitmap sKBitmap, SharpDX.Result result)
+        internal static DxCaptureResult Ok(SKBitmap sKBitmap, SharpGenResult result)
         {
             return new DxCaptureResult()
             {
@@ -562,9 +570,9 @@ public class ScreenCapturerWin : IScreenCapturer
             };
         }
 
-        internal static DxCaptureResult TryAcquireFailed(SharpDX.Result dxResult)
+        internal static DxCaptureResult TryAcquireFailed(SharpGenResult dxResult)
         {
-            if (dxResult.Code == SharpDX.DXGI.ResultCode.WaitTimeout.Code)
+            if (dxResult.Code == Vortice.DXGI.ResultCode.WaitTimeout.Code)
             {
                 return new DxCaptureResult()
                 {

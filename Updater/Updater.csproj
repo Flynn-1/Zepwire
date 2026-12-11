@@ -6,6 +6,10 @@
     <AssemblyName>Zepwire_Updater</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- Self-contained is supplied at publish time (self-contained flag in
+         build scripts/release.yml). It must NOT be set here: Agent and test
+         projects reference this project, and a self-contained executable
+         cannot be referenced by framework-dependent projects (NETSDK1151). -->
   </PropertyGroup>
 
 </Project>

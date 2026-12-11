@@ -8,8 +8,8 @@ Write-Host "=== Publishing Agent & Desktop apps ===" -ForegroundColor Cyan
 $linuxAgentPublishDir = "Agent/bin/Release/net10.0/linux-x64/publish"
 $linuxDesktopPublishDir = "$linuxAgentPublishDir/Desktop"
 
-dotnet publish Agent/Agent.csproj -c Release -f net10.0 -r linux-x64 --no-self-contained
-dotnet publish Desktop.Linux/Desktop.Linux.csproj -c Release -r linux-x64 --no-self-contained -o $linuxDesktopPublishDir
+dotnet publish Agent/Agent.csproj -c Release -f net10.0 -r linux-x64 --self-contained true
+dotnet publish Desktop.Linux/Desktop.Linux.csproj -c Release -r linux-x64 --self-contained true -o $linuxDesktopPublishDir
 
 # Remove old zip files
 @("Zepwire-Win-x64.zip", "Zepwire-Win-x86.zip", "Zepwire-Linux.zip") | ForEach-Object {

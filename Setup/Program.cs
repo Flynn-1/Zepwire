@@ -434,9 +434,6 @@ class Program
             }
         }
         catch { }
-        log("Checking .NET Desktop Runtime prerequisites...");
-        EnsureDotNetDesktopRuntime(log);
-
         log("Creating installation directory...");
         Directory.CreateDirectory(installPath);
         Directory.CreateDirectory(targetAgent);
@@ -656,157 +653,6 @@ class Program
         }
     }
 
-    private static void EnsureDotNetDesktopRuntime(Action<string> log)
-    {
-        try
-        {
-            if (IsDotNetDesktopRuntimeInstalled())
-            {
-                log(".NET 8 Desktop Runtime is already installed. Skipping prerequisite.");
-                return;
-            }
-
-            log("Downloading .NET 8 Desktop Runtime prerequisite...");
-            var workDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Zepwire", "work");
-            Directory.CreateDirectory(workDir);
-            var tempInstaller = Path.Combine(workDir, "windowsdesktop-runtime-8.0.14-win-x64.exe");
-
-            using (var client = new HttpClient())
-            {
-                client.Timeout = TimeSpan.FromMinutes(5);
-                var downloadUrl = "https://builds.dotnet.microsoft.com/dotnet/Runtime/8.0.14/windowsdesktop-runtime-8.0.14-win-x64.exe";
-                var response = client.GetAsync(downloadUrl).GetAwaiter().GetResult();
-                response.EnsureSuccessStatusCode();
-                using var fs = new FileStream(tempInstaller, FileMode.Create, FileAccess.Write, FileShare.None);
-                response.Content.CopyToAsync(fs).GetAwaiter().GetResult();
-            }
-
-            if (VerifyWindowsAuthenticode(tempInstaller) != 0)
-            {
-                try { File.Delete(tempInstaller); } catch { }
-                throw new InvalidOperationException("Downloaded .NET 8 Desktop Runtime failed Windows Authenticode signature verification.");
-            }
-
-            log("Installing .NET 8 Desktop Runtime silently...");
-            var psi = new ProcessStartInfo
-            {
-                FileName = tempInstaller,
-                Arguments = "/install /quiet /norestart",
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                WindowStyle = ProcessWindowStyle.Hidden
-            };
-            var proc = Process.Start(psi);
-            proc?.WaitForExit(180000);
-
-            try { File.Delete(tempInstaller); } catch { }
-
-            log(".NET 8 Desktop Runtime prerequisite completed.");
-        }
-        catch (Exception ex)
-        {
-            log($"Warning: Could not auto-install .NET Desktop Runtime: {ex.Message}");
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WINTRUST_FILE_INFO
-    {
-        public uint cbStruct;
-        public string pcwszFilePath;
-        public nint hFile;
-        public nint pgKnownSubject;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WINTRUST_DATA
-    {
-        public uint cbStruct;
-        public nint pPolicyCallbackData;
-        public nint pSIPClientData;
-        public uint dwUIChoice;
-        public uint fdwRevocationChecks;
-        public uint dwUnionChoice;
-        public nint pFile;
-        public uint dwStateAction;
-        public nint hWVTStateData;
-        public nint pwszURLReference;
-        public uint dwProvFlags;
-        public uint dwUIContext;
-        public nint pSignatureSettings;
-    }
-
-    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
-    private static extern int WinVerifyTrust(nint hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, ref WINTRUST_DATA pWVTData);
-
-    private static int VerifyWindowsAuthenticode(string filePath)
-    {
-        var actionGenericVerifyV2 = new Guid("{00AAC56B-CD44-11d0-8CC2-00C04FC295EE}");
-        var fileInfo = new WINTRUST_FILE_INFO
-        {
-            cbStruct = (uint)Marshal.SizeOf<WINTRUST_FILE_INFO>(),
-            pcwszFilePath = Path.GetFullPath(filePath),
-            hFile = nint.Zero,
-            pgKnownSubject = nint.Zero
-        };
-        var fileInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_FILE_INFO>());
-        try
-        {
-            Marshal.StructureToPtr(fileInfo, fileInfoPtr, false);
-            var wvtData = new WINTRUST_DATA
-            {
-                cbStruct = (uint)Marshal.SizeOf<WINTRUST_DATA>(),
-                dwUIChoice = 2,
-                fdwRevocationChecks = 0,
-                dwUnionChoice = 1,
-                pFile = fileInfoPtr,
-                dwStateAction = 1,
-                dwProvFlags = 0x00000080
-            };
-            int result = WinVerifyTrust(nint.Zero, actionGenericVerifyV2, ref wvtData);
-            wvtData.dwStateAction = 2;
-            WinVerifyTrust(nint.Zero, actionGenericVerifyV2, ref wvtData);
-            return result;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(fileInfoPtr);
-        }
-    }
-
-    private static bool IsDotNetDesktopRuntimeInstalled()
-    {
-        try
-        {
-            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            var runtimeDir = Path.Combine(programFiles, "dotnet", "shared", "Microsoft.WindowsDesktop.App");
-            if (Directory.Exists(runtimeDir))
-            {
-                var dirs = Directory.GetDirectories(runtimeDir, "8.*");
-                if (dirs.Length > 0) return true;
-            }
-
-            var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            var runtimeDirX86 = Path.Combine(programFilesX86, "dotnet", "shared", "Microsoft.WindowsDesktop.App");
-            if (Directory.Exists(runtimeDirX86))
-            {
-                var dirs = Directory.GetDirectories(runtimeDirX86, "8.*");
-                if (dirs.Length > 0) return true;
-            }
-
-            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-            using var subKey = baseKey.OpenSubKey(@"SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App");
-            if (subKey != null)
-            {
-                foreach (var val in subKey.GetValueNames())
-                {
-                    if (val.StartsWith("8.")) return true;
-                }
-            }
-        }
-        catch { }
-        return false;
-    }
 
     private static void ExtractResource(string resourceName, string targetDir)
     {
@@ -1262,9 +1108,9 @@ You can fully uninstall Zepwire Remote Agent at any time via Windows Settings > 
             progressBar.Value = 100;
             lblStatus.Text = "Zepwire installation completed successfully!";
             MessageBox.Show(
-                "✅ Zepwire Remote Agent has been installed successfully!\n\n" +
-                "• Zepwire Agent service is now running in the background\n" +
-                "• Look for the Zepwire icon in your system tray",
+                "âœ… Zepwire Remote Agent has been installed successfully!\n\n" +
+                "â€¢ Zepwire Agent service is now running in the background\n" +
+                "â€¢ Look for the Zepwire icon in your system tray",
                 "Zepwire Installation Complete",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);

@@ -70,9 +70,24 @@ dotnet publish Agent/Agent.csproj `
     -p:UseSharedCompilation=false
 if ($LASTEXITCODE -ne 0) { Write-Error "Agent publish FAILED!"; Exit 1 }
 
+# ─── Publish: Zepwire_Updater.exe (required by Agent's preferred update path) ─
+Write-Host "`nPublishing Zepwire_Updater.exe..." -ForegroundColor Green
+dotnet publish Updater/Updater.csproj `
+    -c Release -r win-x64 `
+    -o $publishAgent `
+    --self-contained true `
+    -p:PublishSingleFile=true `
+    -nodeReuse:false `
+    -p:UseSharedCompilation=false
+if ($LASTEXITCODE -ne 0) { Write-Error "Updater publish FAILED!"; Exit 1 }
+
 # ─── Verify required binary exists before WiX ────────────────────────────────
 if (-not (Test-Path "$publishAgent\Zepwire_Agent.exe")) {
     Write-Error "Required binary not found after publish: $publishAgent\Zepwire_Agent.exe"
+    Exit 1
+}
+if (-not (Test-Path "$publishAgent\Zepwire_Updater.exe")) {
+    Write-Error "Required binary not found after publish: $publishAgent\Zepwire_Updater.exe"
     Exit 1
 }
 Write-Host "Zepwire_Agent.exe verified." -ForegroundColor Green

@@ -1,9 +1,11 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
@@ -65,9 +67,12 @@ public class LoginController : ControllerBase
 
     public class PublicRegisterRequest
     {
+        [StringLength(256)]
         public string Email { get; set; } = string.Empty;
         public string Password { get; set; } = string.Empty;
+        [StringLength(256)]
         public string Name { get; set; } = string.Empty;
+        [StringLength(256)]
         public string Role { get; set; } = string.Empty;
         public bool IsMsp { get; set; }
     }
@@ -224,17 +229,113 @@ public class LoginController : ControllerBase
                 return BadRequest(string.Join(", ", result.Errors.Select(e => e.Description)));
             }
 
-            await _signInManager.UserManager.ConfirmEmailAsync(newUser, await _signInManager.UserManager.GenerateEmailConfirmationTokenAsync(newUser));
+            // P0-2: do not auto-confirm the email address supplied at public
+            // registration — that would let anyone register with an address
+            // they do not own (email spoofing / account squatting). The
+            // first-user bootstrap account is the exception: there is no
+            // existing account to confirm against and the server would be
+            // unusable if the sole root admin could not sign in, so it stays
+            // confirmed. All other public registrations remain unconfirmed
+            // until the owner proves control via ConfirmEmail below.
+            // NOTE: sign-in enforcement depends on Program.cs configuring
+            // SignIn.RequireConfirmedAccount = true (owned by another agent);
+            // until then unconfirmed users can still sign in, but their
+            // EmailConfirmed flag is now truthful.
+            if (isFirstUser)
+            {
+                await _signInManager.UserManager.ConfirmEmailAsync(newUser, await _signInManager.UserManager.GenerateEmailConfirmationTokenAsync(newUser));
+            }
+            else
+            {
+                await SendEmailConfirmationAsync(newUser);
+            }
         }
 
         return Ok(new 
         { 
             Message = isFirstUser 
                 ? "Root Server Administrator account created successfully. You may now sign in." 
-                : "Account and workspace created successfully.", 
+                : "Account and workspace created successfully. Please check your email to confirm your account before signing in.", 
             organizationId = newOrg.ID,
             isFirstUser = isFirstUser
         });
+    }
+
+    private async Task SendEmailConfirmationAsync(ZepwireUser user)
+    {
+        try
+        {
+            var token = await _signInManager.UserManager.GenerateEmailConfirmationTokenAsync(user);
+            var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+            // Land on the frontend confirm page (served via MapFallbackToFile);
+            // it calls POST /api/Login/ConfirmEmail. The GET API endpoint remains
+            // for direct API clients.
+            var callbackUrl = $"{Request.Scheme}://{Request.Host}/confirm-email?email={Uri.EscapeDataString(user.Email ?? string.Empty)}&token={Uri.EscapeDataString(encodedToken)}";
+            await _emailSender.SendEmailAsync(
+                user.Email ?? string.Empty,
+                "Zepwire Account Confirmation",
+                $"<p>Please confirm your Zepwire account by clicking the following link:</p>" +
+                $"<p><a href=\"{callbackUrl}\">{callbackUrl}</a></p>" +
+                $"<p>If you did not create this account, you can safely ignore this email.</p>",
+                user.OrganizationID);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to send email confirmation for {Email}.", user.Email);
+        }
+    }
+
+    public class ConfirmEmailRequest
+    {
+        [StringLength(256)]
+        public string Email { get; set; } = string.Empty;
+        public string Token { get; set; } = string.Empty;
+    }
+
+    [HttpPost("ConfirmEmail")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> ConfirmEmail([FromBody] ConfirmEmailRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Token))
+        {
+            return BadRequest("Email and token are required.");
+        }
+
+        var user = await _signInManager.UserManager.FindByEmailAsync(request.Email.Trim());
+        if (user == null)
+        {
+            return BadRequest("Invalid or expired confirmation token.");
+        }
+
+        string token;
+        try
+        {
+            token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(request.Token.Trim()));
+        }
+        catch
+        {
+            return BadRequest("Invalid or expired confirmation token.");
+        }
+
+        var result = await _signInManager.UserManager.ConfirmEmailAsync(user, token);
+        if (!result.Succeeded)
+        {
+            return BadRequest("Invalid or expired confirmation token.");
+        }
+
+        return Ok(new { Message = "Email confirmed successfully. You may now sign in." });
+    }
+
+    [HttpGet("ConfirmEmail")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> ConfirmEmailGet(string? email, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(token))
+        {
+            return BadRequest("Email and token are required.");
+        }
+
+        return await ConfirmEmail(new ConfirmEmailRequest { Email = email, Token = token });
     }
 
     [HttpPost("Logout")]
@@ -473,13 +574,18 @@ public class LoginController : ControllerBase
                 verified = await _signInManager.UserManager.VerifyTwoFactorTokenAsync(
                     user, _signInManager.UserManager.Options.Tokens.AuthenticatorTokenProvider, verificationCode);
             }
-            if (!verified && !string.IsNullOrWhiteSpace(dto?.Password))
+            // P1-1: when 2FA is enabled, a password alone must not be enough
+            // to disable it — require a valid authenticator code. Users
+            // without 2FA enabled keep the existing password-only flow.
+            if (!verified && !user.TwoFactorEnabled && !string.IsNullOrWhiteSpace(dto?.Password))
             {
                 verified = await _signInManager.UserManager.CheckPasswordAsync(user, dto.Password);
             }
             if (!verified)
             {
-                return BadRequest("Current password or valid authenticator verification code is required to disable two-factor authentication.");
+                return BadRequest(user.TwoFactorEnabled
+                    ? "A valid authenticator verification code is required to disable two-factor authentication."
+                    : "Current password or valid authenticator verification code is required to disable two-factor authentication.");
             }
 
             await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, false);
@@ -493,9 +599,34 @@ public class LoginController : ControllerBase
     public async Task<IActionResult> TwoFactorSignIn([FromBody] TwoFactorCodeDto dto)
     {
         var code = dto.Code.Replace(" ", string.Empty).Replace("-", string.Empty);
+
+        // P1-1: TOTP replay prevention. Identity's authenticator sign-in
+        // accepts the same code for the whole timestep window (and the
+        // adjacent window), so without a cache the same code can be reused
+        // repeatedly. Reject a code already consumed for this user.
+        // Limitation: check-then-set is not atomic across concurrent
+        // requests, so two simultaneous submissions of the same code could
+        // both pass the pre-check; the post-success cache write still
+        // blocks any later replay. A fully atomic guard would need a
+        // distributed lock / DB column (migration) — out of scope here.
+        var userId = await GetTwoFactorUserIdAsync();
+        var replayKey = string.IsNullOrEmpty(userId) ? null : TwoFactorReplayCacheKey(userId, code);
+        if (replayKey != null && await _cache.GetStringAsync(replayKey) != null)
+        {
+            _logger.LogWarning("Rejected replayed 2FA code for user {UserId}.", userId);
+            return BadRequest("Invalid 2FA code.");
+        }
+
         var result = await _signInManager.TwoFactorAuthenticatorSignInAsync(code, false, false);
         if (result.Succeeded)
         {
+            if (replayKey != null)
+            {
+                await _cache.SetStringAsync(replayKey, "1", new DistributedCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(3)
+                });
+            }
             _logger.LogInformation("2FA sign in successful.");
             return Ok();
         }
@@ -504,6 +635,25 @@ public class LoginController : ControllerBase
             return Unauthorized("Account is locked.");
         }
         return BadRequest("Invalid 2FA code.");
+    }
+
+    private async Task<string?> GetTwoFactorUserIdAsync()
+    {
+        try
+        {
+            var user = await _signInManager.GetTwoFactorAuthenticationUserAsync();
+            return user?.Id;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string TwoFactorReplayCacheKey(string userId, string code)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{userId}:{code}"));
+        return $"2fa-replay:{Convert.ToHexString(hash)}";
     }
 
     private string FormatKey(string unformattedKey)

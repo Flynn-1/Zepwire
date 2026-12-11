@@ -188,6 +188,23 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public override async Task OnConnectedAsync()
     {
+        // AgentHub uses header/query tokens that browsers cannot set cross-origin;
+        // only reject a present Origin that is not same-origin (absent Origin = non-browser client).
+        var originHttpContext = Context.GetHttpContext();
+        var origin = originHttpContext?.Request.Headers.Origin.FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(origin))
+        {
+            var host = originHttpContext!.Request.Host.Host;
+            if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri) ||
+                string.IsNullOrEmpty(host) ||
+                !string.Equals(originUri.Host, host, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("Rejecting AgentHub connection {ConnectionId} with untrusted Origin.", Context.ConnectionId);
+                Context.Abort();
+                return;
+            }
+        }
+
         _logger.LogInformation("SignalR Connection established for connection ID: {ConnectionId}", Context.ConnectionId);
         
         var httpContext = Context.GetHttpContext();

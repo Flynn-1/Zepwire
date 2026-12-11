@@ -6,6 +6,7 @@ using Zepwire.Server.Auth;
 using Zepwire.Server.Extensions;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Dtos;
+using System.Net;
 using System.Text;
 
 namespace Zepwire.Server.API;
@@ -184,14 +185,14 @@ public class ScriptResultsController : ControllerBase
                 {
                     await _emailSender.SendEmailAsync(savedScript.SendErrorEmailTo,
                         "Script Run Alert",
-                        $"An alert was triggered while running script {savedScript.Name} on device {device.DeviceName}. <br /><br />" +
-                            $"Device ID: {device.ID} <br /> " +
-                            $"Device Name: {device.DeviceName} <br /> " +
-                            $"Device Alias: {device.Alias} <br /> " +
-                            $"Device Group (if any): {device.DeviceGroup?.Name} <br /> " +
+                        $"An alert was triggered while running script {WebUtility.HtmlEncode(savedScript.Name)} on device {WebUtility.HtmlEncode(device.DeviceName)}. <br /><br />" +
+                            $"Device ID: {WebUtility.HtmlEncode(device.ID)} <br /> " +
+                            $"Device Name: {WebUtility.HtmlEncode(device.DeviceName)} <br /> " +
+                            $"Device Alias: {WebUtility.HtmlEncode(device.Alias)} <br /> " +
+                            $"Device Group (if any): {WebUtility.HtmlEncode(device.DeviceGroup?.Name)} <br /> " +
 
                             $"Error Output: <br /> <br /> " +
-                            $"{string.Join("<br /> <br />", errorOut)}");
+                            $"{string.Join("<br /> <br />", errorOut.Select(WebUtility.HtmlEncode))}");
                 }
             }
         }

@@ -169,6 +169,74 @@ public class LoginControllerTests
         Assert.IsNotNull(created, "User should be created when registration is enabled.");
         Assert.IsFalse(created.IsServerAdmin, "Self-registration must never grant server-admin privileges.");
         Assert.IsFalse(created.IsAdministrator, "Self-registration must never grant administrator privileges.");
+        // P0-2: public registration must not auto-confirm the email address.
+        Assert.IsFalse(created.EmailConfirmed, "Public registration must not auto-confirm the email address.");
+    }
+
+    [TestMethod]
+    public async Task ConfirmEmail_ValidToken_ConfirmsEmail()
+    {
+        var user = await _userManager.FindByNameAsync(_testData.Org1Admin1.UserName!);
+        Assert.IsNotNull(user);
+        user.Email = user.UserName;
+        user.EmailConfirmed = false;
+        await _userManager.UpdateAsync(user);
+
+        var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+        var encoded = Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode(System.Text.Encoding.UTF8.GetBytes(token));
+
+        var result = await _controller.ConfirmEmail(new LoginController.ConfirmEmailRequest
+        {
+            Email = user.Email!,
+            Token = encoded
+        }) as OkObjectResult;
+
+        Assert.IsNotNull(result);
+        var updated = await _userManager.FindByNameAsync(user.UserName!);
+        Assert.IsTrue(updated!.EmailConfirmed);
+    }
+
+    [TestMethod]
+    public async Task ConfirmEmail_InvalidToken_ReturnsBadRequest()
+    {
+        var result = await _controller.ConfirmEmail(new LoginController.ConfirmEmailRequest
+        {
+            Email = _testData.Org1Admin1.UserName!,
+            Token = "not-a-valid-token"
+        }) as ObjectResult;
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task TwoFactorDisable_PasswordOnly_WhenTwoFactorEnabled_ReturnsBadRequest()
+    {
+        // Arrange: user with 2FA enabled; global + org Require2FA off so the
+        // policy block does not mask the password-only rejection.
+        var dataService = IoCActivator.ServiceProvider.GetRequiredService<IDataService>();
+        var settings = await dataService.GetSettings();
+        settings.Require2FA = false;
+        await dataService.SaveSettings(settings);
+        await dataService.SaveOrganizationConfig(_testData.Org1Id, new Zepwire.Shared.Models.OrganizationConfig { Require2FA = false });
+
+        var user = await _userManager.FindByNameAsync(_testData.Org1Admin1.UserName!);
+        Assert.IsNotNull(user);
+        Assert.IsTrue(user.TwoFactorEnabled);
+
+        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity(new Claim[] { new Claim(ClaimTypes.Name, user.UserName!) }, "mock"));
+
+        // Act: correct password but no authenticator code.
+        var result = await _controller.TwoFactorDisable(new LoginController.TwoFactorDisableDto
+        {
+            Password = "Password123!"
+        }) as ObjectResult;
+
+        // Assert
+        Assert.IsNotNull(result);
+        Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+        Assert.IsTrue(result.Value!.ToString()!.Contains("authenticator verification code is required"));
     }
 
     [TestMethod]

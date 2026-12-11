@@ -57,7 +57,7 @@ public class MdmService
             string? topic = null;
 
             // Apple MDM Push Certificates encode the topic as UID=com.apple.mgmt.External.<uuid> or OID 0.9.2342.19200300.100.1.1=...
-            var match = Regex.Match(subject, @"(?:UID|0\.9\.2342\.19200300\.100\.1\.1)=([^,/\s]+)", RegexOptions.IgnoreCase);
+            var match = Regex.Match(subject, @"(?:UID|0\.9\.2342\.19200300\.100\.1\.1)=([^,/\s]+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
             if (match.Success)
             {
                 topic = match.Groups[1].Value.Trim();
@@ -65,7 +65,7 @@ public class MdmService
 
             if (string.IsNullOrEmpty(topic))
             {
-                var cnMatch = Regex.Match(subject, @"CN=APSP:([^,/\s]+)", RegexOptions.IgnoreCase);
+                var cnMatch = Regex.Match(subject, @"CN=APSP:([^,/\s]+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
                 if (cnMatch.Success)
                 {
                     topic = "com.apple.mgmt.External." + cnMatch.Groups[1].Value.Trim();
@@ -74,7 +74,7 @@ public class MdmService
 
             if (string.IsNullOrEmpty(topic))
             {
-                var extMatch = Regex.Match(subject, @"(com\.apple\.mgmt\.[A-Za-z0-9.\-]+)", RegexOptions.IgnoreCase);
+                var extMatch = Regex.Match(subject, @"(com\.apple\.mgmt\.[A-Za-z0-9.\-]+)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
                 if (extMatch.Success)
                 {
                     topic = extMatch.Groups[1].Value.Trim();
@@ -1229,7 +1229,7 @@ public class MdmService
             "real" => double.TryParse(el.Value, out var d) ? d : el.Value,
             "true" => true,
             "false" => false,
-            "data" => Convert.FromBase64String(Regex.Replace(el.Value, @"\s+", "")),
+            "data" => Convert.FromBase64String(Regex.Replace(el.Value, @"\s+", "", RegexOptions.None, TimeSpan.FromSeconds(1))),
             "dict" => ParseDictElement(el),
             "array" => el.Elements().Select(ParseValueElement).ToList(),
             _ => el.Value

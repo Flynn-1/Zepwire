@@ -253,6 +253,23 @@ export const api = {
     return await res.json();
   },
 
+  async confirmEmail(email: string, token: string) {
+    const res = await fetch(`${API_URL}/api/Login/ConfirmEmail`, getFetchOptions('POST', {
+      Email: email,
+      Token: token
+    }));
+
+    if (!res.ok) {
+      await parseErrorResponse(res, 'Invalid or expired confirmation token.');
+    }
+
+    const contentType = res.headers.get('content-type');
+    if (contentType && contentType.includes('application/json')) {
+      return await res.json();
+    }
+    return {};
+  },
+
   async getRegistrationEnabled(): Promise<{ enabled: boolean; allowPublicRegistration: boolean; enableMspFeatures: boolean; messageOfTheDay: string }> {
     try {
       const res = await fetch(`${API_URL}/api/Login/RegistrationEnabled`, getFetchOptions('GET'));

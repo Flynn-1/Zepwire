@@ -2491,7 +2491,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             }
 
             if (string.IsNullOrWhiteSpace(serviceName) ||
-                !System.Text.RegularExpressions.Regex.IsMatch(serviceName, @"^[A-Za-z0-9_.@\- ]+$") ||
+                !System.Text.RegularExpressions.Regex.IsMatch(serviceName, @"^[A-Za-z0-9_.@\- ]+$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)) ||
                 serviceName.TrimStart().StartsWith('-'))
             {
                 throw new ArgumentException("Invalid service name.", nameof(serviceName));
@@ -3489,7 +3489,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                                     {
                                         if (lines[i].Contains("CFBundleShortVersionString") && i + 1 < lines.Length)
                                         {
-                                            var match = System.Text.RegularExpressions.Regex.Match(lines[i + 1], @"<string>(.*?)</string>");
+                                            var match = System.Text.RegularExpressions.Regex.Match(lines[i + 1], @"<string>(.*?)</string>", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
                                             if (match.Success)
                                             {
                                                 version = match.Groups[1].Value;
@@ -3601,7 +3601,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                             msiArgs = msiArgs.Substring("msiexec ".Length);
                         }
 
-                        msiArgs = System.Text.RegularExpressions.Regex.Replace(msiArgs, @"/I(?=\{|\s)", "/X ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        msiArgs = System.Text.RegularExpressions.Regex.Replace(msiArgs, @"/I(?=\{|\s)", "/X ", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
 
                         if (!msiArgs.Contains("/qn", StringComparison.OrdinalIgnoreCase) && !msiArgs.Contains("/qb", StringComparison.OrdinalIgnoreCase) && !msiArgs.Contains("/quiet", StringComparison.OrdinalIgnoreCase))
                         {
@@ -3683,7 +3683,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 {
                     var uStr = uninstallString.Trim();
                     // If formatted as: rm -rf "/Applications/AppName.app"
-                    var rmMatch = System.Text.RegularExpressions.Regex.Match(uStr, @"rm\s+(?:-[a-zA-Z]+\s+)?[""']?([^""'\n\r]+)[""']?");
+                    var rmMatch = System.Text.RegularExpressions.Regex.Match(uStr, @"rm\s+(?:-[a-zA-Z]+\s+)?[""']?([^""'\n\r]+)[""']?", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
                     if (rmMatch.Success)
                     {
                         targetAppPath = rmMatch.Groups[1].Value.Trim();
@@ -4039,7 +4039,7 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
                 try
                 {
                     var text = File.ReadAllText(infoPlist);
-                    var match = System.Text.RegularExpressions.Regex.Match(text, @"<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>");
+                    var match = System.Text.RegularExpressions.Regex.Match(text, @"<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
                     if (match.Success)
                     {
                         bundleId = match.Groups[1].Value.Trim();
@@ -5270,7 +5270,7 @@ pkgutil --forget com.zepwire.agent 2>/dev/null || true
                 if (!string.IsNullOrWhiteSpace(startTime))
                 {
                     st = startTime.Trim();
-                    if (!System.Text.RegularExpressions.Regex.IsMatch(st, @"^\d{2}:\d{2}$"))
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(st, @"^\d{2}:\d{2}$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)))
                     {
                         throw new ArgumentException("Invalid start time format. Expected HH:mm.", nameof(startTime));
                     }
@@ -5965,7 +5965,7 @@ $thermals = Get-CimInstance -Namespace 'root/wmi' -ClassName 'MSAcpi_ThermalZone
             if (OperatingSystem.IsWindows())
             {
                 var cleanDrive = (driveLetter ?? string.Empty).Trim().TrimEnd('\\');
-                if (!System.Text.RegularExpressions.Regex.IsMatch(cleanDrive, @"^[A-Za-z]:?$"))
+                if (!System.Text.RegularExpressions.Regex.IsMatch(cleanDrive, @"^[A-Za-z]:?$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)))
                 {
                     throw new ArgumentException("Invalid drive letter.", nameof(driveLetter));
                 }
@@ -6007,7 +6007,7 @@ $thermals = Get-CimInstance -Namespace 'root/wmi' -ClassName 'MSAcpi_ThermalZone
                             recoveryKey = line.Substring(9).Trim();
                             found = true;
                         }
-                        else if (System.Text.RegularExpressions.Regex.IsMatch(line, @"^\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}$"))
+                        else if (System.Text.RegularExpressions.Regex.IsMatch(line, @"^\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)))
                         {
                             recoveryKey = line;
                             found = true;
@@ -6785,7 +6785,7 @@ $res | ConvertTo-Json -Depth 2 -Compress
     {
         var cleanPatchId = (patchId ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(cleanPatchId) ||
-            !System.Text.RegularExpressions.Regex.IsMatch(cleanPatchId, @"^[A-Za-z0-9][A-Za-z0-9._+\-:/@]*$"))
+            !System.Text.RegularExpressions.Regex.IsMatch(cleanPatchId, @"^[A-Za-z0-9][A-Za-z0-9._+\-:/@]*$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)))
         {
             throw new ArgumentException("Invalid patch identifier.", nameof(patchId));
         }

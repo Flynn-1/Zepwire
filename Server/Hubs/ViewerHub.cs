@@ -635,7 +635,71 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public override async Task OnConnectedAsync()
     {
+        if (!await IsOriginAllowedAsync())
+        {
+            _logger.LogWarning("Rejecting ViewerHub connection {ConnectionId} with untrusted Origin.", Context.ConnectionId);
+            Context.Abort();
+            return;
+        }
+
         await base.OnConnectedAsync();
+    }
+
+    private async Task<bool> IsOriginAllowedAsync()
+    {
+        var httpContext = Context.GetHttpContext();
+        if (httpContext is null)
+        {
+            return true;
+        }
+
+        var origin = httpContext.Request.Headers.Origin.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(origin))
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
+        {
+            return false;
+        }
+
+        var host = httpContext.Request.Host.Host;
+        if (!string.IsNullOrEmpty(host) &&
+            string.Equals(originUri.Host, host, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        try
+        {
+            var settings = await _dataService.GetSettings();
+            foreach (var trusted in settings.TrustedCorsOrigins ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(trusted))
+                {
+                    continue;
+                }
+
+                if (string.Equals(origin.TrimEnd('/'), trusted.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (Uri.TryCreate(trusted, UriKind.Absolute, out var trustedUri) &&
+                    string.Equals(originUri.Host, trustedUri.Host, StringComparison.OrdinalIgnoreCase) &&
+                    originUri.Port == trustedUri.Port)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to load trusted origins for ViewerHub Origin check; falling back to same-origin only.");
+        }
+
+        return false;
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)

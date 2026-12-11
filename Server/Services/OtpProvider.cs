@@ -1,4 +1,6 @@
-﻿using Zepwire.Shared.Helpers;
+﻿using System.Security.Cryptography;
+using System.Text;
+using Zepwire.Shared.Helpers;
 using Microsoft.Extensions.Caching.Distributed;
 
 namespace Zepwire.Server.Services;
@@ -39,7 +41,19 @@ public class OtpProvider : IOtpProvider
     public bool OtpMatchesDevice(string otp, string deviceId)
     {
         var cachedDevice = _cache.GetStringAsync(OtpCacheKey(otp)).GetAwaiter().GetResult();
-        return cachedDevice == deviceId;
+        if (cachedDevice is null || deviceId is null)
+        {
+            return false;
+        }
+
+        var cachedBytes = Encoding.UTF8.GetBytes(cachedDevice);
+        var deviceBytes = Encoding.UTF8.GetBytes(deviceId);
+        if (cachedBytes.Length != deviceBytes.Length)
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(cachedBytes, deviceBytes);
     }
 
     private static string OtpCacheKey(string otp) => $"Zepwire_Otp:{otp}";

@@ -24,8 +24,8 @@ public class PeerToPeerCacheService : BackgroundService, IPeerToPeerCacheService
 {
     private const int Port = 53489;
     private const long ReplayWindowSeconds = 60;
-    private static readonly Regex Sha256HexRegex = new("^[a-fA-F0-9]{64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex NonceHexRegex = new("^[a-fA-F0-9]{16,64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex Sha256HexRegex = new("^[a-fA-F0-9]{64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+    private static readonly Regex NonceHexRegex = new("^[a-fA-F0-9]{16,64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     private readonly IConfigService _configService;
     private readonly ILogger<PeerToPeerCacheService> _logger;

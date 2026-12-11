@@ -25,7 +25,7 @@ public interface IExternalScriptingShell : IDisposable, IScriptingShell
 
 public class ExternalScriptingShell : IExternalScriptingShell
 {
-    private static readonly Regex SafeUnixUsernameRegex = new("^[a-zA-Z0-9._-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex SafeUnixUsernameRegex = new("^[a-zA-Z0-9._-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     private readonly IConfigService _configService;
     private readonly ILogger<ExternalScriptingShell> _logger;

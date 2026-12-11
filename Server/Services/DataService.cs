@@ -12,6 +12,7 @@ using Zepwire.Shared.Entities;
 using Zepwire.Shared.Utilities;
 using Zepwire.Shared.ViewModels;
 using Zepwire.Shared.Services;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Zepwire.Shared.Enums;
@@ -667,12 +668,12 @@ public class DataService : IDataService
             return false;
         }
 
-        userName = userName.Trim().ToLower();
+        userName = userName.Trim().ToLowerInvariant();
 
         var user = dbContext.Users
             .Include(x => x.DeviceGroups)
             .FirstOrDefault(x =>
-                x.UserName!.ToLower() == userName &&
+                x.UserName!.ToLowerInvariant() == userName &&
                 x.OrganizationID == orgId);
 
         if (user == null)
@@ -1746,7 +1747,7 @@ public class DataService : IDataService
         var user = await dbContext.Users
             .AsNoTracking()
             .Include(x => x.Organization)
-            .FirstOrDefaultAsync(x => x.UserName!.ToLower() == userName.ToLower());
+            .FirstOrDefaultAsync(x => x.UserName!.ToLowerInvariant() == userName.ToLowerInvariant());
 
         if (user?.Organization is null)
         {
@@ -2057,15 +2058,20 @@ public class DataService : IDataService
         }
 
         using var dbContext = _appDbFactory.GetContext();
-        var normalized = userName.ToLower().Trim();
+        // P2-20: NFKC-normalize before invariant lowercasing so visually
+        // equivalent Unicode spellings (e.g. full-width characters) cannot
+        // bypass or collide with username/email comparisons. The DB-side
+        // ToLowerInvariant() calls below are translated by EF Core; the
+        // stored values are compared after the same invariant lowering.
+        var normalized = userName.Trim().Normalize(NormalizationForm.FormKC).ToLowerInvariant();
         var user = await dbContext.Users
             .AsNoTracking()
             .Apply(queryBuilder)
             .FirstOrDefaultAsync(x =>
-                (x.UserName != null && x.UserName.ToLower() == normalized) ||
-                (x.NormalizedUserName != null && x.NormalizedUserName.ToLower() == normalized) ||
-                (x.Email != null && x.Email.ToLower() == normalized) ||
-                (x.NormalizedEmail != null && x.NormalizedEmail.ToLower() == normalized) ||
+                (x.UserName != null && x.UserName.ToLowerInvariant() == normalized) ||
+                (x.NormalizedUserName != null && x.NormalizedUserName.ToLowerInvariant() == normalized) ||
+                (x.Email != null && x.Email.ToLowerInvariant() == normalized) ||
+                (x.NormalizedEmail != null && x.NormalizedEmail.ToLowerInvariant() == normalized) ||
                 x.Id == userName);
 
         if (user is null)
@@ -2105,7 +2111,7 @@ public class DataService : IDataService
 
         var invite = await dbContext.InviteLinks
             .FirstOrDefaultAsync(x =>
-                x.InvitedUser!.ToLower() == userName.ToLower() &&
+                x.InvitedUser!.ToLowerInvariant() == userName.ToLowerInvariant() &&
                 x.ID == inviteId);
 
         if (invite is null)

@@ -67,6 +67,30 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     private HashSet<string> ViewerList => SessionInfo.ViewerList;
 
+    private bool IsOriginAllowed()
+    {
+        var httpContext = Context.GetHttpContext();
+        if (httpContext is null)
+        {
+            return true;
+        }
+
+        var origin = httpContext.Request.Headers.Origin.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(origin))
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
+        {
+            return false;
+        }
+
+        var host = httpContext.Request.Host.Host;
+        return !string.IsNullOrEmpty(host) &&
+               string.Equals(originUri.Host, host, StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task DisconnectViewer(string viewerID, bool notifyViewer)
     {
         if (!ViewerList.Contains(viewerID))
@@ -247,6 +271,13 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public override async Task OnConnectedAsync()
     {
+        if (!IsOriginAllowed())
+        {
+            _logger.LogWarning("Rejecting DesktopHub connection {ConnectionId} with untrusted Origin.", Context.ConnectionId);
+            Context.Abort();
+            return;
+        }
+
         // F-08: DesktopHub previously accepted any unauthenticated connection.
         // The desktop component runs alongside the agent on the endpoint, so it
         // authenticates with the same device verification token (passed by the

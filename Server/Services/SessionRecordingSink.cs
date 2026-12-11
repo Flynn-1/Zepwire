@@ -18,13 +18,6 @@ public interface ISessionRecordingSink
 
     Stream GetDecryptedStream(string fullPath, string orgId);
 
-    /// <summary>
-    /// F-11: re-encrypts a legacy v1 (AES-CBC, publicly-derivable key) recording
-    /// into v2 AES-GCM format in place. Returns true when a migration happened,
-    /// false when the file was already v2.
-    /// </summary>
-    Task<bool> MigrateLegacyRecordingAsync(string fullPath, string orgId);
-
     string GetOrgRecordingsDirectory(string orgId);
 }
 
@@ -33,7 +26,6 @@ public class SessionRecordingSink : ISessionRecordingSink
     public const long MaxRecordingBytesPerSession = 536_870_912; // 512 MB cap per session
 
     private static readonly byte[] V2Magic = Encoding.ASCII.GetBytes("ZREC_V2\0"); // 8 bytes
-    private static readonly byte[] LegacyMasterSalt = Encoding.UTF8.GetBytes("Zepwire-Recording-Encryption-Master-Salt-v1");
     private const int MaxFramePlainBytes = 262_144; // 256 KB per GCM frame
     private const int NonceSize = 12;
     private const int TagSize = 16;
@@ -178,14 +170,14 @@ public class SessionRecordingSink : ISessionRecordingSink
                 return new AesGcmRecordingReadStream(fileStream, v2Key);
             }
 
-            // F-11: legacy v1 files are NOT decrypted here. Their key is derived
-            // from the public organization ID with a fixed salt, so anyone with
-            // the org ID can decrypt them. Run MigrateLegacyRecordingAsync to
-            // re-encrypt them into v2 (master-secret-derived) format first.
+            // Legacy v1 files are NOT decrypted here. Their key was derived
+            // from the public organization ID with a fixed salt (no MAC), so
+            // anyone with the org ID could decrypt them. The legacy
+            // decryption/migration path has been removed entirely.
             fileStream.Dispose();
             throw new InvalidDataException(
-                "Legacy (v1) recording format is no longer decryptable in place. " +
-                "Re-encrypt it with MigrateLegacyRecordingAsync (F-11).");
+                "Legacy (v1) recording format is no longer supported. " +
+                "Only v2 (AES-GCM) recordings can be played back.");
         }
         catch
         {
@@ -197,122 +189,6 @@ public class SessionRecordingSink : ISessionRecordingSink
     private byte[] DeriveV2OrgKey(string orgId)
     {
         return _secretProtection.DeriveSubkey($"zepwire:recording:aes256gcm:v2:{orgId}");
-    }
-
-    private static byte[] DeriveLegacyOrgKey(string orgId)
-    {
-        var rawKeyBytes = Encoding.UTF8.GetBytes($"Zepwire-Org-Recording-AES256-Secret-{orgId}");
-        using var hmac = new HMACSHA256(LegacyMasterSalt);
-        return hmac.ComputeHash(rawKeyBytes);
-    }
-
-    /// <summary>
-    /// F-11: migrates a legacy v1 recording (AES-256-CBC under a key derivable
-    /// from the public org ID) to v2 AES-GCM framing (key derived from the
-    /// server master secret). Streams through a temp file in the same
-    /// directory and atomically replaces the original. Returns false when the
-    /// file is already v2.
-    /// </summary>
-    public async Task<bool> MigrateLegacyRecordingAsync(string fullPath, string orgId)
-    {
-        if (!File.Exists(fullPath))
-        {
-            throw new FileNotFoundException("Recording file not found.", fullPath);
-        }
-
-        if (fullPath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException("Plain .webm recordings need no migration and are not encrypted recordings.");
-        }
-
-        string tempPath = fullPath + $".migrating-{Guid.NewGuid():N}.tmp";
-        try
-        {
-            // Probe for v2 magic.
-            await using (var probeStream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true))
-            {
-                var probe = new byte[8];
-                int probeRead = await ReadExactAsync(probeStream, probe);
-                if (probeRead == 8 && probe.AsSpan().SequenceEqual(V2Magic))
-                {
-                    return false;
-                }
-            }
-
-            var v2Key = DeriveV2OrgKey(orgId);
-            var legacyKey = DeriveLegacyOrgKey(orgId);
-
-            // Inner scope: source/dest streams must be closed before the
-            // atomic replace (Windows refuses to overwrite an open file).
-            {
-                await using var source = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
-                var iv = new byte[16];
-                if (await ReadExactAsync(source, iv) < 16)
-                {
-                    throw new InvalidDataException("Invalid legacy recording header.");
-                }
-
-                using var legacyAes = Aes.Create();
-                legacyAes.Key = legacyKey;
-                legacyAes.IV = iv;
-                legacyAes.Mode = CipherMode.CBC;
-                legacyAes.Padding = PaddingMode.PKCS7;
-
-                await using var legacyPlain = new CryptoStream(source, legacyAes.CreateDecryptor(), CryptoStreamMode.Read);
-
-                await using var dest = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
-                await dest.WriteAsync(V2Magic);
-
-                using var aesGcm = new AesGcm(v2Key, TagSize);
-                var headerBuf = new byte[4 + NonceSize + TagSize];
-                var plainBuf = new byte[MaxFramePlainBytes];
-                int read;
-                while ((read = await ReadSomeAsync(legacyPlain, plainBuf)) > 0)
-                {
-                    var cipherBuf = new byte[read];
-                    EncryptGcmFrame(aesGcm, plainBuf, 0, read, headerBuf, cipherBuf);
-                    await dest.WriteAsync(headerBuf);
-                    await dest.WriteAsync(cipherBuf);
-                }
-
-                await dest.WriteAsync(new byte[4]);
-                await dest.FlushAsync();
-            }
-
-            File.Move(tempPath, fullPath, overwrite: true);
-            _logger.LogInformation("Migrated legacy recording {File} to v2 format (F-11).", Path.GetFileName(fullPath));
-            return true;
-        }
-        catch
-        {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
-            throw;
-        }
-    }
-
-    private static async Task<int> ReadExactAsync(Stream stream, byte[] buffer)
-    {
-        int total = 0;
-        while (total < buffer.Length)
-        {
-            int n = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total));
-            if (n <= 0) break;
-            total += n;
-        }
-        return total;
-    }
-
-    private static async Task<int> ReadSomeAsync(Stream stream, byte[] buffer)
-    {
-        // Fill as much as possible up to one frame for stable framing.
-        int total = 0;
-        while (total < buffer.Length)
-        {
-            int n = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total));
-            if (n <= 0) break;
-            total += n;
-        }
-        return total;
     }
 
     private static int ReadExact(Stream stream, byte[] buffer, int offset, int count)

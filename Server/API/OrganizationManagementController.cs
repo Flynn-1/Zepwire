@@ -940,9 +940,14 @@ public class OrganizationManagementController : ControllerBase
                 return BadRequest(newInvite.Reason);
             }
 
-            var inviteURL = $"{Request.Scheme}://{Request.Host}/Invite/{newInvite.Value.ID}";
+            var settings = await _dataService.GetSettings();
+            var baseUrl = !string.IsNullOrWhiteSpace(settings.ServerUrl)
+                ? settings.ServerUrl.TrimEnd('/')
+                : $"{Request.Scheme}://{Request.Host}";
+            var inviteURL = $"{baseUrl}/Invite/{newInvite.Value.ID}";
+            var logoUrl = $"{baseUrl}/images/Zepwire_Logo.png";
             var emailResult = await _emailSender.SendEmailAsync(invite.InvitedUser, "Invitation to Organization in Zepwire",
-                        $@"<img src='{Request.Scheme}://{Request.Host}/images/Zepwire_Logo.png'/>
+                        $@"<img src='{HtmlEncoder.Default.Encode(logoUrl)}'/>
                             <br><br>
                             Hello!
                             <br><br>

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Zepwire.Server.Converters;
+using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
 using Zepwire.Shared.Models;
 using System.Text.Json;
@@ -19,10 +20,19 @@ public class AppDb : IdentityDbContext
                 c => c.ToArray());
 
     private readonly IWebHostEnvironment _hostEnv;
+    private readonly ITenantContext _tenantContext;
 
-    public AppDb(IWebHostEnvironment hostEnvironment)
+    // tenantContext is optional so existing factory/design-time construction
+    // (AppDbFactory, provider subclasses, Program.cs startup) compiles
+    // unchanged; those paths get NullTenantContext (unrestricted). The
+    // provider subclasses do not declare this parameter yet, so DI-resolved
+    // contexts also fall back to NullTenantContext for now; threading the
+    // scoped TenantContext through the subclasses is part of the future
+    // middleware follow-up (those files are outside this change's scope).
+    public AppDb(IWebHostEnvironment hostEnvironment, ITenantContext? tenantContext = null)
     {
         _hostEnv = hostEnvironment;
+        _tenantContext = tenantContext ?? NullTenantContext.Instance;
     }
 
     public DbSet<Alert> Alerts { get; set; }
@@ -73,6 +83,46 @@ public class AppDb : IdentityDbContext
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        // Tenant query filters (follow-up #5, replaces the old P2-4 note).
+        // Each tenant-owned entity below is filtered to the ambient tenant:
+        //   e => _tenantContext.CurrentOrganizationId == null
+        //        || e.OrganizationID == _tenantContext.CurrentOrganizationId
+        // Null tenant = unrestricted, which is the current default everywhere:
+        // nothing sets the tenant per-request yet, and factory/design-time
+        // contexts use NullTenantContext. The filters are therefore inert
+        // today (zero behavior change) and become a safety net once
+        // middleware wraps each request in
+        // tenantContext.BeginScope(authenticatedUser.OrganizationID).
+        // Explicit per-query OrganizationID predicates in DataService remain
+        // the primary enforcement until then.
+        //
+        // EF caveat: query filters capture this context instance, and EF
+        // caches the model per context type. This works because TenantContext
+        // is backed by a static AsyncLocal (see TenantContext.cs), so any
+        // captured instance reads the same ambient value; the scoped instance
+        // must still live for the DbContext lifetime (normal DI behavior).
+        // Entities whose OrganizationID is nullable (SavedScript, SharedFile,
+        // SelfServiceApp) simply never match a non-null tenant when null.
+        // ZepwireUser.OrganizationID is non-nullable string in the entity, so
+        // the same comparison applies safely.
+        builder.Entity<Device>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<DeviceGroup>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<Alert>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<SavedScript>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<ScriptRun>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<ScriptSchedule>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<ScriptResult>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<SharedFile>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<ApiToken>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<InviteLink>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<WebhookEndpoint>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<RemediationPolicy>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<SelfServiceApp>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<Activity>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        // ZepwireUser is a TPH subtype of IdentityUser (same table), and EF
+        // only allows a query filter on the hierarchy root, so the filter is
+        // declared on IdentityUser and casts back to reach OrganizationID.
+        builder.Entity<IdentityUser>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || ((ZepwireUser)e).OrganizationID == _tenantContext.CurrentOrganizationId);
         var jsonOptions = JsonSerializerOptions.Default;
 
         base.OnModelCreating(builder);

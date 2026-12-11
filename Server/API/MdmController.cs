@@ -189,6 +189,7 @@ public class MdmController : ControllerBase
     private readonly IExpiringTokenService _expiringTokenService;
     private readonly IDistributedCache _distributedCache;
     private readonly IDataService _dataService;
+    private static readonly System.Text.RegularExpressions.Regex SafeUserNameRegex = new(@"^[a-zA-Z0-9_.-]{1,64}$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
 
     public MdmController(
         IAppDbFactory appDbFactory,
@@ -1025,7 +1026,7 @@ public class MdmController : ControllerBase
         var fullName = (request?.FullName ?? string.Empty).Trim();
         var password = request?.Password ?? string.Empty;
 
-        if (string.IsNullOrWhiteSpace(userName) || !System.Text.RegularExpressions.Regex.IsMatch(userName, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        if (string.IsNullOrWhiteSpace(userName) || !SafeUserNameRegex.IsMatch(userName))
         {
             return BadRequest("Username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
         }
@@ -1059,7 +1060,7 @@ public class MdmController : ControllerBase
         var adminUser = (request?.AdminUser ?? string.Empty).Trim();
         var adminPassword = request?.AdminPassword ?? string.Empty;
 
-        if (string.IsNullOrWhiteSpace(userName) || !System.Text.RegularExpressions.Regex.IsMatch(userName, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        if (string.IsNullOrWhiteSpace(userName) || !SafeUserNameRegex.IsMatch(userName))
         {
             return BadRequest("Username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
         }
@@ -1094,7 +1095,7 @@ public class MdmController : ControllerBase
     public async Task<IActionResult> UpdateLocalUserRole(string udid, [FromBody] MdmUpdateUserRoleRequest request)
     {
         var userName = (request?.UserName ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(userName) || !System.Text.RegularExpressions.Regex.IsMatch(userName, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        if (string.IsNullOrWhiteSpace(userName) || !SafeUserNameRegex.IsMatch(userName))
         {
             return BadRequest("Username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
         }
@@ -1132,7 +1133,7 @@ public class MdmController : ControllerBase
         var newUser = (request?.NewUserName ?? string.Empty).Trim();
         var newFullName = (request?.NewFullName ?? string.Empty).Trim();
 
-        if (string.IsNullOrWhiteSpace(oldUser) || !System.Text.RegularExpressions.Regex.IsMatch(oldUser, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        if (string.IsNullOrWhiteSpace(oldUser) || !SafeUserNameRegex.IsMatch(oldUser))
         {
             return BadRequest("Existing username must be 1–64 valid characters.");
         }
@@ -1140,7 +1141,7 @@ public class MdmController : ControllerBase
         {
             return BadRequest("Cannot rename root account.");
         }
-        if (!string.IsNullOrEmpty(newUser) && !System.Text.RegularExpressions.Regex.IsMatch(newUser, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        if (!string.IsNullOrEmpty(newUser) && !SafeUserNameRegex.IsMatch(newUser))
         {
             return BadRequest("New username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
         }
@@ -1184,7 +1185,7 @@ public class MdmController : ControllerBase
     public async Task<IActionResult> DeleteLocalUser(string udid, [FromBody] MdmDeleteUserRequest request)
     {
         var userName = (request?.UserName ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(userName) || !System.Text.RegularExpressions.Regex.IsMatch(userName, @"^[a-zA-Z0-9_.-]{1,64}$"))
+        if (string.IsNullOrWhiteSpace(userName) || !SafeUserNameRegex.IsMatch(userName))
         {
             return BadRequest("Username must be 1–64 alphanumeric, underscore, dot, or hyphen characters.");
         }

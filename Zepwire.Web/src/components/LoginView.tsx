@@ -325,7 +325,7 @@ export default function LoginView({
       });
       setSuccessMessage(res.message || (isInitialSetup
         ? 'Root Server Administrator created successfully! Please sign in.'
-        : 'Account created successfully! Please sign in.'));
+        : 'Account created successfully! Please check your email to confirm your account before signing in.'));
       addTerminalLine(`[REGISTRATION OK] Account created for ${email}`, 'success');
       setIsInitialSetup(false);
       setMode('login');

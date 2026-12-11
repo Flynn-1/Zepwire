@@ -32,6 +32,7 @@ import DashboardView from './components/DashboardView';
 // Public/Client Views (small, no lazy needed)
 import SupportRequestView from './components/SupportRequestView';
 import AcceptInviteView from './components/AcceptInviteView';
+import ConfirmEmailView from './components/ConfirmEmailView';
 import SelfServicePortalView from './components/SelfServicePortalView';
 
 // CO-1: GDPR / CCPA Compliance
@@ -910,6 +911,25 @@ export default function App() {
       <div className="font-sans min-h-dvh" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
         <PrivacyPolicyView />
       </div>
+    );
+  }
+
+  // Email confirmation (public; accessible without login).
+  // Supports both the hash route (#/confirm-email?...) used by the rest of
+  // the app and the path route (/confirm-email?...) for direct email links.
+  const isConfirmEmailPath =
+    (window.location.pathname === '/confirm-email' || window.location.pathname === '/confirm-email/') &&
+    (urlHash === '' || urlHash === '#');
+  if (urlHash.startsWith('#/confirm-email') || isConfirmEmailPath) {
+    const queryString = urlHash.startsWith('#/confirm-email')
+      ? (urlHash.includes('?') ? urlHash.slice(urlHash.indexOf('?') + 1) : '')
+      : window.location.search.replace(/^\?/, '');
+    const params = new URLSearchParams(queryString);
+    return (
+      <ConfirmEmailView
+        email={params.get('email') || undefined}
+        token={params.get('token') || undefined}
+      />
     );
   }
 

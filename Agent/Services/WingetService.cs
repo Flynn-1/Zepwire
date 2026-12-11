@@ -160,7 +160,7 @@ public class WingetService : IWingetService
                     else
                     {
                         // Fallback regex if header indices couldn't be resolved
-                        var match = Regex.Match(line, @"(?<Name>.+?)\s{2,}(?<Id>[^\s]+)\s{2,}(?<Version>.+?)\s{2,}(?<Available>[^\s]+)\s{2,}(?<Source>[^\s]+)$");
+                        var match = Regex.Match(line, @"(?<Name>.+?)\s{2,}(?<Id>[^\s]+)\s{2,}(?<Version>.+?)\s{2,}(?<Available>[^\s]+)\s{2,}(?<Source>[^\s]+)$", RegexOptions.None, TimeSpan.FromSeconds(1));
                         if (match.Success)
                         {
                             name = match.Groups["Name"].Value.Trim();

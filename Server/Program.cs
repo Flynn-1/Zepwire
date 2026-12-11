@@ -338,6 +338,11 @@ services.AddIdentityCore<ZepwireUser>(options =>
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.AllowedForNewUsers = true;
+
+    // P0-2: Require a confirmed account (e.g. verified email) before sign-in.
+    // Pairs with registration no longer auto-confirming new accounts; existing
+    // unconfirmed users must confirm before they can sign in.
+    options.SignIn.RequireConfirmedAccount = true;
 })
     .AddEntityFrameworkStores<AppDb>()
     .AddSignInManager()
@@ -411,6 +416,13 @@ services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     options.ForwardLimit = 2;
 
+    // P0-3: Only trust X-Forwarded-* headers from explicitly configured proxies.
+    // KnownProxies (settings) and the Docker gateway are added below; when neither
+    // is configured, ForwardedHeadersMiddleware falls back to trusting loopback
+    // only (its built-in default), so local dev keeps working without failing
+    // startup — but see the warning at UseForwardedHeaders() and the LocalOnlyFilter
+    // caveat there. Do not add KnownNetworks ranges here unless a setting exists
+    // for them; an overly broad network would let any host in it spoof client IPs.
     if (IPAddress.TryParse(appOptions?.DockerGatewayIp, out var dockerGatewayIp))
     {
         options.KnownProxies.Add(dockerGatewayIp);
@@ -477,6 +489,18 @@ services.AddMemoryCache();
 
 // Global Kestrel MaxRequestBodySize (30 MB) and FormOptions remain at framework defaults;
 // dedicated upload endpoints apply explicit [RequestSizeLimit] / [RequestFormLimits].
+
+// P1-2 (HTTP/2 Rapid Reset, CVE-2023-44487): cap concurrent HTTP/2 streams per
+// connection so a client cannot open/reset streams at unbounded rate to exhaust
+// the server. On net8.0 the property is Http2Limits.MaxStreamsPerConnection
+// (there is no MaxConcurrentStreams / MaxStreamResetRate on Http2Limits in
+// net8.0 — those names arrived with later Kestrel APIs); it defaults to 100,
+// set explicitly here so the limit is intentional and auditable. All other
+// limits keep their framework defaults.
+builder.WebHost.ConfigureKestrel(serverOptions =>
+{
+    serverOptions.Limits.Http2.MaxStreamsPerConnection = 100;
+});
 
 services.AddRateLimiter(options =>
 {
@@ -618,6 +642,7 @@ services.AddScoped(x => (CircuitHandler)x.GetRequiredService<ICircuitConnection>
 services.AddSingleton<ICircuitManager, CircuitManager>();
 services.AddScoped<IAlertService, AlertService>();
 services.AddScoped<IAuthService, AuthService>();
+services.AddScoped<ITenantContext, TenantContext>();
 services.AddScoped<ISelectedCardsStore, SelectedCardsStore>();
 services.AddScoped<IExpiringTokenService, ExpiringTokenService>();
 services.AddScoped<IScriptScheduleDispatcher, ScriptScheduleDispatcher>();
@@ -763,9 +788,22 @@ app.UseForwardedHeaders();
 if (settings.KnownProxies is not { Count: > 0 } &&
     string.IsNullOrWhiteSpace(appOptions?.DockerGatewayIp))
 {
+    // P0-3: Warn (do not fail startup — local dev must keep working) when no
+    // proxy is explicitly trusted. In this state ForwardedHeadersMiddleware
+    // trusts only loopback proxies by default, so X-Forwarded-For from a real
+    // reverse proxy is ignored and client-IP attribution reflects the direct
+    // connection. Configure KnownProxies (or DockerGatewayIp) behind a proxy.
+    //
+    // Caveat for LocalOnlyFilter: it checks Connection.RemoteIpAddress for
+    // loopback. Behind a loopback reverse proxy (e.g. nginx on the same host),
+    // RemoteIpAddress is loopback for every proxied request, so LocalOnlyFilter
+    // would admit remote clients via that proxy. Only expose LocalOnlyFilter
+    // endpoints directly / on loopback, or ensure the proxy itself restricts them.
     app.Logger.LogWarning(
-        "ForwardedHeaders is enabled but no known proxies are configured. " +
-        "Client IP attribution (rate limiting, bans, audit logs) will only reflect the direct connection.");
+        "ForwardedHeaders is enabled but no known proxies are configured (KnownProxies/DockerGatewayIp unset). " +
+        "X-Forwarded-For/Proto will only be trusted from loopback; behind a reverse proxy, " +
+        "client IP attribution (rate limiting, bans, audit logs) will only reflect the direct connection. " +
+        "Configure KnownProxies or DockerGatewayIp for proxied deployments.");
 }
 
 // Meaningful 413 Payload Too Large error response
@@ -937,6 +975,20 @@ ConfigureStaticFiles();
 
 app.UseRouting();
 
+// P1-4: API responses must not be stored by shared/intermediary caches.
+// Set before next() so endpoints execute afterwards; only set when no
+// Cache-Control is already present so explicit endpoint values win.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api") &&
+        !context.Response.Headers.ContainsKey("Cache-Control"))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
+
+    await next();
+});
+
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
@@ -1048,7 +1100,18 @@ void ConfigureStaticFiles()
     app.UseStaticFiles(new StaticFileOptions()
     {
         ContentTypeProvider = provider,
-        ServeUnknownFileTypes = false
+        ServeUnknownFileTypes = false,
+        // P1-4: Vite emits content-hashed assets under /assets/ — cache them
+        // immutably for a year. Everything else (index.html, Viewer.html, etc.)
+        // must revalidate so deploys take effect immediately.
+        OnPrepareResponse = context =>
+        {
+            var path = context.Context.Request.Path.Value ?? string.Empty;
+            context.Context.Response.Headers.CacheControl =
+                path.StartsWith("/assets/", StringComparison.OrdinalIgnoreCase)
+                    ? "public, max-age=31536000, immutable"
+                    : "no-cache";
+        }
     });
 
     // Needed for Let's Encrypt.
@@ -1058,7 +1121,9 @@ void ConfigureStaticFiles()
         {
             FileProvider = new PhysicalFileProvider(Path.Combine(app.Environment.ContentRootPath, @".well-known")),
             RequestPath = new PathString("/.well-known"),
-            ServeUnknownFileTypes = true
+            ServeUnknownFileTypes = true,
+            OnPrepareResponse = context =>
+                context.Context.Response.Headers.CacheControl = "no-cache"
         });
     }
 }

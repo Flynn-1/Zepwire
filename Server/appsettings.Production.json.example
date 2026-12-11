@@ -75,7 +75,15 @@ MULTI-INSTANCE / HORIZONTAL SCALE-OUT:
 
   KnownProxies (Settings page): list LB/proxy IPs so ForwardedHeaders and
   rate limiting attribute the correct client IP.  In docker-compose, also
-  set ApplicationOptions__DockerGatewayIp.
+  set ApplicationOptions__DockerGatewayIp. If neither is set, only loopback
+  proxies are trusted and a startup warning is logged; behind a loopback
+  reverse proxy every client appears as loopback, which also affects
+  LocalOnlyFilter endpoints — restrict those at the proxy or expose them
+  only on loopback.
+
+  ServerUrl (Settings page): set to your public base URL (e.g.
+  https://YOUR_DOMAIN.COM). Invite and email-confirmation links prefer this
+  over the request Host header, preventing host-header injection into emails.
 
   Persisted state that MUST be shared across instances:
     - PostgreSQL/SQL Server database (NOT local SQLite files)

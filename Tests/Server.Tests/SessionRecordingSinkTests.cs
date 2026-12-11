@@ -11,9 +11,10 @@ using Zepwire.Server.Services;
 
 namespace Zepwire.Server.Tests;
 
-// F-11: legacy v1 recordings (AES-CBC, key derived from the public org ID with
-// a fixed salt) must no longer be decryptable in place; they must be migrated
-// to v2 (master-secret-derived AES-GCM) first.
+// Legacy v1 recordings (AES-CBC, key derived from the public org ID with
+// a fixed salt, no MAC) are no longer supported: the legacy decryption /
+// migration path was removed entirely. Only v2 (master-secret-derived
+// AES-GCM) recordings can be written and played back.
 [TestClass]
 public class SessionRecordingSinkTests
 {
@@ -39,30 +40,39 @@ public class SessionRecordingSinkTests
         return new SessionRecordingSink(Mock.Of<ILogger<SessionRecordingSink>>(), secretProtection);
     }
 
-    private static byte[] DeriveLegacyOrgKey(string orgId)
-    {
-        var salt = Encoding.UTF8.GetBytes("Zepwire-Recording-Encryption-Master-Salt-v1");
-        var raw = Encoding.UTF8.GetBytes($"Zepwire-Org-Recording-AES256-Secret-{orgId}");
-        using var hmac = new HMACSHA256(salt);
-        return hmac.ComputeHash(raw);
-    }
-
-    private string WriteLegacyFile(string orgId, byte[] plaintext)
+    private string WriteNonV2File(byte[] contents)
     {
         var path = Path.Combine(_tempDir, "legacy.webm.enc");
-        var iv = RandomNumberGenerator.GetBytes(16);
-        using var aes = Aes.Create();
-        aes.Key = DeriveLegacyOrgKey(orgId);
-        aes.IV = iv;
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.PKCS7;
-
-        using var fs = new FileStream(path, FileMode.Create, FileAccess.Write);
-        fs.Write(iv, 0, iv.Length);
-        using var crypto = new CryptoStream(fs, aes.CreateEncryptor(), CryptoStreamMode.Write);
-        crypto.Write(plaintext, 0, plaintext.Length);
-        crypto.FlushFinalBlock();
+        File.WriteAllBytes(path, contents);
         return path;
+    }
+
+    private static async System.Collections.Generic.IAsyncEnumerable<byte[]> StreamOf(byte[] payload)
+    {
+        await Task.Yield();
+        yield return payload;
+    }
+
+    private async Task<string> SinkV2Recording(SessionRecordingSink sink, string orgId, byte[] plaintext)
+    {
+        var orgDir = sink.GetOrgRecordingsDirectory(orgId);
+        if (Directory.Exists(orgDir))
+        {
+            Directory.Delete(orgDir, recursive: true);
+        }
+
+        var session = new Zepwire.Server.Models.RemoteControlSession
+        {
+            OrganizationId = orgId,
+            MachineName = "test-device",
+            RequesterUserName = "tester",
+            UnattendedSessionId = Guid.NewGuid(),
+        };
+        await sink.SinkWebmStream(StreamOf(plaintext), session);
+
+        var files = Directory.GetFiles(orgDir, "*.webm.enc", SearchOption.AllDirectories);
+        Assert.AreEqual(1, files.Length, "Expected exactly one v2 recording file to be written.");
+        return files[0];
     }
 
     private static byte[] ReadAll(Stream stream)
@@ -73,38 +83,39 @@ public class SessionRecordingSinkTests
     }
 
     [TestMethod]
-    public async Task LegacyRecording_RefusedUntilMigrated_ThenPlaysAsV2()
+    public void LegacyRecording_IsRefused()
     {
         var sink = CreateSink();
         var orgId = "org-test-11";
-        var plaintext = Encoding.UTF8.GetBytes("fake-webm-payload-for-recording-migration-test-0123456789");
-        var path = WriteLegacyFile(orgId, plaintext);
+        // A non-v2 file (e.g. a legacy v1 recording) must be refused outright;
+        // there is no legacy CBC decryption/migration path anymore.
+        var path = WriteNonV2File(RandomNumberGenerator.GetBytes(64));
 
-        // Legacy format must be refused in place.
         Assert.ThrowsException<InvalidDataException>(() => sink.GetDecryptedStream(path, orgId));
+    }
 
-        // Migrate (twice: second call must be a no-op returning false).
-        Assert.IsTrue(await sink.MigrateLegacyRecordingAsync(path, orgId));
-        Assert.IsFalse(await sink.MigrateLegacyRecordingAsync(path, orgId));
+    [TestMethod]
+    public async Task V2Recording_RoundTrips()
+    {
+        var sink = CreateSink();
+        var orgId = "org-test-11";
+        var plaintext = Encoding.UTF8.GetBytes("fake-webm-payload-for-recording-test-0123456789");
+        var path = await SinkV2Recording(sink, orgId, plaintext);
 
-        // Playback now returns the original plaintext via the v2 path.
         using var stream = sink.GetDecryptedStream(path, orgId);
         var roundTripped = ReadAll(stream);
         CollectionAssert.AreEqual(plaintext, roundTripped);
     }
 
     [TestMethod]
-    public async Task MigrateLegacyRecording_WrongOrg_DoesNotProduceValidPlayback()
+    public async Task V2Recording_WrongOrg_DoesNotProduceValidPlayback()
     {
         var sink = CreateSink();
         var plaintext = Encoding.UTF8.GetBytes("payload-bound-to-org-a-recording");
-        var path = WriteLegacyFile("org-a", plaintext);
+        var path = await SinkV2Recording(sink, "org-a", plaintext);
 
-        // Migrate correctly under org-a, then attempt playback as org-b:
-        // the v2 key differs, so GCM authentication must fail rather than
-        // return plaintext.
-        Assert.IsTrue(await sink.MigrateLegacyRecordingAsync(path, "org-a"));
-
+        // Playback as org-b: the v2 key differs, so GCM authentication must
+        // fail rather than return plaintext.
         var threw = false;
         try
         {

@@ -21,6 +21,8 @@ public class TestData
         UserName = "org1admin1@test.com",
         IsAdministrator = true,
         IsServerAdmin = true,
+        // F-07: Require2FA now defaults on; fixtures simulate onboarded operators.
+        TwoFactorEnabled = true,
         Organization = new Organization() { OrganizationName = "Org1" },
         UserOptions = new ZepwireUserOptions()
     };
@@ -56,6 +58,7 @@ public class TestData
         UserName = "org2admin1@test.com",
         IsAdministrator = true,
         IsServerAdmin = false,
+        TwoFactorEnabled = true,
         Organization = new Organization() { OrganizationName = "Org2" },
         UserOptions = new ZepwireUserOptions()
     };
@@ -129,6 +132,23 @@ public class TestData
 
         await dataService.CreateUser("org1testuser2@test.com", false, Org1Admin1.OrganizationID);
         Org1User2 = (await dataService.GetUserByName("org1testuser2@test.com")).Value!;
+
+        // F-07: Require2FA defaults on, so the authorization filter blocks
+        // non-enrolled users. Fixtures simulate fully onboarded operators:
+        // mark every created user as 2FA-enabled (directly persisted).
+        {
+            var appDbFactory = IoCActivator.ServiceProvider.GetRequiredService<IAppDbFactory>();
+            using var db = appDbFactory.GetContext();
+            foreach (var u in db.Users)
+            {
+                u.TwoFactorEnabled = true;
+            }
+
+            await db.SaveChangesAsync();
+            Org1Admin2 = (await dataService.GetUserByName("org1admin2@test.com")).Value!;
+            Org1User1 = (await dataService.GetUserByName("org1testuser1@test.com")).Value!;
+            Org1User2 = (await dataService.GetUserByName("org1testuser2@test.com")).Value!;
+        }
 
         var device1 = new DeviceClientDto()
         {

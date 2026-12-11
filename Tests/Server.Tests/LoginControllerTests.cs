@@ -95,11 +95,28 @@ public class LoginControllerTests
         // Assert
         Assert.IsNotNull(result);
         Assert.AreEqual(200, result.StatusCode);
-        
+
         var jsonProp = result.Value?.GetType().GetProperty("name");
         var nameValue = jsonProp?.GetValue(result.Value, null) as string;
 
         Assert.AreEqual("User", nameValue, "Should return generic name for nonexistent user.");
+    }
+
+    // F-09: existing and nonexistent emails must be indistinguishable.
+    [TestMethod]
+    public async Task VerifyResetEmail_ExistingAndNonexistentUsers_AreIndistinguishable()
+    {
+        var existing = await _controller.VerifyResetEmail(_testData.Org1Admin1.UserName!) as OkObjectResult;
+        var nonexistent = await _controller.VerifyResetEmail("definitely-not-an-account@test.com") as OkObjectResult;
+
+        Assert.IsNotNull(existing);
+        Assert.IsNotNull(nonexistent);
+        Assert.AreEqual(existing!.StatusCode, nonexistent!.StatusCode);
+
+        var existingName = existing.Value?.GetType().GetProperty("name")?.GetValue(existing.Value) as string;
+        var nonexistentName = nonexistent.Value?.GetType().GetProperty("name")?.GetValue(nonexistent.Value) as string;
+        Assert.AreEqual(existingName, nonexistentName, "VerifyResetEmail must not leak whether an account exists (F-09).");
+        Assert.AreEqual("User", existingName);
     }
 
     [TestMethod]

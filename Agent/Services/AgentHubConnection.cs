@@ -169,7 +169,24 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     {
                         _logger.LogWarning("Host was set to http with port 5001. Port 5001 is HTTPS on Zepwire Server; automatically switching to https://{Host}:5001", hostUri.Host);
                         host = $"https://{hostUri.Host}:5001";
+                        hostUri = new Uri(host);
                     }
+
+#if !DEBUG
+                    // F-02: the agent channel carries the device verification token
+                    // and full command traffic. In Release builds, refuse plaintext
+                    // HTTP to any non-loopback host. Loopback remains allowed for
+                    // local development/evaluation installs.
+                    if (hostUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                        !hostUri.IsLoopback)
+                    {
+                        _logger.LogError(
+                            "Refusing plaintext HTTP agent connection to non-loopback host {Host}. " +
+                            "Reconfigure the agent/server for HTTPS (e.g. https://{Host}:5001).",
+                            hostUri.Host, hostUri.Host);
+                        continue;
+                    }
+#endif
                 }
 
                 _isServerVerified = false;
@@ -236,10 +253,17 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     _configService.SaveConnectionInfo(_connectionInfo);
                 }
 
+                // F-01: after server-side enrolment the established token is
+                // server-generated; fetch and persist it before verification.
+                await RefreshServerVerificationTokenAsync();
+
                 if (!await VerifyServer())
                 {
                     continue;
                 }
+
+                // F-17: only now (new server verified) persist a staged migration.
+                PersistPendingMigrationIfVerified();
 
                 await SyncP2PConfigAsync();
 
@@ -1869,7 +1893,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
     }
 
-     private async Task<bool> CheckForServerMigration()
+    // F-17: a verified server may announce a migration target via GetServerUrl.
+    // The new host is staged in memory only and persisted AFTER the new server
+    // passes HMAC verification (VerifyServer) on reconnect, so a compromised
+    // or spoofed announcement cannot silently retarget the agent permanently.
+    private string? _pendingMigrationHost;
+
+    private async Task<bool> CheckForServerMigration()
     {
         if (_connectionInfo is null || _hubConnection is null || !_isServerVerified)
         {
@@ -1885,12 +1915,40 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             Uri.TryCreate(_connectionInfo.Host, UriKind.Absolute, out var savedUri) &&
             !string.Equals(serverUri.Host, savedUri.Host, StringComparison.OrdinalIgnoreCase))
         {
-            _connectionInfo.Host = serverUrl.Trim().TrimEnd('/');
-            _configService.SaveConnectionInfo(_connectionInfo);
+            // Never migrate across the loopback boundary (public -> loopback or reverse).
+            if (serverUri.IsLoopback != savedUri.IsLoopback)
+            {
+                _logger.LogError(
+                    "Refusing server migration across loopback boundary: current host {CurrentHost}, announced host {NewHost} (F-17).",
+                    savedUri.Host, serverUri.Host);
+                return false;
+            }
+
+            _pendingMigrationHost = serverUrl.Trim().TrimEnd('/');
+            _logger.LogWarning(
+                "Server migration announced: {CurrentHost} -> {NewHost}. Staging pending verification before persisting (F-17).",
+                savedUri.Host, serverUri.Host);
             await _hubConnection.DisposeAsync();
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// F-17: call after VerifyServer() succeeds on a (possibly migrated)
+    /// connection. Persists any staged migration host.
+    /// </summary>
+    private void PersistPendingMigrationIfVerified()
+    {
+        if (_pendingMigrationHost is null || _connectionInfo is null)
+        {
+            return;
+        }
+
+        _connectionInfo.Host = _pendingMigrationHost;
+        _configService.SaveConnectionInfo(_connectionInfo);
+        _logger.LogInformation("Server migration verified and persisted: host is now {Host} (F-17).", _pendingMigrationHost);
+        _pendingMigrationHost = null;
     }
 
     [MemberNotNull(nameof(_hubConnection))]
@@ -1966,11 +2024,17 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             return;
         }
 
+        // F-01: fetch the server-generated established token (see Connect).
+        await RefreshServerVerificationTokenAsync();
+
         if (!await VerifyServer())
         {
             await Connect();
             return;
         }
+
+        // F-17: persist a staged migration only after verification succeeded.
+        PersistPendingMigrationIfVerified();
 
         await SyncP2PConfigAsync();
         await _updater.CheckForUpdates();
@@ -2150,6 +2214,34 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
     }
 
+    // F-01: after DeviceCameOnline succeeds, the established token is
+    // server-generated. Retrieve it from the authenticated hub session and
+    // persist it so subsequent reconnects (and the HMAC server verification)
+    // use the server-issued secret rather than any locally invented value.
+    private async Task RefreshServerVerificationTokenAsync()
+    {
+        try
+        {
+            if (_hubConnection is null || _connectionInfo is null)
+            {
+                return;
+            }
+
+            var serverToken = await _hubConnection.InvokeAsync<string>("GetServerVerificationToken").ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(serverToken) &&
+                !string.Equals(serverToken, _connectionInfo.ServerVerificationToken, StringComparison.Ordinal))
+            {
+                _connectionInfo.ServerVerificationToken = serverToken;
+                _configService.SaveConnectionInfo(_connectionInfo);
+                _logger.LogInformation("Persisted server-generated verification token for device {DeviceId}.", _connectionInfo.DeviceID);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to retrieve server-generated verification token.");
+        }
+    }
+
     private async Task<bool> VerifyServer()
     {
         if (_connectionInfo is null || _hubConnection is null)
@@ -2159,11 +2251,12 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
         if (string.IsNullOrWhiteSpace(_connectionInfo.ServerVerificationToken))
         {
-            _isServerVerified = true;
-            _connectionInfo.ServerVerificationToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-            await _hubConnection.SendAsync("SetServerVerificationToken", _connectionInfo.ServerVerificationToken).ConfigureAwait(false);
-            _configService.SaveConnectionInfo(_connectionInfo);
-            return true;
+            // F-01: the server generates the established token during enrolment
+            // and the agent must never invent one. If we still have no token
+            // here, enrolment did not complete — fail verification so the
+            // reconnect loop retries DeviceCameOnline with the enrolment secret.
+            _logger.LogWarning("No server verification token available; enrolment incomplete.");
+            return false;
         }
 
         var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();

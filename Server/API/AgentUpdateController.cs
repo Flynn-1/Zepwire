@@ -1,7 +1,10 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
+using Zepwire.Server.Auth;
+using Zepwire.Server.Data;
 using Zepwire.Server.Hubs;
+using RatePolicyNames = Zepwire.Server.RateLimiting.PolicyNames;
 using Zepwire.Server.RateLimiting;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Interfaces;
@@ -19,24 +22,48 @@ public class AgentUpdateController : ControllerBase
     private readonly IDataService _dataService;
     private readonly IWebHostEnvironment _hostEnv;
     private readonly IAgentHubSessionCache _serviceSessionCache;
+    private readonly IAppDbFactory _appDbFactory;
 
     public AgentUpdateController(IWebHostEnvironment hostingEnv,
         IDataService dataService,
         IAgentHubSessionCache serviceSessionCache,
         IHubContext<AgentHub, IAgentHubClient> agentHubContext,
+        IAppDbFactory appDbFactory,
         ILogger<AgentUpdateController> logger)
     {
         _hostEnv = hostingEnv;
         _dataService = dataService;
         _serviceSessionCache = serviceSessionCache;
         _agentHubContext = agentHubContext;
+        _appDbFactory = appDbFactory;
         _logger = logger;
     }
 
+    // F-03: update packages and their hashes are same-channel data; without
+    // authentication anyone could fetch (or, via a MITM, replace) both. Require
+    // a valid enrolled-device verification token in the
+    // X-Device-Verification-Token header.
+    private async Task<ActionResult?> AuthorizeDeviceTokenAsync()
+    {
+        using var db = _appDbFactory.GetContext();
+        if (!await DeviceTokenValidation.IsValidDeviceTokenAsync(db, Request))
+        {
+            _logger.LogWarning("Rejected unauthenticated agent update download from {RemoteIp}.", Request.HttpContext.Connection.RemoteIpAddress);
+            return Unauthorized();
+        }
+
+        return null;
+    }
+
     [HttpGet("[action]/{platform}")]
-    [EnableRateLimiting(PolicyNames.AgentUpdateDownloads)]
+    [EnableRateLimiting(RatePolicyNames.AgentUpdateDownloads)]
     public async Task<ActionResult> DownloadPackage(string platform, [FromQuery] string? deviceId = null)
     {
+        if (await AuthorizeDeviceTokenAsync() is { } unauthorized)
+        {
+            return unauthorized;
+        }
+
         try
         {
             if (!string.IsNullOrWhiteSpace(deviceId) && await CheckForDeviceBanById(deviceId))
@@ -69,9 +96,14 @@ public class AgentUpdateController : ControllerBase
     }
 
     [HttpGet("[action]/{platform}/sha256")]
-    [EnableRateLimiting(PolicyNames.AgentUpdateDownloads)]
+    [EnableRateLimiting(RatePolicyNames.AgentUpdateDownloads)]
     public async Task<ActionResult> DownloadPackageSha256(string platform)
     {
+        if (await AuthorizeDeviceTokenAsync() is { } unauthorized)
+        {
+            return unauthorized;
+        }
+
         if (!TryResolvePackagePath(platform, out var filePath) || !System.IO.File.Exists(filePath))
         {
             return NotFound();
@@ -113,7 +145,7 @@ public class AgentUpdateController : ControllerBase
 
     [HttpGet("[action]/{platform}/{downloadId}")]
     [ActionName("DownloadPackage")]
-    [EnableRateLimiting(PolicyNames.AgentUpdateDownloads)]
+    [EnableRateLimiting(RatePolicyNames.AgentUpdateDownloads)]
     [Obsolete("This method is only for backwards compatibility.  Remove after a few releases.")]
     public async Task<ActionResult> DownloadPackageLegacy(string platform, string downloadId)
     {
@@ -141,3 +173,4 @@ public class AgentUpdateController : ControllerBase
         return false;
     }
 }
+

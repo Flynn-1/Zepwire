@@ -97,6 +97,23 @@ public class SecurityHardeningTests
         Assert.IsFalse(protector.TryVerifySignedToken(signed + "tamper", out _));
     }
 
+    // F-10: a DB-backed SecretProtectionService must fail closed when the
+    // persisted master key cannot be loaded/created, never silently falling
+    // back to a per-process ephemeral key.
+    [TestMethod]
+    public void SecretProtectionService_DbFailure_FailsClosed()
+    {
+        var dp = DataProtectionProvider.Create("Zepwire.SecurityTests.F10");
+        var throwingFactory = new Mock<Zepwire.Server.Data.IAppDbFactory>();
+        throwingFactory
+            .Setup(f => f.GetContext())
+            .Throws(new InvalidOperationException("simulated database outage"));
+
+        var protector = new SecretProtectionService(dp, throwingFactory.Object);
+
+        Assert.ThrowsException<InvalidOperationException>(() => protector.Protect("secret"));
+    }
+
     [TestMethod]
     public async Task SafeOutboundHttpValidator_BlocksLoopbackPrivateLinkLocalAndNonHttp()
     {
@@ -356,7 +373,8 @@ public class SecurityHardeningTests
             new Mock<IEmbeddedServerDataProvider>().Object,
             _dataService,
             new Mock<ILogger<ClientDownloadsController>>().Object,
-            new Mock<IMsiPatcherService>().Object)
+            new Mock<IMsiPatcherService>().Object,
+            new Mock<Zepwire.Server.Data.IAppDbFactory>().Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

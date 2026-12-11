@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Zepwire.Server.Auth;
+using Zepwire.Server.Data;
 using Zepwire.Server.Extensions;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Extensions;
@@ -22,19 +23,37 @@ public class ClientDownloadsController : ControllerBase
     private readonly IWebHostEnvironment _hostEnv;
     private readonly ILogger<ClientDownloadsController> _logger;
     private readonly IMsiPatcherService _msiPatcher;
+    private readonly IAppDbFactory _appDbFactory;
 
     public ClientDownloadsController(
         IWebHostEnvironment hostEnv,
         IEmbeddedServerDataProvider embeddedDataSearcher,
         IDataService dataService,
         ILogger<ClientDownloadsController> logger,
-        IMsiPatcherService msiPatcher)
+        IMsiPatcherService msiPatcher,
+        IAppDbFactory appDbFactory)
     {
         _hostEnv = hostEnv;
         _embeddedDataSearcher = embeddedDataSearcher;
         _dataService = dataService;
         _logger = logger;
         _msiPatcher = msiPatcher;
+        _appDbFactory = appDbFactory;
+    }
+
+    // F-03: the Linux updater fetches its installer script + hash from these
+    // routes and executes the script as root. Require an enrolled-device
+    // token bound to the requested organization.
+    private async Task<IActionResult?> AuthorizeDeviceTokenForOrgAsync(string organizationId)
+    {
+        using var db = _appDbFactory.GetContext();
+        if (!await DeviceTokenValidation.IsValidDeviceTokenAsync(db, Request, organizationId))
+        {
+            _logger.LogWarning("Rejected unauthenticated installer-script request for org {OrgId} from {RemoteIp}.", organizationId, Request.HttpContext.Connection.RemoteIpAddress);
+            return Unauthorized();
+        }
+
+        return null;
     }
 
     [HttpGet("version")]
@@ -144,6 +163,18 @@ public class ClientDownloadsController : ControllerBase
             return errorResult;
         }
 
+        // F-03: script-based Linux installers are executed as root by the
+        // agent updater — require an enrolled-device token for those
+        // platforms. First-install/deployer flows for other platforms are
+        // unchanged (they carry deployment credentials by design).
+        if (platformId is "LinuxInstaller-x64" or "ManjaroInstaller-x64" or "UbuntuInstaller-x64")
+        {
+            if (await AuthorizeDeviceTokenForOrgAsync(normalizedOrgId!) is { } unauthorized)
+            {
+                return unauthorized;
+            }
+        }
+
         return await GetInstallFile(normalizedOrgId!, platformId);
     }
 
@@ -154,6 +185,12 @@ public class ClientDownloadsController : ControllerBase
         if (errorResult != null)
         {
             return errorResult;
+        }
+
+        // F-03: this hash gates root script execution on Linux agents.
+        if (await AuthorizeDeviceTokenForOrgAsync(normalizedOrgId!) is { } unauthorized)
+        {
+            return unauthorized;
         }
 
         if (!await _fileLock.WaitAsync(TimeSpan.FromSeconds(15)))
@@ -810,11 +847,31 @@ public class ClientDownloadsController : ControllerBase
             Uri.TryCreate(settings.ServerUrl.Trim(), UriKind.Absolute, out var configuredUri) &&
             (configuredUri.Scheme == Uri.UriSchemeHttp || configuredUri.Scheme == Uri.UriSchemeHttps))
         {
+            // F-02: an explicitly configured http:// ServerUrl is honoured only
+            // for loopback (dev); remote agents must never be pointed at plaintext.
+            if (configuredUri.Scheme == Uri.UriSchemeHttp && !configuredUri.IsLoopback)
+            {
+                _logger.LogWarning(
+                    "Configured ServerUrl uses plaintext HTTP for a non-loopback host ({Host}); upgrading installer URLs to HTTPS (F-02).",
+                    configuredUri.Host);
+                return $"https://{configuredUri.Authority}";
+            }
+
             return configuredUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
         }
 
+        // F-02: installer URLs default to HTTPS. Request.Scheme is honoured only
+        // for loopback Host headers (local dev behind a terminal proxy).
         var effectiveScheme = settings.ForceClientHttps ? "https" : Request.Scheme;
         var host = Request.Host.Value;
+
+        if (effectiveScheme == Uri.UriSchemeHttp && !IsLoopbackHost(Request.Host.Host))
+        {
+            _logger.LogWarning(
+                "Client download requested over HTTP from non-loopback host {Host} with ForceClientHttps disabled; issuing HTTPS installer URL (F-02).",
+                Request.Host.Value);
+            effectiveScheme = "https";
+        }
 
         if (host.Contains(":3000"))
         {
@@ -830,5 +887,20 @@ public class ClientDownloadsController : ControllerBase
         }
 
         return validatedUri.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+    }
+
+    private static bool IsLoopbackHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return false;
+        }
+
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip);
     }
 }

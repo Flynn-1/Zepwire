@@ -87,6 +87,28 @@ public class AgentHub : Hub<IAgentHubClient>
         return bytesA.Length == bytesB.Length && CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
     }
 
+    private static string HashEnrollmentSecret(string secret)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(secret))).ToLowerInvariant();
+
+    private async Task RecordRefusedEnrollmentAsync(DeviceClientDto device, string reason)
+    {
+        try
+        {
+            var ip = Context?.GetHttpContext()?.Connection?.RemoteIpAddress;
+            if (ip is { IsIPv4MappedToIPv6: true })
+            {
+                ip = ip.MapToIPv4();
+            }
+
+            await _dataService.RecordPendingDeviceRequest(device, $"{ip}", reason);
+        }
+        catch (Exception ex)
+        {
+            // Telemetry only — never let pending-request recording break enrolment.
+            _logger.LogDebug(ex, "Failed to record refused enrolment for claimed device {DeviceId}.", device.ID);
+        }
+    }
+
     // LO-2: In-memory fast path for same-instance completions; distributed cache + Redis pub/sub handles multi-node clusters.
     public static readonly ConcurrentDictionary<string, TaskCompletionSource<string>> ApiScriptCompletions = new();
     public static readonly ConcurrentDictionary<string, TaskCompletionSource<string>> ServiceRequestCompletions = new();
@@ -426,52 +448,80 @@ public class AgentHub : Hub<IAgentHubClient>
             using (var scope = _scopeFactory.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+
+                // F-01: enrolment is keyed strictly by the claimed Device.ID.
+                // Hardware descriptors (serial/name/manufacturer) are
+                // attacker-suppliable and are never used to resolve or adopt
+                // an existing device record.
                 var existingDevice = await db.Devices.FindAsync(device.ID);
 
-                // Also resolve by hardware deduplication (SerialNumber or DeviceName+Manufacturer)
-                // within the target OrganizationID so an attacker cannot bypass token verification
-                // by supplying a new Device.ID.
-                if (existingDevice is null && !string.IsNullOrWhiteSpace(device.OrganizationID))
+                if (existingDevice is null)
                 {
-                    if (!string.IsNullOrWhiteSpace(device.SerialNumber) &&
-                        device.SerialNumber.ToUpper() != "TO BE FILLED BY O.E.M." &&
-                        device.SerialNumber.ToUpper() != "DEFAULT STRING")
-                    {
-                        existingDevice = await db.Devices.FirstOrDefaultAsync(d =>
-                            d.OrganizationID == device.OrganizationID &&
-                            d.SerialNumber == device.SerialNumber);
-                    }
+                    _logger.LogWarning("Rejecting DeviceCameOnline for unknown device {DeviceId}: no pre-provisioned record (enrolment secret required).", device.ID);
+                    await RecordRefusedEnrollmentAsync(device, "Unknown device: no pre-provisioned record. Enrolment secret required.");
+                    return new DeviceRegistrationResult { IsSuccess = false, Reason = "Unknown device. Enrolment secret required." };
+                }
 
-                    if (existingDevice is null && !string.IsNullOrWhiteSpace(device.DeviceName))
+                // 1. Enforce Organization Tenant Isolation: device cannot omit or alter organization
+                if (!string.IsNullOrEmpty(existingDevice.OrganizationID))
+                {
+                    if (string.IsNullOrEmpty(device.OrganizationID) || existingDevice.OrganizationID != device.OrganizationID)
                     {
-                        existingDevice = await db.Devices.FirstOrDefaultAsync(d =>
-                            d.OrganizationID == device.OrganizationID &&
-                            d.DeviceName != null &&
-                            d.DeviceName.ToLower() == device.DeviceName.ToLower() &&
-                            d.Manufacturer == device.Manufacturer);
+                        _logger.LogWarning("Rejecting DeviceCameOnline for device {DeviceId}: Organization mismatch (Existing: {ExistingOrg}, Request: {RequestOrg}).",
+                            device.ID, existingDevice.OrganizationID, device.OrganizationID);
+                        await RecordRefusedEnrollmentAsync(device, "Organization mismatch.");
+                        return new DeviceRegistrationResult { IsSuccess = false, Reason = "Organization mismatch." };
                     }
                 }
 
-                if (existingDevice != null)
+                // Pin the DTO to the stored org so update paths can never be
+                // influenced by caller-supplied organization values.
+                if (!string.IsNullOrEmpty(existingDevice.OrganizationID))
                 {
-                    // 1. Enforce Organization Tenant Isolation: device cannot omit or alter organization
-                    if (!string.IsNullOrEmpty(existingDevice.OrganizationID))
-                    {
-                        if (string.IsNullOrEmpty(device.OrganizationID) || existingDevice.OrganizationID != device.OrganizationID)
-                        {
-                            _logger.LogWarning("Rejecting DeviceCameOnline for device {DeviceId}: Organization mismatch (Existing: {ExistingOrg}, Request: {RequestOrg}).",
-                                device.ID, existingDevice.OrganizationID, device.OrganizationID);
-                            return new DeviceRegistrationResult { IsSuccess = false, Reason = "Organization mismatch." };
-                        }
-                    }
+                    device.OrganizationID = existingDevice.OrganizationID;
+                }
 
-                    // 2. Enforce Device Verification Token: always validate possession of secret token
-                    // (rejects null/empty stored tokens as well as empty or mismatched provided tokens).
+                if (!string.IsNullOrEmpty(existingDevice.ServerVerificationToken))
+                {
+                    // 2a. Established device: constant-time token check (unchanged).
                     if (!FixedTimeTokenEquals(existingDevice.ServerVerificationToken, verificationToken))
                     {
                         _logger.LogWarning("Rejecting DeviceCameOnline for device {DeviceId}: Invalid verification token.", device.ID);
+                        await RecordRefusedEnrollmentAsync(device, "Invalid verification token.");
                         return new DeviceRegistrationResult { IsSuccess = false, Reason = "Invalid device verification token." };
                     }
+                }
+                else if (!string.IsNullOrEmpty(existingDevice.EnrollmentSecretHash) &&
+                         FixedTimeTokenEquals(existingDevice.EnrollmentSecretHash, HashEnrollmentSecret(verificationToken)))
+                {
+                    // 2b. Pre-provisioned device proving possession of its one-time
+                    // enrolment secret. The established token is generated
+                    // server-side — caller-supplied token material is never adopted.
+                    existingDevice.ServerVerificationToken =
+                        Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+                    existingDevice.EnrollmentSecretHash = null;
+                    existingDevice.EnrollmentGraceUntil = null;
+                    await db.SaveChangesAsync();
+                    _logger.LogInformation("Device {DeviceId} completed proof-of-possession enrolment.", device.ID);
+                }
+                else if (existingDevice.EnrollmentGraceUntil.HasValue &&
+                         existingDevice.EnrollmentGraceUntil.Value > DateTimeOffset.UtcNow &&
+                         !string.IsNullOrWhiteSpace(verificationToken))
+                {
+                    // 2c. Legacy token-less device inside the time-boxed grace
+                    // window: accept once and immediately establish a
+                    // server-generated token (F-01 migration path).
+                    existingDevice.ServerVerificationToken =
+                        Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+                    existingDevice.EnrollmentGraceUntil = null;
+                    await db.SaveChangesAsync();
+                    _logger.LogInformation("Legacy device {DeviceId} re-enrolled inside grace window; verification token established server-side.", device.ID);
+                }
+                else
+                {
+                    _logger.LogWarning("Rejecting DeviceCameOnline for device {DeviceId}: no valid enrolment proof.", device.ID);
+                    await RecordRefusedEnrollmentAsync(device, "No valid enrolment proof.");
+                    return new DeviceRegistrationResult { IsSuccess = false, Reason = "Invalid device verification token." };
                 }
             }
 
@@ -1273,26 +1323,14 @@ public class AgentHub : Hub<IAgentHubClient>
         return _messenger.Send(message, requesterConnectionId);
     }
 
+    // F-01: agents must never set the shared verification token. The server
+    // generates it during proof-of-possession enrolment (DeviceCameOnline);
+    // the agent retrieves it via GetServerVerificationToken below. This RPC is
+    // intentionally retained as a no-op so older agents fail soft (they will
+    // still obtain the server-generated token on their next reconnect).
     public void SetServerVerificationToken(string verificationToken)
     {
-        if (!EnsureAuthenticatedDevice() || Device is null || string.IsNullOrWhiteSpace(verificationToken))
-        {
-            return;
-        }
-
-        using (var scope = _scopeFactory.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-            var dev = db.Devices.Find(Device.ID);
-            if (dev != null && !string.IsNullOrEmpty(dev.ServerVerificationToken))
-            {
-                _logger.LogWarning("Attempt to overwrite existing verification token for device {DeviceId}.", Device.ID);
-                return;
-            }
-        }
-
-        Device.ServerVerificationToken = verificationToken;
-        _dataService.SetServerVerificationToken(Device.ID, verificationToken);
+        _logger.LogWarning("Ignoring agent-supplied SetServerVerificationToken; tokens are server-generated (F-01).");
     }
 
     public Task TransferCompleted(string transferId, string requesterId)

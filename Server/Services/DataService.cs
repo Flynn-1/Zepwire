@@ -170,69 +170,23 @@ public class DataService : IDataService
 
         var device = await dbContext.Devices.FindAsync(deviceDto.ID);
 
-        var isNewDevice = false;
-
+        // F-01: device creation is severed from the update path. Unknown device
+        // IDs are refused here; a record may only come into existence through
+        // IssueDeviceEnrollmentSecret (admin-issued one-time secret) or the
+        // legacy-token migration in AgentHub.DeviceCameOnline. Hardware
+        // descriptors (serial/name) are attacker-suppliable and are never used
+        // to adopt or create device records.
         if (device is null)
         {
-            // Re-enrollment check: deduplicate strictly within the target OrganizationID
-            // by SerialNumber or DeviceName+Manufacturer to prevent cross-tenant device hijacking.
-            if (!string.IsNullOrWhiteSpace(deviceDto.OrganizationID))
-            {
-                if (!string.IsNullOrWhiteSpace(deviceDto.SerialNumber) &&
-                    deviceDto.SerialNumber.ToUpper() != "TO BE FILLED BY O.E.M." &&
-                    deviceDto.SerialNumber.ToUpper() != "DEFAULT STRING")
-                {
-                    device = await dbContext.Devices.FirstOrDefaultAsync(d =>
-                        d.OrganizationID == deviceDto.OrganizationID &&
-                        d.SerialNumber == deviceDto.SerialNumber);
-                }
-
-                if (device is null && !string.IsNullOrWhiteSpace(deviceDto.DeviceName))
-                {
-                    device = await dbContext.Devices.FirstOrDefaultAsync(d =>
-                        d.OrganizationID == deviceDto.OrganizationID &&
-                        d.DeviceName != null &&
-                        d.DeviceName.ToLower() == deviceDto.DeviceName.ToLower() &&
-                        d.Manufacturer == deviceDto.Manufacturer);
-                }
-            }
-
-            if (device != null)
-            {
-                if (device.ID != deviceDto.ID)
-                {
-                    // The agent reinstalled and got a new local device ID, but the server already has
-                    // a record for this hardware (matched via SerialNumber or DeviceName+Manufacturer).
-                    // Changing a primary key would require cascade-deleting all related entities
-                    // (DevicePatches, Alerts, ScriptResults, etc.) which is data loss.
-                    //
-                    // Single-tenant strategy: keep the SERVER's stable device ID.
-                    // The agent will re-use the server's identity going forward — the session cache
-                    // and SignalR context are keyed by connection ID, not device ID, so this is safe.
-                    _logger.LogInformation(
-                        "Re-enrollment: device '{DeviceName}' reconnected with new agent ID {AgentId}. " +
-                        "Preserving server device ID {ServerId} to avoid cascade data loss.",
-                        deviceDto.DeviceName, deviceDto.ID, device.ID);
-                }
-                else
-                {
-                    _logger.LogInformation(
-                        "Re-enrolling existing device record {DeviceId} for computer '{DeviceName}'.",
-                        device.ID, deviceDto.DeviceName);
-                }
-            }
-            else
-            {
-                isNewDevice = true;
-                device = new Device
-                {
-                    OrganizationID = deviceDto.OrganizationID,
-                    ID = deviceDto.ID,
-                    ServerVerificationToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
-                };
-                await dbContext.Devices.AddAsync(device);
-            }
+            _logger.LogWarning(
+                "Refusing AddOrUpdateDevice for unknown device ID {DeviceId} ({DeviceName}); no pre-provisioned record exists.",
+                deviceDto.ID, deviceDto.DeviceName);
+            await transaction.RollbackAsync();
+            return Result.Fail<Device>("Unknown device. Enrolment secret required.");
         }
+
+        var isNewDevice = string.IsNullOrWhiteSpace(device.DeviceName) &&
+                          string.IsNullOrWhiteSpace(device.OSDescription);
 
         var pendingSpecChanges = new List<(string Type, string Text, string Status)>();
         var deviceLabel = !string.IsNullOrWhiteSpace(deviceDto.DeviceName)
@@ -347,37 +301,18 @@ public class DataService : IDataService
             device.Platform = "Windows";
         }
 
-        if (string.IsNullOrEmpty(device.OrganizationID) || !await dbContext.Organizations.AnyAsync(x => x.ID == device.OrganizationID))
+        // F-01: the stored organization is authoritative. It is never derived
+        // from the request DTO, and no organization is auto-created here.
+        // Callers (AgentHub) validate the presented org against the stored one
+        // before reaching this update path.
+        if (string.IsNullOrEmpty(device.OrganizationID) ||
+            !await dbContext.Organizations.AnyAsync(x => x.ID == device.OrganizationID))
         {
-            var defaultOrg = await dbContext.Organizations.FirstOrDefaultAsync(x => x.IsDefaultOrganization)
-                             ?? await dbContext.Organizations.FirstOrDefaultAsync();
-            if (defaultOrg != null)
-            {
-                _logger.LogInformation(
-                    "Device {DeviceId} ({DeviceName}) connected with OrganizationID '{OrgId}' which was not found. " +
-                    "Assigning to default organization '{DefaultOrgName}' ({DefaultOrgId}) — single-tenant fallback.",
-                    device.ID, device.DeviceName, deviceDto.OrganizationID,
-                    defaultOrg.OrganizationName, defaultOrg.ID);
-                device.Organization = defaultOrg;
-                device.OrganizationID = defaultOrg.ID;
-            }
-            else
-            {
-                _logger.LogWarning(
-                    "No organization exists yet. Auto-creating 'Default Organization' for device {DeviceId} ({DeviceName}). " +
-                    "This is a one-time bootstrap event.",
-                    device.ID, device.DeviceName);
-                defaultOrg = new Organization
-                {
-                    ID = Guid.NewGuid().ToString(),
-                    OrganizationName = "Default Organization",
-                    IsDefaultOrganization = true
-                };
-                await dbContext.Organizations.AddAsync(defaultOrg);
-                await dbContext.SaveChangesAsync();
-                device.Organization = defaultOrg;
-                device.OrganizationID = defaultOrg.ID;
-            }
+            _logger.LogWarning(
+                "Refusing device update for device {DeviceId}: stored OrganizationID '{OrgId}' does not exist.",
+                device.ID, device.OrganizationID);
+            await transaction.RollbackAsync();
+            return Result.Fail<Device>("Device organization does not exist.");
         }
 
         if (!string.IsNullOrWhiteSpace(device.OrganizationID))
@@ -2440,9 +2375,160 @@ public class DataService : IDataService
         var device = dbContext.Devices.Find(deviceID);
         if (device != null)
         {
+            // Never overwrite an established token: agents must not be able to
+            // rotate the shared secret (F-01). Mirrors AgentHub.SetServerVerificationToken.
+            if (!string.IsNullOrEmpty(device.ServerVerificationToken))
+            {
+                _logger.LogWarning("Refusing to overwrite established verification token for device {DeviceId}.", deviceID);
+                return;
+            }
+
             device.ServerVerificationToken = verificationToken;
             dbContext.SaveChanges();
         }
+    }
+
+    private static string HashEnrollmentSecret(string secret)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret))).ToLowerInvariant();
+
+    public async Task<Result<(Device Device, string EnrollmentSecret)>> IssueDeviceEnrollmentSecret(string deviceId, string organizationId, DateTimeOffset? graceUntil = null)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(organizationId))
+        {
+            return Result.Fail<(Device, string)>("Device ID and organization are required.");
+        }
+
+        var secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var secretHash = HashEnrollmentSecret(secret);
+
+        using var dbContext = _appDbFactory.GetContext();
+        var device = await dbContext.Devices.FindAsync(deviceId);
+        if (device is null)
+        {
+            device = new Device
+            {
+                ID = deviceId,
+                OrganizationID = organizationId,
+                EnrollmentSecretHash = secretHash,
+                EnrollmentGraceUntil = graceUntil
+            };
+            dbContext.Devices.Add(device);
+        }
+        else
+        {
+            if (!string.Equals(device.OrganizationID, organizationId, StringComparison.OrdinalIgnoreCase))
+            {
+                return Result.Fail<(Device, string)>("Device is registered to a different organization.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(device.ServerVerificationToken))
+            {
+                return Result.Fail<(Device, string)>("Device already has an established verification token; enrolment is complete.");
+            }
+
+            device.EnrollmentSecretHash = secretHash;
+            if (graceUntil.HasValue)
+            {
+                device.EnrollmentGraceUntil = graceUntil;
+            }
+        }
+
+        await dbContext.SaveChangesAsync();
+        return Result.Ok((device, secret));
+    }
+
+    public async Task RecordPendingDeviceRequest(DeviceClientDto device, string? sourceIp, string reason)
+    {
+        try
+        {
+            using var dbContext = _appDbFactory.GetContext();
+
+            // Rate-limit: at most one row per (claimed device, source) per 10 minutes;
+            // repeated attempts just bump counters on the existing row (F-01).
+            var windowStart = DateTimeOffset.UtcNow.AddMinutes(-10);
+            var existing = await dbContext.PendingDeviceRequests.FirstOrDefaultAsync(p =>
+                p.Status == "Pending" &&
+                p.ClaimedDeviceID == device.ID &&
+                p.SourceIP == sourceIp &&
+                p.LastSeenAt >= windowStart);
+
+            if (existing is not null)
+            {
+                existing.LastSeenAt = DateTimeOffset.UtcNow;
+                existing.AttemptCount++;
+                await dbContext.SaveChangesAsync();
+                return;
+            }
+
+            dbContext.PendingDeviceRequests.Add(new PendingDeviceRequest
+            {
+                ClaimedDeviceID = device.ID,
+                ClaimedOrganizationID = device.OrganizationID,
+                DeviceName = device.DeviceName,
+                Manufacturer = device.Manufacturer,
+                SerialNumber = device.SerialNumber,
+                Platform = device.Platform,
+                SourceIP = sourceIp,
+                Reason = reason is { Length: > 500 } ? reason[..500] : reason,
+                FirstSeenAt = DateTimeOffset.UtcNow,
+                LastSeenAt = DateTimeOffset.UtcNow,
+                AttemptCount = 1,
+                Status = "Pending"
+            });
+            await dbContext.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            // Telemetry only — never let pending-request bookkeeping fail enrolment.
+            _logger.LogDebug(ex, "Failed to record pending device request for claimed device {DeviceId}.", device.ID);
+        }
+    }
+
+    public async Task<PendingDeviceRequest[]> GetPendingDeviceRequests(string organizationId)
+    {
+        using var dbContext = _appDbFactory.GetContext();
+        return await dbContext.PendingDeviceRequests
+            .Where(p => p.Status == "Pending" && p.ClaimedOrganizationID == organizationId)
+            .OrderByDescending(p => p.LastSeenAt)
+            .ToArrayAsync();
+    }
+
+    public async Task<Result<(Device Device, string EnrollmentSecret)>> ApprovePendingDeviceRequest(string pendingRequestId, string organizationId)
+    {
+        using var dbContext = _appDbFactory.GetContext();
+        var pending = await dbContext.PendingDeviceRequests.FindAsync(pendingRequestId);
+        if (pending is null || pending.Status != "Pending" ||
+            string.IsNullOrWhiteSpace(pending.ClaimedDeviceID) ||
+            string.IsNullOrWhiteSpace(pending.ClaimedOrganizationID) ||
+            !string.Equals(pending.ClaimedOrganizationID, organizationId, StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Fail<(Device, string)>("Pending request not found.");
+        }
+
+        var issued = await IssueDeviceEnrollmentSecret(pending.ClaimedDeviceID, pending.ClaimedOrganizationID);
+        if (!issued.IsSuccess)
+        {
+            return issued;
+        }
+
+        pending.Status = "Approved";
+        await dbContext.SaveChangesAsync();
+        return issued;
+    }
+
+    public async Task<Result> DismissPendingDeviceRequest(string pendingRequestId, string organizationId)
+    {
+        using var dbContext = _appDbFactory.GetContext();
+        var pending = await dbContext.PendingDeviceRequests.FindAsync(pendingRequestId);
+        if (pending is null ||
+            !string.Equals(pending.ClaimedOrganizationID, organizationId, StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Fail("Pending request not found.");
+        }
+
+        pending.Status = "Dismissed";
+        await dbContext.SaveChangesAsync();
+        return Result.Ok();
     }
 
     public async Task<bool> TempPasswordSignIn(string email, string password)
@@ -2739,6 +2825,13 @@ public class DataService : IDataService
         string contentType,
         string organizationId)
     {
+        // Shared files must always be organization-stamped; a null organization
+        // would bypass tenant isolation on download (F-04). Fail closed.
+        if (string.IsNullOrWhiteSpace(organizationId))
+        {
+            throw new ArgumentException("Organization ID is required for shared files.", nameof(organizationId));
+        }
+
         var settings = await GetSettings();
         using var dbContext = _appDbFactory.GetContext();
 

@@ -31,6 +31,95 @@ public class DevicesController : ControllerBase
     }
 
 
+    // F-01: issue a one-time enrolment secret for a device. The plaintext is
+    // returned exactly once to an authorized admin and must be delivered to
+    // the agent via its protected identity store. Only its hash is persisted.
+    [HttpPost("{deviceId}/enrollment-secret")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> IssueEnrollmentSecret(string deviceId)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var result = await _dataService.IssueDeviceEnrollmentSecret(deviceId, orgId);
+        if (!result.IsSuccess)
+        {
+            _logger.LogResult(result);
+            return BadRequest(result.Reason);
+        }
+
+        return Ok(new
+        {
+            deviceId = result.Value.Device.ID,
+            organizationId = result.Value.Device.OrganizationID,
+            enrollmentSecret = result.Value.EnrollmentSecret
+        });
+    }
+
+    // F-01: refused first-connect attempts for technician review.
+    [HttpGet("pending-enrollments")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    public async Task<IEnumerable<PendingDeviceRequest>> GetPendingEnrollments()
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Array.Empty<PendingDeviceRequest>();
+        }
+
+        return await _dataService.GetPendingDeviceRequests(orgId);
+    }
+
+    // F-01: approve a pending first-connect by issuing an enrolment secret for
+    // its claimed device ID + organization (deliver via identity store).
+    [HttpPost("pending-enrollments/{id}/approve")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> ApprovePendingEnrollment(string id)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var result = await _dataService.ApprovePendingDeviceRequest(id, orgId);
+        if (!result.IsSuccess)
+        {
+            _logger.LogResult(result);
+            return BadRequest(result.Reason);
+        }
+
+        return Ok(new
+        {
+            deviceId = result.Value.Device.ID,
+            organizationId = result.Value.Device.OrganizationID,
+            enrollmentSecret = result.Value.EnrollmentSecret
+        });
+    }
+
+    [HttpPost("pending-enrollments/{id}/dismiss")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> DismissPendingEnrollment(string id)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var result = await _dataService.DismissPendingDeviceRequest(id, orgId);
+        if (!result.IsSuccess)
+        {
+            _logger.LogResult(result);
+            return BadRequest(result.Reason);
+        }
+
+        return Ok();
+    }
+
     [HttpPost("force-agent-update")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("deploy")]

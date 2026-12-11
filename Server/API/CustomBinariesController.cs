@@ -140,9 +140,45 @@ public class CustomBinariesController(
         }
 
         var settings = await _dataService.GetSettings();
-        var serverUrl = !string.IsNullOrWhiteSpace(settings.ServerUrl)
-            ? settings.ServerUrl.TrimEnd('/')
-            : $"{(settings.ForceClientHttps ? "https" : Request.Scheme)}://{Request.Host}";
+
+        // F-02: embedded payloads must carry HTTPS for non-loopback hosts.
+        string configuredServerUrl;
+        if (!string.IsNullOrWhiteSpace(settings.ServerUrl) &&
+            Uri.TryCreate(settings.ServerUrl.Trim(), UriKind.Absolute, out var configuredUri) &&
+            configuredUri.Scheme == Uri.UriSchemeHttp && !configuredUri.IsLoopback)
+        {
+            configuredServerUrl = $"https://{configuredUri.Authority}";
+        }
+        else
+        {
+            configuredServerUrl = settings.ServerUrl?.TrimEnd('/') ?? string.Empty;
+        }
+
+        var effectiveScheme = settings.ForceClientHttps ? "https" : Request.Scheme;
+        if (effectiveScheme == Uri.UriSchemeHttp && !IsLoopbackHost(Request.Host.Host))
+        {
+            effectiveScheme = "https";
+        }
+
+        var serverUrl = !string.IsNullOrWhiteSpace(configuredServerUrl)
+            ? configuredServerUrl
+            : $"{effectiveScheme}://{Request.Host}";
+
         return new EmbeddedServerData(new Uri(serverUrl), organizationId);
+    }
+
+    private static bool IsLoopbackHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return false;
+        }
+
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip);
     }
 }

@@ -41,7 +41,7 @@ public class Program
             }
 #endif
 
-#if MACOS || !WINDOWS
+#if MACOS
             if (args.Contains("--mode") || args.Contains("-m"))
             {
                 await Zepwire.Desktop.Mac.Program.Main(args);

@@ -1,4 +1,5 @@
-FROM mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim AS base
+# F-15: version-pinned base (minor.patch preferred; digest pinning in CI is follow-up).
+FROM mcr.microsoft.com/dotnet/aspnet:8.0.28-bookworm-slim AS base
 WORKDIR /app
 EXPOSE 5000
 ENV ASPNETCORE_URLS=http://*:5000

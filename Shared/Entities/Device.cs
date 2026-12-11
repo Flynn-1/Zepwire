@@ -99,6 +99,22 @@ public class Device
     [JsonIgnore]
     public string? ServerVerificationToken { get; set; }
 
+    /// <summary>
+    /// SHA-256 hash (hex) of the one-time enrolment secret an admin issued for
+    /// this device record, or null once consumed / not required. The plaintext
+    /// secret is never stored. New devices must prove possession of the secret
+    /// on first connect (F-01); it is cleared after first successful enrolment.
+    /// </summary>
+    [JsonIgnore]
+    public string? EnrollmentSecretHash { get; set; }
+
+    /// <summary>
+    /// Legacy token-less devices may re-enrol without proof only until this
+    /// instant (F-01 time-boxed grace window). New devices never get one.
+    /// </summary>
+    [JsonIgnore]
+    public DateTimeOffset? EnrollmentGraceUntil { get; set; }
+
     [StringLength(200)]
     [Sortable]
     [Display(Name = "Tags")]

@@ -14,6 +14,20 @@ public interface IDeviceDataService
     Task<Result<DeviceGroup>> AddDeviceGroup(string orgId, DeviceGroup deviceGroup);
     Task<Result> AddDeviceToGroup(string deviceId, string groupId);
     Task<Result<Device>> AddOrUpdateDevice(DeviceClientDto device);
+    /// <summary>
+    /// Issues a one-time enrolment secret for the given device ID + organization
+    /// (creating a token-less placeholder device record if none exists) and
+    /// returns the plaintext secret exactly once. The secret is delivered to
+    /// the agent via its protected identity store; only its SHA-256 hash is
+    /// persisted. Callers must be authorized admins (F-01).
+    /// </summary>
+    Task<Result<(Device Device, string EnrollmentSecret)>> IssueDeviceEnrollmentSecret(string deviceId, string organizationId, DateTimeOffset? graceUntil = null);
+    /// <summary>Records (rate-limited per source IP) a refused first-connect attempt for technician review (F-01).</summary>
+    Task RecordPendingDeviceRequest(DeviceClientDto device, string? sourceIp, string reason);
+    Task<PendingDeviceRequest[]> GetPendingDeviceRequests(string organizationId);
+    /// <summary>Approves a pending request by issuing an enrolment secret for its claimed device ID/org (F-01).</summary>
+    Task<Result<(Device Device, string EnrollmentSecret)>> ApprovePendingDeviceRequest(string pendingRequestId, string organizationId);
+    Task<Result> DismissPendingDeviceRequest(string pendingRequestId, string organizationId);
     Task<Result<Device>> CreateDevice(DeviceSetupOptions options);
     Task<Result> DeleteDeviceGroup(string orgId, string deviceGroupId);
     void DeviceDisconnected(string deviceId);

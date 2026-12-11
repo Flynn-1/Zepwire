@@ -206,6 +206,9 @@ public class RemoteControlController : ControllerBase
        
         var otp = _otpProvider.GetOtp(targetDevice.ID);
 
-        return Ok($"/Viewer?mode=Unattended&sessionId={sessionId}&accessKey={accessKey}&otp={otp}");
+        // F-19: secrets must not travel in the URL query string (server/proxy
+        // logs, browser history). The viewer parses accessKey/otp from the
+        // fragment (#...), which is never sent to the server.
+        return Ok($"/Viewer?mode=Unattended&sessionId={sessionId}#accessKey={Uri.EscapeDataString(accessKey)}&otp={Uri.EscapeDataString(otp)}");
     }
 }

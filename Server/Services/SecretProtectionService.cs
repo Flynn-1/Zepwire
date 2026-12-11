@@ -298,8 +298,21 @@ public sealed class SecretProtectionService : ISecretProtectionService
                 }
                 catch (Exception ex)
                 {
-                    _logger?.LogWarning(ex, "Falling back to ephemeral master key for SecretProtectionService.");
+                    // F-10: fail closed. A DB-backed instance must never silently
+                    // downgrade to a per-process ephemeral key (that would break
+                    // every protected secret/token for other instances and after
+                    // restarts, without any operator signal).
+                    _logger?.LogError(ex, "Failed to load or create the persisted SecretProtection master key; refusing to fall back to an ephemeral key.");
+                    throw new InvalidOperationException(
+                        "SecretProtection master key could not be loaded or created. Check database and DataProtection key-ring availability.",
+                        ex);
                 }
+            }
+            else
+            {
+                // Only the explicit no-database instance (Fallback / unit tests)
+                // may use an ephemeral key, and it must say so loudly.
+                _logger?.LogWarning("SecretProtectionService running without a database factory; using an EPHEMERAL master key (secrets will not survive restart or multi-instance use).");
             }
 
             _cachedMasterKey = RandomNumberGenerator.GetBytes(32);

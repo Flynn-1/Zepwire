@@ -900,6 +900,33 @@ else
 
 if (app.Environment.IsDevelopment() || settings.EnableSwaggerInProduction)
 {
+    if (!app.Environment.IsDevelopment())
+    {
+        // F-14: production Swagger requires an authenticated server-admin session.
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/swagger"))
+            {
+                var dataService = context.RequestServices.GetService<IDataService>();
+                var userName = context.User.Identity?.Name;
+                if (dataService is null || string.IsNullOrWhiteSpace(userName) || context.User.Identity?.IsAuthenticated != true)
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
+
+                var userResult = await dataService.GetUserByName(userName);
+                if (!userResult.IsSuccess || userResult.Value is null || !userResult.Value.IsServerAdmin)
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
+            }
+
+            await next();
+        });
+    }
+
     app.UseSwagger();
     app.UseSwaggerUI();
 }

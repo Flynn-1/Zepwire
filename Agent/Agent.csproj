@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -13,7 +13,7 @@
     <StartupObject>Zepwire.Agent.Program</StartupObject>
     <TargetLatestRuntimePatch>true</TargetLatestRuntimePatch>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-    <Copyright>Copyright © 2026 Zepwire</Copyright>
+    <Copyright>Copyright Â© 2026 Zepwire</Copyright>
     <Description>Background service that maintains a connection to the Zepwire server.  The service is used for remote support and maintenance by this computer's administrators.</Description>
     <Authors>Zepwire</Authors>
     <Product>Zepwire Agent</Product>
@@ -48,6 +48,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(EfCoreVersion)" />
+    <!-- Security: pin transitive SQLite native lib above GHSA-2m69-gcr7-jv3q (2.1.6 vulnerable) -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.50.3" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
@@ -87,4 +89,5 @@
   </ItemGroup>
 
 </Project>
+
 

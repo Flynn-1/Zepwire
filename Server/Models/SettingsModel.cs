@@ -13,8 +13,13 @@ public class SettingsModel
     public string DbProvider { get; set; } = "SQLite";
     public bool EnableRemoteControlRecording { get; set; }
     public bool EnableWindowsEventLog { get; set; }
-    public bool EnforceAttendedAccess { get; set; }
-    public bool ForceClientHttps { get; set; }
+    // F-07: secure defaults for NEW installs/orgs. Existing stored settings
+    // (persisted as JSON) keep their saved values; admins can tighten anytime.
+    public bool EnforceAttendedAccess { get; set; } = true;
+    // F-02/F-07: new installs default to forcing HTTPS in generated client
+    // URLs. Existing installs keep their stored value (settings are persisted
+    // as JSON; this default only applies when no record exists yet).
+    public bool ForceClientHttps { get; set; } = true;
     public List<string> KnownProxies { get; set; } = [];
     public int MaxConcurrentUpdates { get; set; } = 10;
     public int MaxOrganizationCount { get; set; } = 1;
@@ -23,7 +28,7 @@ public class SettingsModel
     public bool RedirectToHttps { get; set; } = true;
     public bool RemoteControlNotifyUser { get; set; } = true;
     public bool RemoteControlRequiresAuthentication { get; set; } = true;
-    public bool Require2FA { get; set; }
+    public bool Require2FA { get; set; } = true;
     public string ServerUrl { get; set; } = string.Empty;
     public bool SmtpCheckCertificateRevocation { get; set; } = true;
     public string SmtpDisplayName { get; set; } = string.Empty;
@@ -35,7 +40,7 @@ public class SettingsModel
     public string SmtpUserName { get; set; } = string.Empty;
     public Theme Theme { get; set; } = Theme.Dark;
     public List<string> TrustedCorsOrigins { get; set; } = [];
-    public bool UseHsts { get; set; }
+    public bool UseHsts { get; set; } = true;
     public bool UseHttpLogging { get; set; }
     public bool EnableSwaggerInProduction { get; set; }
 

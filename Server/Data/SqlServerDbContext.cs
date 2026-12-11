@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Zepwire.Server.Services;
 
 namespace Zepwire.Server.Data;
 
@@ -6,8 +7,8 @@ public class SqlServerDbContext : AppDb
 {
     private readonly IConfiguration _configuration;
 
-    public SqlServerDbContext(IConfiguration configuration, IWebHostEnvironment hostEnv)
-        : base(hostEnv)
+    public SqlServerDbContext(IConfiguration configuration, IWebHostEnvironment hostEnv, ITenantContext? tenantContext = null)
+        : base(hostEnv, tenantContext)
     {
         _configuration = configuration;
     }

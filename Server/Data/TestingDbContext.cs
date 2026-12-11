@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Zepwire.Server.Services;
 
 namespace Zepwire.Server.Data;
 
 public class TestingDbContext : AppDb
 {
-    public TestingDbContext(IWebHostEnvironment hostEnvironment) 
-        : base(hostEnvironment)
+    public TestingDbContext(IWebHostEnvironment hostEnvironment, ITenantContext? tenantContext = null)
+        : base(hostEnvironment, tenantContext)
     {
     }
 

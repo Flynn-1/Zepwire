@@ -18,6 +18,7 @@ using Zepwire.Server.Auth;
 
 using Zepwire.Server.Data;
 using Zepwire.Server.Hubs;
+using Zepwire.Server.Middleware;
 using Zepwire.Server.Models;
 using Zepwire.Server.Options;
 using Zepwire.Server.Services;
@@ -1029,6 +1030,14 @@ app.Use(async (context, next) =>
 app.UseCors("TrustedOriginPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Tenant activation: after authentication (HttpContext.User populated) and
+// routing, before endpoints execute. Wraps the rest of the pipeline in
+// tenantContext.BeginScope(user.OrganizationID) so AppDb query filters
+// restrict to the caller's tenant. Unauthenticated/agent/background paths
+// stay unrestricted (null tenant). See TenantContextMiddleware remarks
+// (incl. the SignalR hub limitation).
+app.UseMiddleware<TenantContextMiddleware>();
 
 app.UseAntiforgery();
 

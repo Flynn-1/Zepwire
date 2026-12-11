@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Net.Http;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -169,14 +170,7 @@ public class SelfServiceIpcService : BackgroundService
         {
             if (OperatingSystem.IsWindows())
             {
-                bool isAdmin = false;
-                pipe.RunAsClient(() =>
-                {
-                    using var identity = WindowsIdentity.GetCurrent();
-                    var principal = new WindowsPrincipal(identity);
-                    isAdmin = principal.IsInRole(WindowsBuiltInRole.Administrator);
-                });
-                return isAdmin;
+                return IsWindowsAdminCaller(pipe);
             }
 
             if (OperatingSystem.IsLinux())
@@ -196,6 +190,19 @@ public class SelfServiceIpcService : BackgroundService
             _logger.LogWarning(ex, "Failed to establish IPC peer privilege; denying privileged action (F-13).");
             return false;
         }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool IsWindowsAdminCaller(NamedPipeServerStream pipe)
+    {
+        bool isAdmin = false;
+        pipe.RunAsClient(() =>
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            var principal = new WindowsPrincipal(identity);
+            isAdmin = principal.IsInRole(WindowsBuiltInRole.Administrator);
+        });
+        return isAdmin;
     }
 
     // Linux: retrieve SO_PEERCRED uid from the pipe socket. .NET's UnixDomainSocket

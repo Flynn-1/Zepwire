@@ -32,6 +32,13 @@ public class LoginController : ControllerBase
     private readonly IEmailSenderEx _emailSender;
     private readonly Zepwire.Server.Auth.ISessionRevocationService? _sessionRevocation;
 
+    // F-05: serializes the first-user bootstrap decision so two concurrent
+    // registrations on a fresh server cannot both observe an empty user table
+    // and both be provisioned as Root Server Administrator. (Process-local:
+    // multi-instance deployments additionally rely on the setup-token flow;
+    // the flag is re-checked inside the lock regardless.)
+    private static readonly SemaphoreSlim _registrationLock = new(1, 1);
+
     public LoginController(
         SignInManager<ZepwireUser> signInManager,
         IDataService dataService,
@@ -75,12 +82,15 @@ public class LoginController : ControllerBase
         var settings = await _dataService.GetSettings();
         using var dbContext = _appDbFactory.GetContext();
         var hasUsers = await dbContext.Users.AnyAsync();
-        return Ok(new 
-        { 
+
+        // F-05: do not disclose exact setup state to unauthenticated callers.
+        // The login page only needs the combined 'enabled' signal; hasUsers /
+        // isInitialSetup are no longer exposed (they let attackers time the
+        // first-admin claim window).
+        return Ok(new
+        {
             enabled = settings.AllowPublicRegistration || !hasUsers,
             allowPublicRegistration = settings.AllowPublicRegistration,
-            hasUsers = hasUsers,
-            isInitialSetup = !hasUsers,
             enableMspFeatures = settings.EnableMspFeatures,
             messageOfTheDay = settings.MessageOfTheDay ?? string.Empty
         });

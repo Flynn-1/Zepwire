@@ -36,3 +36,8 @@ jobs:
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        # Code scanning is not enabled on this (private) repository, so the
+        # upload step fails with a configuration error. Keep the analysis
+        # running (results upload automatically once Code Scanning / GHAS is
+        # enabled in Settings > Security analysis) without failing the check.
+        continue-on-error: true

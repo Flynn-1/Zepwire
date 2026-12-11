@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Zepwire.Server.Services;
 
 namespace Zepwire.Server.Data;
 
@@ -7,8 +8,8 @@ public class PostgreSqlDbContext : AppDb
 {
     private readonly IConfiguration _configuration;
 
-    public PostgreSqlDbContext(IConfiguration configuration, IWebHostEnvironment hostEnv)
-        : base(hostEnv)
+    public PostgreSqlDbContext(IConfiguration configuration, IWebHostEnvironment hostEnv, ITenantContext? tenantContext = null)
+        : base(hostEnv, tenantContext)
     {
         _configuration = configuration;
     }

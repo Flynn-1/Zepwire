@@ -22,13 +22,11 @@ public class AppDb : IdentityDbContext
     private readonly IWebHostEnvironment _hostEnv;
     private readonly ITenantContext _tenantContext;
 
-    // tenantContext is optional so existing factory/design-time construction
-    // (AppDbFactory, provider subclasses, Program.cs startup) compiles
-    // unchanged; those paths get NullTenantContext (unrestricted). The
-    // provider subclasses do not declare this parameter yet, so DI-resolved
-    // contexts also fall back to NullTenantContext for now; threading the
-    // scoped TenantContext through the subclasses is part of the future
-    // middleware follow-up (those files are outside this change's scope).
+    // tenantContext is optional so design-time construction (no DI) compiles
+    // unchanged and gets NullTenantContext (unrestricted). DI-resolved
+    // contexts (AddDbContext<T> via the provider subclasses) and
+    // AppDbFactory-resolved contexts receive the real scoped TenantContext;
+    // TenantContextMiddleware sets its ambient value per request.
     public AppDb(IWebHostEnvironment hostEnvironment, ITenantContext? tenantContext = null)
     {
         _hostEnv = hostEnvironment;
@@ -87,14 +85,13 @@ public class AppDb : IdentityDbContext
         // Each tenant-owned entity below is filtered to the ambient tenant:
         //   e => _tenantContext.CurrentOrganizationId == null
         //        || e.OrganizationID == _tenantContext.CurrentOrganizationId
-        // Null tenant = unrestricted, which is the current default everywhere:
-        // nothing sets the tenant per-request yet, and factory/design-time
-        // contexts use NullTenantContext. The filters are therefore inert
-        // today (zero behavior change) and become a safety net once
-        // middleware wraps each request in
-        // tenantContext.BeginScope(authenticatedUser.OrganizationID).
-        // Explicit per-query OrganizationID predicates in DataService remain
-        // the primary enforcement until then.
+        // Null tenant = unrestricted (background/agent/system paths and
+        // unauthenticated requests). TenantContextMiddleware wraps each
+        // authenticated HTTP request in
+        // tenantContext.BeginScope(user.OrganizationID), so these filters
+        // restrict queries to the caller's tenant as a safety net on top of
+        // the explicit per-query OrganizationID predicates in DataService,
+        // which remain the primary enforcement.
         //
         // EF caveat: query filters capture this context instance, and EF
         // caches the model per context type. This works because TenantContext
@@ -119,6 +116,14 @@ public class AppDb : IdentityDbContext
         builder.Entity<RemediationPolicy>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
         builder.Entity<SelfServiceApp>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
         builder.Entity<Activity>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<MdmConfig>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<MdmDevice>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<MdmCommand>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<MdmPolicyTemplate>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<TeamMember>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        builder.Entity<MaintenanceLog>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationID == _tenantContext.CurrentOrganizationId);
+        // BrandingInfo's tenant property is OrganizationId (not OrganizationID).
+        builder.Entity<BrandingInfo>().HasQueryFilter(e => _tenantContext.CurrentOrganizationId == null || e.OrganizationId == _tenantContext.CurrentOrganizationId);
         // ZepwireUser is a TPH subtype of IdentityUser (same table), and EF
         // only allows a query filter on the hierarchy root, so the filter is
         // declared on IdentityUser and casts back to reach OrganizationID.

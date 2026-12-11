@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using System.IO;
 using System.Linq;
+using Zepwire.Server.Services;
 
 namespace Zepwire.Server.Data;
 
@@ -8,8 +9,8 @@ public class SqliteDbContext : AppDb
 {
     private readonly IConfiguration _configuration;
 
-    public SqliteDbContext(IConfiguration configuration, IWebHostEnvironment hostEnv)
-        : base(hostEnv)
+    public SqliteDbContext(IConfiguration configuration, IWebHostEnvironment hostEnv, ITenantContext? tenantContext = null)
+        : base(hostEnv, tenantContext)
     {
         _configuration = configuration;
     }

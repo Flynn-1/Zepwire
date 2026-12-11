@@ -269,8 +269,14 @@ public class LoginController : ControllerBase
             var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
             // Land on the frontend confirm page (served via MapFallbackToFile);
             // it calls POST /api/Login/ConfirmEmail. The GET API endpoint remains
-            // for direct API clients.
-            var callbackUrl = $"{Request.Scheme}://{Request.Host}/confirm-email?email={Uri.EscapeDataString(user.Email ?? string.Empty)}&token={Uri.EscapeDataString(encodedToken)}";
+            // for direct API clients. Prefer the configured ServerUrl over the
+            // request Host (same pattern as invite emails) so links cannot be
+            // poisoned by a spoofed Host header behind a proxy.
+            var settings = await _dataService.GetSettings();
+            var baseUrl = !string.IsNullOrWhiteSpace(settings.ServerUrl)
+                ? settings.ServerUrl.TrimEnd('/')
+                : $"{Request.Scheme}://{Request.Host}";
+            var callbackUrl = $"{baseUrl}/confirm-email?email={Uri.EscapeDataString(user.Email ?? string.Empty)}&token={Uri.EscapeDataString(encodedToken)}";
             await _emailSender.SendEmailAsync(
                 user.Email ?? string.Empty,
                 "Zepwire Account Confirmation",

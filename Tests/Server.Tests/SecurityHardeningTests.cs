@@ -111,7 +111,7 @@ public class SecurityHardeningTests
 
         var protector = new SecretProtectionService(dp, throwingFactory.Object);
 
-        Assert.ThrowsException<InvalidOperationException>(() => protector.Protect("secret"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => protector.Protect("secret"));
     }
 
     [TestMethod]
@@ -400,7 +400,7 @@ public class SecurityHardeningTests
                 writer.Write("pwned");
             }
 
-            Assert.ThrowsException<InvalidDataException>(() =>
+            Assert.ThrowsExactly<InvalidDataException>(() =>
                 global::Updater.Program.ExtractZipWithBackup(zipPath, extractDir));
             Assert.IsFalse(File.Exists(Path.Combine(tempRoot, "escaped_evil.txt")));
         }

@@ -10,12 +10,12 @@ $stagingDir = "$PSScriptRoot/build_output/deb_staging"
 Write-Host "=== Building Zepwire Agent .deb Package v$version ===" -ForegroundColor Cyan
 
 # 1. Publish Linux binaries if needed
-$agentPublishDir = "$PSScriptRoot/Agent/bin/Release/net8.0/linux-x64/publish"
+$agentPublishDir = "$PSScriptRoot/Agent/bin/Release/net10.0/linux-x64/publish"
 $desktopPublishDir = "$agentPublishDir/Desktop"
 
 if (-not (Test-Path "$agentPublishDir/Zepwire_Agent")) {
     Write-Host "Publishing Agent for linux-x64..." -ForegroundColor Yellow
-    dotnet publish "$PSScriptRoot/Agent/Agent.csproj" -c Release -f net8.0 -r linux-x64 --no-self-contained
+    dotnet publish "$PSScriptRoot/Agent/Agent.csproj" -c Release -f net10.0 -r linux-x64 --no-self-contained
 }
 
 if (-not (Test-Path "$desktopPublishDir/Zepwire_Desktop")) {

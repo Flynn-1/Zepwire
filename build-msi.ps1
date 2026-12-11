@@ -62,7 +62,7 @@ if (-not $hasCandle -or -not $hasLight -or -not $hasHeat) {
 # ─── Publish: Zepwire_Agent.exe (Single unified binary) ──────────────────────
 Write-Host "`nPublishing Zepwire_Agent.exe..." -ForegroundColor Green
 dotnet publish Agent/Agent.csproj `
-    -c Release -r win-x64 -f net8.0-windows `
+    -c Release -r win-x64 -f net10.0-windows `
     -o $publishAgent `
     --self-contained true `
     -p:PublishSingleFile=true `

@@ -85,7 +85,7 @@ build_arch() {
         local PUBLISH_DIR="$BUILD_DIR/agent_publish"
         mkdir -p "$PUBLISH_DIR"
         dotnet publish "$SCRIPT_DIR/Agent/Agent.csproj" \
-            -c Release -f net8.0 -r "osx-${PKG_ARCH_TAG}" \
+            -c Release -f net10.0 -r "osx-${PKG_ARCH_TAG}" \
             -o "$PUBLISH_DIR" \
             --self-contained true \
             -p:PublishSingleFile=true \
@@ -96,7 +96,7 @@ build_arch() {
         local TRAY_PUBLISH_DIR="$BUILD_DIR/tray_publish"
         mkdir -p "$TRAY_PUBLISH_DIR"
         dotnet publish "$SCRIPT_DIR/Desktop.Mac/Desktop.Mac.csproj" \
-            -c Release -f net8.0 -r "osx-${PKG_ARCH_TAG}" \
+            -c Release -f net10.0 -r "osx-${PKG_ARCH_TAG}" \
             -o "$TRAY_PUBLISH_DIR" \
             --self-contained true \
             -p:PublishSingleFile=true \

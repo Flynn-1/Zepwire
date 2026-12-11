@@ -14,13 +14,13 @@
     <!-- WA-5: Centralised package versions — update here to keep all projects in sync. -->
     <PropertyGroup Label="PackageVersions">
       <!-- Entity Framework Core — must match across Server, Agent, and Shared -->
-      <EfCoreVersion>8.0.28</EfCoreVersion>
+      <EfCoreVersion>10.0.16</EfCoreVersion>
 
       <!-- Microsoft.CodeAnalysis — used by Agent for C# scripting -->
-      <CodeAnalysisVersion>4.12.0</CodeAnalysisVersion>
+      <CodeAnalysisVersion>5.12.0</CodeAnalysisVersion>
 
       <!-- PowerShell SDK — used by Agent for PowerShell script execution -->
-      <PowerShellSdkVersion>7.4.7</PowerShellSdkVersion>
+      <PowerShellSdkVersion>7.6.11</PowerShellSdkVersion>
 
       <!-- System.CommandLine — used by Server CLI argument parsing -->
       <!-- Still in RC; pin tightly. Check https://nuget.org/packages/System.CommandLine for updates. -->

@@ -1,4 +1,4 @@
-﻿name: Zepwire Continuous Integration Pipeline
+name: Zepwire Continuous Integration Pipeline
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # CO-4 Â· npm Security Audit (WCAG/GDPR/security compliance gate)
+  # CO-4 · npm Security Audit (WCAG/GDPR/security compliance gate)
   frontend-security-audit:
     name: Frontend Security Audit (npm audit)
     runs-on: ubuntu-latest
@@ -60,7 +60,7 @@ jobs:
           path: Zepwire.Web/npm-audit.json
           retention-days: 30
 
-  # CO-4 Â· .NET Vulnerable Package Scan
+  # CO-4 · .NET Vulnerable Package Scan
   backend-security-audit:
     name: Backend Security Audit (.NET vulnerable packages)
     runs-on: ubuntu-latest
@@ -71,7 +71,7 @@ jobs:
       - name: Setup .NET 8 SDK
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Restore NuGet Packages
         run: dotnet restore Zepwire.sln
@@ -83,7 +83,7 @@ jobs:
             echo "::error::Critical or High severity vulnerable NuGet packages detected!"
             exit 1
           elif grep -q "has the following vulnerable packages" dotnet-vuln.txt; then
-            echo "::warning::Low/Moderate vulnerable NuGet packages detected â€” review dotnet-vuln.txt artifact"
+            echo "::warning::Low/Moderate vulnerable NuGet packages detected — review dotnet-vuln.txt artifact"
           fi
 
       - name: Upload .NET Vulnerability Report
@@ -95,7 +95,7 @@ jobs:
           retention-days: 30
 
   backend-build-test:
-    name: Backend Build & Unit Tests (.NET 8)
+    name: Backend Build & Unit Tests (.NET 10)
     runs-on: ubuntu-latest
 
     steps:
@@ -105,7 +105,7 @@ jobs:
       - name: Setup .NET 8 SDK
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Restore NuGet Packages
         run: |
@@ -122,9 +122,9 @@ jobs:
           dotnet build Updater/Updater.csproj --configuration Release --no-restore
           dotnet build Desktop.UI/Desktop.UI.csproj --configuration Release --no-restore
 
-      # CO-4 Â· Enforce code formatting (no trailing spaces, consistent style)
+      # CO-4 · Enforce code formatting (no trailing spaces, consistent style)
       - name: Check Code Formatting (dotnet format)
-        run: dotnet format Server/Server.csproj --verify-no-changes --severity warn || echo "::warning::Code formatting issues found â€” run dotnet format locally"
+        run: dotnet format Server/Server.csproj --verify-no-changes --severity warn || echo "::warning::Code formatting issues found — run dotnet format locally"
 
       - name: Run Backend Unit Tests (Server)
         run: dotnet test Tests/Server.Tests/Server.Tests.csproj --configuration Release --no-restore --verbosity normal

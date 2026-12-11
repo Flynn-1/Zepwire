@@ -1,6 +1,5 @@
 /* Legacy lint rules disabled for legacy code (pragmatic scoping) */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/no-unused-vars */
  
  
  

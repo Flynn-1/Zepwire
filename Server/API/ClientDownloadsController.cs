@@ -864,6 +864,10 @@ public class ClientDownloadsController : ControllerBase
         // for loopback Host headers (local dev behind a terminal proxy).
         var effectiveScheme = settings.ForceClientHttps ? "https" : Request.Scheme;
         var host = Request.Host.Value;
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            throw new InvalidOperationException("Invalid server host header.");
+        }
 
         if (effectiveScheme == Uri.UriSchemeHttp && !IsLoopbackHost(Request.Host.Host))
         {

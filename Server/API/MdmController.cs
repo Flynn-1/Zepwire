@@ -1677,7 +1677,7 @@ public class MdmController : ControllerBase
             var caPass = _mdmService.SecretProtection.Unprotect(config.IdentityCaPassword);
             if (string.IsNullOrWhiteSpace(caB64)) return false;
 
-            using var caCert = new X509Certificate2(
+            using var caCert = X509CertificateLoader.LoadPkcs12(
                 Convert.FromBase64String(caB64),
                 caPass ?? string.Empty,
                 X509KeyStorageFlags.EphemeralKeySet);

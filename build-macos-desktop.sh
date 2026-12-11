@@ -19,7 +19,7 @@ build_desktop() {
     rm -rf "$PUBLISH_DIR"
     
     dotnet publish "$SCRIPT_DIR/Desktop.Mac/Desktop.Mac.csproj" \
-        -c Release -f net8.0 -r "osx-${PKG_ARCH_TAG}" \
+        -c Release -f net10.0 -r "osx-${PKG_ARCH_TAG}" \
         -o "$PUBLISH_DIR" \
         --self-contained true \
         -p:PublishSingleFile=true \

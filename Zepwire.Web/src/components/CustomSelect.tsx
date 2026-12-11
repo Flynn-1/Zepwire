@@ -1,5 +1,4 @@
 /* Legacy lint rules disabled for legacy code (pragmatic scoping) */
-/* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable react-hooks/purity */
 /* eslint-disable react-hooks/refs */
 

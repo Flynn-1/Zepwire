@@ -645,7 +645,7 @@ public class DataService : IDataService
     {
         var fileContents = new byte[file.Length];
         using var stream = file.OpenReadStream();
-        await stream.ReadAsync(fileContents.AsMemory(0, (int)file.Length));
+        await stream.ReadExactlyAsync(fileContents.AsMemory(0, (int)file.Length));
 
         return await AddSharedFileImpl(file.FileName, fileContents, file.ContentType, organizationId);
     }

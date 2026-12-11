@@ -177,11 +177,37 @@ namespace Zepwire.Tests
 
             if (resourceImage.PixelFormat != PixelFormat.Format32bppArgb)
             {
-                return resourceImage
-                    .Clone(new Rectangle(0, 0, resourceImage.Width, resourceImage.Height), PixelFormat.Format32bppArgb)
-                    .ToSKBitmap();
+                using var clone = (Bitmap)resourceImage.Clone(new Rectangle(0, 0, resourceImage.Width, resourceImage.Height), PixelFormat.Format32bppArgb);
+                return ToSKBitmap(clone);
             }
-            return resourceImage.ToSKBitmap();
+            return ToSKBitmap(resourceImage);
+        }
+
+        // SkiaSharp 3.x removed Bitmap.ToSKBitmap() (SkiaSharp.Views.Desktop.Common); copy BGRA pixels.
+        private static SKBitmap ToSKBitmap(Bitmap bitmap)
+        {
+            var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var info = new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+                var skBitmap = new SKBitmap(info);
+                var dest = skBitmap.GetPixels();
+                unsafe
+                {
+                    var src = (byte*)data.Scan0;
+                    var dst = (byte*)dest.ToPointer();
+                    var rowBytes = bitmap.Width * 4;
+                    for (var y = 0; y < bitmap.Height; y++)
+                    {
+                        System.Buffer.MemoryCopy(src + y * data.Stride, dst + y * rowBytes, rowBytes, rowBytes);
+                    }
+                }
+                return skBitmap;
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
+            }
         }
 
         private static void SaveFile(

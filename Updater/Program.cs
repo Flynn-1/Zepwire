@@ -535,8 +535,7 @@ public class Program
     {
         try
         {
-            using var baseCert = X509Certificate.CreateFromSignedFile(filePath);
-            return new X509Certificate2(baseCert);
+            return X509CertificateLoader.LoadCertificate(File.ReadAllBytes(filePath));
         }
         catch (CryptographicException)
         {

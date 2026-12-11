@@ -492,9 +492,9 @@ services.AddMemoryCache();
 
 // P1-2 (HTTP/2 Rapid Reset, CVE-2023-44487): cap concurrent HTTP/2 streams per
 // connection so a client cannot open/reset streams at unbounded rate to exhaust
-// the server. On net8.0 the property is Http2Limits.MaxStreamsPerConnection
+// the server. On net10.0 the property is Http2Limits.MaxStreamsPerConnection
 // (there is no MaxConcurrentStreams / MaxStreamResetRate on Http2Limits in
-// net8.0 — those names arrived with later Kestrel APIs); it defaults to 100,
+// net10.0 either — those names arrived with later Kestrel APIs); it defaults to 100,
 // set explicitly here so the limit is intentional and auditable. All other
 // limits keep their framework defaults.
 builder.WebHost.ConfigureKestrel(serverOptions =>
@@ -673,8 +673,7 @@ services.AddHealthChecks()
     .AddDbContextCheck<AppDb>("database", tags: ["core"])
     .AddCheck<RedisHealthCheck>("redis", tags: ["core"], failureStatus: HealthStatus.Degraded);
 
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
@@ -940,10 +939,10 @@ if (app.Environment.IsDevelopment() || settings.EnableSwaggerInProduction)
 {
     if (!app.Environment.IsDevelopment())
     {
-        // F-14: production Swagger requires an authenticated server-admin session.
+        // F-14: production OpenAPI requires an authenticated server-admin session.
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path.StartsWithSegments("/swagger"))
+            if (context.Request.Path.StartsWithSegments("/openapi"))
             {
                 var dataService = context.RequestServices.GetService<IDataService>();
                 var userName = context.User.Identity?.Name;
@@ -965,8 +964,7 @@ if (app.Environment.IsDevelopment() || settings.EnableSwaggerInProduction)
         });
     }
 
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    app.MapOpenApi();
 }
 
 app.UseResponseCompression();

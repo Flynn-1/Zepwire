@@ -43,7 +43,7 @@ public class MdmService
     {
         try
         {
-            using var cert = new X509Certificate2(
+            using var cert = X509CertificateLoader.LoadPkcs12(
                 p12Bytes,
                 password ?? string.Empty,
                 GetKeyStorageFlags());
@@ -123,7 +123,7 @@ public class MdmService
         var caB64 = _secretProtection.Unprotect(config.IdentityCaP12Base64)!;
         var caPass = _secretProtection.Unprotect(config.IdentityCaPassword);
         var caP12Bytes = Convert.FromBase64String(caB64);
-        using var caCert = new X509Certificate2(
+        using var caCert = X509CertificateLoader.LoadPkcs12(
             caP12Bytes,
             caPass,
             GetKeyStorageFlags());
@@ -164,7 +164,7 @@ public class MdmService
                 return null;
             }
             var caBytes = Convert.FromBase64String(caB64);
-            return new X509Certificate2(caBytes, caPass ?? string.Empty, GetKeyStorageFlags());
+            return X509CertificateLoader.LoadPkcs12(caBytes, caPass ?? string.Empty, GetKeyStorageFlags());
         }
         catch (Exception ex)
         {
@@ -1149,7 +1149,7 @@ public class MdmService
                 return (false, "APNs Push Certificate could not be decrypted.");
             }
             var p12Bytes = Convert.FromBase64String(pushCertB64);
-            using var pushCert = new X509Certificate2(
+            using var pushCert = X509CertificateLoader.LoadPkcs12(
                 p12Bytes,
                 pushCertPass ?? string.Empty,
                 GetKeyStorageFlags());

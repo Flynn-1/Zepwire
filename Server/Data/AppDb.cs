@@ -127,6 +127,12 @@ public class AppDb : IdentityDbContext
 
         base.OnModelCreating(builder);
 
+        // EF Core 10 / Identity adds IdentityPasskeyData (passkey credentials)
+        // to the model. Zepwire does not use passkeys, and the entity has no
+        // key by default, which fails model validation at runtime. Exclude it
+        // from the model entirely (no table, no migration impact).
+        builder.Ignore<IdentityPasskeyData>();
+
         builder.Entity<IdentityUser>().ToTable("ZepwireUsers");
 
         builder.Entity<Organization>()

@@ -1,5 +1,5 @@
 # F-15: version-pinned base (minor.patch preferred; digest pinning in CI is follow-up).
-FROM mcr.microsoft.com/dotnet/aspnet:8.0.28-bookworm-slim
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble
 
 EXPOSE ${ASPNETCORE_HTTP_PORTS}
 

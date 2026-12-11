@@ -262,6 +262,9 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     continue;
                 }
 
+                // F-17: only now (new server verified) persist a staged migration.
+                PersistPendingMigrationIfVerified();
+
                 await SyncP2PConfigAsync();
 
                 if (await CheckForServerMigration())
@@ -1890,7 +1893,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
     }
 
-     private async Task<bool> CheckForServerMigration()
+    // F-17: a verified server may announce a migration target via GetServerUrl.
+    // The new host is staged in memory only and persisted AFTER the new server
+    // passes HMAC verification (VerifyServer) on reconnect, so a compromised
+    // or spoofed announcement cannot silently retarget the agent permanently.
+    private string? _pendingMigrationHost;
+
+    private async Task<bool> CheckForServerMigration()
     {
         if (_connectionInfo is null || _hubConnection is null || !_isServerVerified)
         {
@@ -1906,12 +1915,40 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             Uri.TryCreate(_connectionInfo.Host, UriKind.Absolute, out var savedUri) &&
             !string.Equals(serverUri.Host, savedUri.Host, StringComparison.OrdinalIgnoreCase))
         {
-            _connectionInfo.Host = serverUrl.Trim().TrimEnd('/');
-            _configService.SaveConnectionInfo(_connectionInfo);
+            // Never migrate across the loopback boundary (public -> loopback or reverse).
+            if (serverUri.IsLoopback != savedUri.IsLoopback)
+            {
+                _logger.LogError(
+                    "Refusing server migration across loopback boundary: current host {CurrentHost}, announced host {NewHost} (F-17).",
+                    savedUri.Host, serverUri.Host);
+                return false;
+            }
+
+            _pendingMigrationHost = serverUrl.Trim().TrimEnd('/');
+            _logger.LogWarning(
+                "Server migration announced: {CurrentHost} -> {NewHost}. Staging pending verification before persisting (F-17).",
+                savedUri.Host, serverUri.Host);
             await _hubConnection.DisposeAsync();
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// F-17: call after VerifyServer() succeeds on a (possibly migrated)
+    /// connection. Persists any staged migration host.
+    /// </summary>
+    private void PersistPendingMigrationIfVerified()
+    {
+        if (_pendingMigrationHost is null || _connectionInfo is null)
+        {
+            return;
+        }
+
+        _connectionInfo.Host = _pendingMigrationHost;
+        _configService.SaveConnectionInfo(_connectionInfo);
+        _logger.LogInformation("Server migration verified and persisted: host is now {Host} (F-17).", _pendingMigrationHost);
+        _pendingMigrationHost = null;
     }
 
     [MemberNotNull(nameof(_hubConnection))]
@@ -1995,6 +2032,9 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             await Connect();
             return;
         }
+
+        // F-17: persist a staged migration only after verification succeeded.
+        PersistPendingMigrationIfVerified();
 
         await SyncP2PConfigAsync();
         await _updater.CheckForUpdates();

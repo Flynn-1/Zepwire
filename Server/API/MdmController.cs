@@ -1682,7 +1682,16 @@ public class MdmController : ControllerBase
                 X509KeyStorageFlags.EphemeralKeySet);
 
             using var chain = new X509Chain();
-            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+            // F-20: check revocation when the issued certs carry a CRL/OCSP
+            // endpoint; the built-in CA publishes neither today, so fall back
+            // to NoCheck (compensated by CustomRootTrust + CA thumbprint
+            // pinning below and short-lived client certs).
+            // OID 2.5.29.31 = CRL Distribution Points; 1.3.6.1.5.5.7.1.1 = Authority Information Access.
+            var hasRevocationEndpoint = clientCert.Extensions
+                .Any(e => e.Oid?.Value is "2.5.29.31" or "1.3.6.1.5.5.7.1.1");
+            chain.ChainPolicy.RevocationMode = hasRevocationEndpoint
+                ? X509RevocationMode.Online
+                : X509RevocationMode.NoCheck;
             chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
             chain.ChainPolicy.CustomTrustStore.Add(caCert);
             chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;

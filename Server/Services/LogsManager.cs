@@ -54,7 +54,7 @@ public class LogsManager : ILogsManager
             return;
         }
 
-        await foreach (var file in files.ToAsyncEnumerable())
+        await foreach (var file in Zepwire.Shared.Extensions.IEnumerableExtensions.ToAsyncEnumerable(files))
         {
             try
             {

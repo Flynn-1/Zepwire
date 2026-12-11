@@ -1,3 +1,4 @@
+using Avalonia.Input.Platform;
 using Zepwire.Desktop.Shared.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -92,7 +93,7 @@ public class ClipboardService : IClipboardService
 
                     if (shouldFetchText)
                     {
-                        var currentText = await _dispatcher.Clipboard.GetTextAsync();
+                        var currentText = await ClipboardExtensions.TryGetTextAsync(_dispatcher.Clipboard);
                         if (!string.IsNullOrEmpty(currentText) && currentText != ClipboardText)
                         {
                             ClipboardText = currentText;

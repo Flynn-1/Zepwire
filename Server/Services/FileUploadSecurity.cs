@@ -157,9 +157,13 @@ public static class FileUploadSecurity
                 // UDIF koly trailer: last 512 bytes start with 'koly' (0x6B 0x6F 0x6C 0x79)
                 stream.Seek(-512, SeekOrigin.End);
                 var trailer = new byte[4];
-                stream.Read(trailer, 0, 4);
+                stream.ReadExactly(trailer, 0, 4);
                 return trailer[0] == 0x6B && trailer[1] == 0x6F &&
                        trailer[2] == 0x6C && trailer[3] == 0x79;
+            }
+            catch (EndOfStreamException)
+            {
+                return false;
             }
             finally
             {

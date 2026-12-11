@@ -975,7 +975,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
                     _cgLastSrcHeight = height;
                 }
 
-                var scaled = result.Resize(_cgScaledInfo, SKFilterQuality.Medium);
+                var scaled = result.Resize(_cgScaledInfo, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
 
                 if (scaled is not null)
                 {
@@ -1050,43 +1050,44 @@ public sealed class ScreenCapturerMac : IScreenCapturer
         using var canvas = new SKCanvas(bitmap);
         canvas.Clear(new SKColor(15, 23, 42));
 
+        using var titleFont = new SKFont { Size = 28, Embolden = true };
         using var titlePaint = new SKPaint
         {
             Color = new SKColor(241, 245, 249),
-            TextSize = 28,
-            IsAntialias = true,
-            FakeBoldText = true
+            IsAntialias = true
         };
 
+        using var bodyFont = new SKFont { Size = 20 };
         using var bodyPaint = new SKPaint
         {
             Color = new SKColor(148, 163, 184),
-            TextSize = 20,
             IsAntialias = true
         };
 
+        using var accentFont = new SKFont { Size = 20 };
         using var accentPaint = new SKPaint
         {
             Color = new SKColor(56, 189, 248),
-            TextSize = 20,
             IsAntialias = true
         };
 
+        using var hintFont = new SKFont { Size = 16 };
         using var hintPaint = new SKPaint
         {
             Color = new SKColor(100, 116, 139),
-            TextSize = 16,
             IsAntialias = true
         };
 
-        canvas.DrawText(title, 60, 100, titlePaint);
-        canvas.DrawText(line1, 60, 150, bodyPaint);
-        canvas.DrawText(line2, 60, 185, accentPaint);
+        canvas.DrawText(title, 60, 100, SKTextAlign.Left, titleFont, titlePaint);
+        canvas.DrawText(line1, 60, 150, SKTextAlign.Left, bodyFont, bodyPaint);
+        canvas.DrawText(line2, 60, 185, SKTextAlign.Left, accentFont, accentPaint);
 
         canvas.DrawText(
             "Screen streaming will resume when capture is available.",
             60,
             240,
+            SKTextAlign.Left,
+            hintFont,
             hintPaint);
 
         return bitmap;

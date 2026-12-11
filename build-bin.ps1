@@ -11,11 +11,11 @@ $webOutputBinPath = "$webPublicContentDir/Zepwire_LinuxAgent_x64.bin"
 Write-Host "=== Building Zepwire Agent Linux .bin Installer v$version ===" -ForegroundColor Cyan
 
 # 1. Publish Linux Agent & Desktop.Linux binaries
-$agentPublishDir = "$PSScriptRoot/Agent/bin/Release/net8.0/linux-x64/publish"
+$agentPublishDir = "$PSScriptRoot/Agent/bin/Release/net10.0/linux-x64/publish"
 $desktopPublishDir = "$agentPublishDir/Desktop"
 
 Write-Host "Publishing Agent for linux-x64..." -ForegroundColor Yellow
-dotnet publish "$PSScriptRoot/Agent/Agent.csproj" -c Release -f net8.0 -r linux-x64 --no-self-contained -o $agentPublishDir
+dotnet publish "$PSScriptRoot/Agent/Agent.csproj" -c Release -f net10.0 -r linux-x64 --no-self-contained -o $agentPublishDir
 
 Write-Host "Publishing Desktop.Linux for linux-x64..." -ForegroundColor Yellow
 dotnet publish "$PSScriptRoot/Desktop.Linux/Desktop.Linux.csproj" -c Release -r linux-x64 --no-self-contained -o $desktopPublishDir

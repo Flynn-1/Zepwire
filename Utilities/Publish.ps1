@@ -98,11 +98,11 @@ if ((Test-Path -Path "$Root\Agent\bin\publish\linux-x64") -eq $true) {
 
 
 # Publish agents.
-dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime win-x64 -f net8.0-windows --self-contained --configuration Release --output "$Root\Agent\bin\publish\win-x64" "$Root\Agent"
-dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime linux-x64 -f net8.0 --self-contained --configuration Release --output "$Root\Agent\bin\publish\linux-x64" "$Root\Agent"
-dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime win-x86 -f net8.0-windows --self-contained --configuration Release --output "$Root\Agent\bin\publish\win-x86" "$Root\Agent"
-dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime osx-x64 -f net8.0 --self-contained --configuration Release --output "$Root\Agent\bin\publish\osx-x64" "$Root\Agent"
-dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime osx-arm64 -f net8.0 --self-contained --configuration Release --output "$Root\Agent\bin\publish\osx-arm64" "$Root\Agent"
+dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime win-x64 -f net10.0-windows --self-contained --configuration Release --output "$Root\Agent\bin\publish\win-x64" "$Root\Agent"
+dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime linux-x64 -f net10.0 --self-contained --configuration Release --output "$Root\Agent\bin\publish\linux-x64" "$Root\Agent"
+dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime win-x86 -f net10.0-windows --self-contained --configuration Release --output "$Root\Agent\bin\publish\win-x86" "$Root\Agent"
+dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime osx-x64 -f net10.0 --self-contained --configuration Release --output "$Root\Agent\bin\publish\osx-x64" "$Root\Agent"
+dotnet publish /p:Version=$CurrentVersion /p:FileVersion=$CurrentVersion /p:PublishSingleFile=true --runtime osx-arm64 -f net10.0 --self-contained --configuration Release --output "$Root\Agent\bin\publish\osx-arm64" "$Root\Agent"
 
 New-Item -Path "$Root\Agent\bin\publish\win-x64\Desktop\" -ItemType Directory -Force
 New-Item -Path "$Root\Agent\bin\publish\win-x86\Desktop\" -ItemType Directory -Force

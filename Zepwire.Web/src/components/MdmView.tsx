@@ -447,7 +447,7 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
 
   useEffect(() => {
     loadData();
-  }, [activeOrgId, adminUser?.organizationId]);
+  }, [loadData]);
 
   useEffect(() => {
     setInstalledAppsSearch('');

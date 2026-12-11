@@ -255,7 +255,7 @@ public class ScreenCapturerWin : IScreenCapturer
             {
                 graphic.CopyFromScreen(CurrentScreenBounds.Left, CurrentScreenBounds.Top, 0, 0, new Size(CurrentScreenBounds.Width, CurrentScreenBounds.Height));
             }
-            return Result.Ok(bitmap.ToSKBitmap());
+            return Result.Ok(ToSKBitmap(bitmap));
         }
         catch (Exception ex)
         {
@@ -344,7 +344,7 @@ public class ScreenCapturerWin : IScreenCapturer
                     break;
             }
             IsGpuAccelerated = true;
-            return DxCaptureResult.Ok(bitmap.ToSKBitmap(), result);
+            return DxCaptureResult.Ok(ToSKBitmap(bitmap), result);
         }
         catch (Exception ex)
         {
@@ -439,6 +439,33 @@ public class ScreenCapturerWin : IScreenCapturer
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error while initializing DirectX.");
+        }
+    }
+
+    // SkiaSharp 3.x removed Bitmap.ToSKBitmap() (SkiaSharp.Views.Desktop.Common); copy BGRA pixels.
+    private static SKBitmap ToSKBitmap(Bitmap bitmap)
+    {
+        var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var info = new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            var skBitmap = new SKBitmap(info);
+            var dest = skBitmap.GetPixels();
+            unsafe
+            {
+                var src = (byte*)data.Scan0;
+                var dst = (byte*)dest.ToPointer();
+                var rowBytes = bitmap.Width * 4;
+                for (var y = 0; y < bitmap.Height; y++)
+                {
+                    System.Buffer.MemoryCopy(src + y * data.Stride, dst + y * rowBytes, rowBytes, rowBytes);
+                }
+            }
+            return skBitmap;
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
         }
     }
 

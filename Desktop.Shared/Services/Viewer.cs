@@ -80,7 +80,7 @@ public class Viewer : IViewer
 
         _clipboardService.ClipboardTextChanged += ClipboardService_ClipboardTextChanged;
         _audioCapturer.AudioSampleReady += AudioCapturer_AudioSampleReady;
-        HasControl = _desktopHubConnection?.IsViewerAuthorized(viewerHubConnectionId) ?? false;
+        HasControl = _desktopHubConnection.IsViewerAuthorized(viewerHubConnectionId);
     }
 
     public IScreenCapturer Capturer { get; }

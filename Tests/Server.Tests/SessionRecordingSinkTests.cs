@@ -91,7 +91,7 @@ public class SessionRecordingSinkTests
         // there is no legacy CBC decryption/migration path anymore.
         var path = WriteNonV2File(RandomNumberGenerator.GetBytes(64));
 
-        Assert.ThrowsException<InvalidDataException>(() => sink.GetDecryptedStream(path, orgId));
+        Assert.ThrowsExactly<InvalidDataException>(() => sink.GetDecryptedStream(path, orgId));
     }
 
     [TestMethod]

@@ -653,6 +653,12 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
                 .WithUrl($"{host}/hubs/desktop", options =>
                 {
                     options.Headers.Add("ngrok-skip-browser-warning", "true");
+                    // F-08: authenticate to DesktopHub with the device verification
+                    // token supplied by the agent at launch.
+                    if (!string.IsNullOrWhiteSpace(_appState.DeviceToken))
+                    {
+                        options.Headers[Zepwire.Shared.AppConstants.DeviceVerificationTokenHeaderName] = _appState.DeviceToken;
+                    }
                     options.HttpMessageHandlerFactory = handler =>
                     {
                         if (handler is HttpClientHandler clientHandler)

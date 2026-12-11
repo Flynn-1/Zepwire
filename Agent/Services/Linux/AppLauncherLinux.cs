@@ -99,7 +99,9 @@ public class AppLauncherLinux : IAppLauncher
                 "--org-name", ValidateArg(orgName, nameof(orgName)),
                 "--org-id", ValidateArg(orgId, nameof(orgId)),
                 "--session-id", ValidateArg(sessionId, nameof(sessionId)),
-                "--access-key", ValidateArg(accessKey, nameof(accessKey))
+                "--access-key", ValidateArg(accessKey, nameof(accessKey)),
+                // F-08: desktop component authenticates to DesktopHub with the device token.
+                "--device-token", ValidateArg(_connectionInfo.ServerVerificationToken, nameof(_connectionInfo.ServerVerificationToken))
             };
             StartLinuxDesktopApp(args);
         }
@@ -122,7 +124,8 @@ public class AppLauncherLinux : IAppLauncher
                 "--org-name", ValidateArg(orgName, nameof(orgName)),
                 "--org-id", ValidateArg(orgId, nameof(orgId)),
                 "--session-id", ValidateArg(sessionId, nameof(sessionId)),
-                "--access-key", ValidateArg(accessKey, nameof(accessKey))
+                "--access-key", ValidateArg(accessKey, nameof(accessKey)),
+                "--device-token", ValidateArg(_connectionInfo.ServerVerificationToken, nameof(_connectionInfo.ServerVerificationToken))
             };
             StartLinuxDesktopApp(args);
         }

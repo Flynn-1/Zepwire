@@ -6,6 +6,9 @@ using Zepwire.Server.Models;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Enums;
 using Zepwire.Shared.Interfaces;
+using Zepwire.Server.Auth;
+using Zepwire.Server.Data;
+using Zepwire.Shared;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Zepwire.Server.Hubs;
@@ -18,6 +21,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
     private readonly IDesktopStreamCache _streamCache;
     private readonly IHubContext<ViewerHub, IViewerHubClient> _viewerHub;
     private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub;
+    private readonly IAppDbFactory _appDbFactory;
 
     private static readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _sessionIdRequestsByIp = new();
     private static readonly TimeSpan _sessionIdRateWindow = TimeSpan.FromMinutes(1);
@@ -29,6 +33,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
         IAgentHubSessionCache agentCache,
         IHubContext<AgentHub, IAgentHubClient> agentHub,
         IHubContext<ViewerHub, IViewerHubClient> viewerHub,
+        IAppDbFactory appDbFactory,
         ILogger<DesktopHub> logger)
     {
         _sessionCache = sessionCache;
@@ -36,6 +41,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
         _streamCache = streamCache;
         _viewerHub = viewerHub;
         _agentHub = agentHub;
+        _appDbFactory = appDbFactory;
         _logger = logger;
     }
 
@@ -241,6 +247,32 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public override async Task OnConnectedAsync()
     {
+        // F-08: DesktopHub previously accepted any unauthenticated connection.
+        // The desktop component runs alongside the agent on the endpoint, so it
+        // authenticates with the same device verification token (passed by the
+        // agent at launch as --device-token). Reject anything else.
+        var httpContext = Context.GetHttpContext();
+        string? orgId = null;
+        if (httpContext is not null)
+        {
+            httpContext.Request.Headers.TryGetValue("X-OrganizationId", out var orgHeader);
+            orgId = orgHeader.FirstOrDefault();
+        }
+
+        using var db = _appDbFactory.GetContext();
+        var isValid = httpContext is not null &&
+                      await DeviceTokenValidation.IsValidDeviceTokenAsync(db, httpContext.Request, orgId);
+
+        if (!isValid)
+        {
+            _logger.LogWarning(
+                "Rejecting unauthenticated DesktopHub connection {ConnectionId} from {RemoteIp}.",
+                Context.ConnectionId,
+                httpContext?.Connection.RemoteIpAddress);
+            Context.Abort();
+            return;
+        }
+
         await base.OnConnectedAsync();
     }
 

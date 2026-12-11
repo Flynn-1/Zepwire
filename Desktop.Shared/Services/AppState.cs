@@ -15,6 +15,8 @@ public interface IAppState
 
     event EventHandler<string> ViewerRemoved;
     string AccessKey { get; }
+    /// <summary>Device verification token passed by the agent at launch (F-08); sent to DesktopHub for authentication.</summary>
+    string DeviceToken { get; }
     Dictionary<string, string> ArgDict { get; }
     string Host { get; set; }
     bool IsElevate { get; }
@@ -68,6 +70,8 @@ public class AppState : IAppState
     public event EventHandler<string>? ViewerRemoved;
 
     public string AccessKey { get; private set; } = string.Empty;
+
+    public string DeviceToken { get; private set; } = string.Empty;
 
     public Dictionary<string, string> ArgDict
     {
@@ -124,6 +128,8 @@ public class AppState : IAppState
         Mode = mode;
         SessionId = sessionId;
         AccessKey = accessKey;
+        // F-08: device token arrives as a launch arg (--device-token) from the agent.
+        DeviceToken = ArgDict.TryGetValue("device-token", out var deviceToken) ? deviceToken : string.Empty;
         RequesterName = requesterName;
         OrganizationName = organizationName;
         PipeName = pipeName;

@@ -123,11 +123,12 @@ public class SelfServiceIpcService : BackgroundService
             Directory.CreateDirectory(parentDir);
             try
             {
+                // F-13: directory is traversed by the unprivileged tray only;
+                // keep other-traverse off where possible (0750 root:tray-group).
                 File.SetUnixFileMode(
                     parentDir,
                     UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
-                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
             }
             catch { }
         }
@@ -146,16 +147,91 @@ public class SelfServiceIpcService : BackgroundService
 
         try
         {
+            // F-13: owner + group only (no world access); privilege is still
+            // enforced per-connection in IsPrivilegedCaller.
             File.SetUnixFileMode(
                 endpoint,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite |
-                UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
-                UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+                UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
         }
         catch { }
 
         return stream;
     }
+
+    // F-13: privileged actions (install/uninstall as SYSTEM/root) require a
+    // local administrator caller. Browsing (list/progress/scan) stays open to
+    // any authenticated local user. Peer identity is established per-connection
+    // (Windows impersonation token; Unix peer credentials) and fails closed.
+    private bool IsPrivilegedCaller(NamedPipeServerStream pipe)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                bool isAdmin = false;
+                pipe.RunAsClient(() =>
+                {
+                    using var identity = WindowsIdentity.GetCurrent();
+                    var principal = new WindowsPrincipal(identity);
+                    isAdmin = principal.IsInRole(WindowsBuiltInRole.Administrator);
+                });
+                return isAdmin;
+            }
+
+            if (OperatingSystem.IsLinux())
+            {
+                return UnixPeerPidEqualsRoot(pipe);
+            }
+
+            if (OperatingSystem.IsMacOS())
+            {
+                return false; // Fail closed: getpeereid not available via managed pipe APIs.
+            }
+
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to establish IPC peer privilege; denying privileged action (F-13).");
+            return false;
+        }
+    }
+
+    // Linux: retrieve SO_PEERCRED uid from the pipe socket. .NET's UnixDomainSocket
+    // named-pipe stream does not expose the fd; use the stream's SafeHandle when
+    // it is a socket handle, else deny (fail closed).
+    private bool UnixPeerPidEqualsRoot(NamedPipeServerStream pipe)
+    {
+        try
+        {
+            var handle = pipe.SafePipeHandle;
+            if (handle is null || handle.IsInvalid)
+            {
+                return false;
+            }
+
+            // struct ucred { pid_t pid; uid_t uid; gid_t gid; } — 12 bytes on Linux.
+            var ucred = new byte[12];
+            uint len = (uint)ucred.Length;
+            int SOL_SOCKET = 1, SO_PEERCRED = 17;
+            int rc = getsockopt((int)handle.DangerousGetHandle(), SOL_SOCKET, SO_PEERCRED, ucred, ref len);
+            if (rc != 0 || len < 12)
+            {
+                return false;
+            }
+
+            uint uid = BitConverter.ToUInt32(ucred, 4);
+            return uid == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    private static extern int getsockopt(int fd, int level, int optname, byte[] optval, ref uint optlen);
 
     private async Task HandleClientAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
     {
@@ -186,7 +262,7 @@ public class SelfServiceIpcService : BackgroundService
                     return;
                 }
 
-                var response = await DispatchAsync(request, cancellationToken);
+                var response = await DispatchAsync(request, IsPrivilegedCaller(pipe), cancellationToken);
                 await writer.WriteLineAsync(JsonSerializer.Serialize(response));
             }
             catch (Exception ex)
@@ -207,7 +283,7 @@ public class SelfServiceIpcService : BackgroundService
         return true;
     }
 
-    private async Task<IpcResponse> DispatchAsync(IpcRequest req, CancellationToken cancellationToken)
+    private async Task<IpcResponse> DispatchAsync(IpcRequest req, bool isPrivilegedCaller, CancellationToken cancellationToken)
     {
         if (!IsValidOptionalParam(req.AppId, 128) ||
             !IsValidOptionalParam(req.AppName, 256) ||
@@ -254,6 +330,12 @@ public class SelfServiceIpcService : BackgroundService
                 return await SendSignedRequestAsync(HttpMethod.Get, progressUrl, null, token, cancellationToken);
 
             case "install":
+                // F-13: installing software as SYSTEM/root requires a local admin caller.
+                if (!isPrivilegedCaller)
+                {
+                    _logger.LogWarning("Rejected non-admin IPC install request (F-13).");
+                    return new IpcResponse { Ok = false, StatusCode = 403, Error = "Administrator privileges are required to install applications." };
+                }
                 if (string.IsNullOrWhiteSpace(req.AppId) && string.IsNullOrWhiteSpace(req.AppName))
                 {
                     return new IpcResponse { Ok = false, StatusCode = 400, Error = "AppId or AppName is required." };
@@ -276,6 +358,12 @@ public class SelfServiceIpcService : BackgroundService
                     cancellationToken);
 
             case "uninstall":
+                // F-13: uninstalling software as SYSTEM/root requires a local admin caller.
+                if (!isPrivilegedCaller)
+                {
+                    _logger.LogWarning("Rejected non-admin IPC uninstall request (F-13).");
+                    return new IpcResponse { Ok = false, StatusCode = 403, Error = "Administrator privileges are required to uninstall applications." };
+                }
                 if (string.IsNullOrWhiteSpace(req.AppId) && string.IsNullOrWhiteSpace(req.AppName))
                 {
                     return new IpcResponse { Ok = false, StatusCode = 400, Error = "AppId or AppName is required." };

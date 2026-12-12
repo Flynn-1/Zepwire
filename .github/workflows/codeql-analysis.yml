@@ -26,18 +26,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Setup .NET 10 SDK (C# only)
+        if: matrix.language == 'csharp'
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'csharp' && 'manual' || 'autobuild' }}
 
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+      - name: Autobuild (JavaScript only)
+        if: matrix.language == 'javascript'
+        uses: github/codeql-action/autobuild@v4
+
+      - name: Build C# projects (manual, Linux-buildable subset)
+        if: matrix.language == 'csharp'
+        run: dotnet build Server/Server.csproj --configuration Release
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
-        # Code scanning is not enabled on this (private) repository, so the
-        # upload step fails with a configuration error. Keep the analysis
-        # running (results upload automatically once Code Scanning / GHAS is
-        # enabled in Settings > Security analysis) without failing the check.
-        continue-on-error: true
+        uses: github/codeql-action/analyze@v4

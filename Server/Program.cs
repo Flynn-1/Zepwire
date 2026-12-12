@@ -711,6 +711,9 @@ services.AddScoped<ITerminalStore, TerminalStore>();
 services.AddScoped<ViewerAuthorizationFilter>();
 services.AddSingleton(WeakReferenceMessenger.Default);
 services.AddSingleton<ISessionRecordingSink, SessionRecordingSink>();
+builder.Services.Configure<Zepwire.Server.Services.Storage.ObjectStorageOptions>(
+    builder.Configuration.GetSection(Zepwire.Server.Services.Storage.ObjectStorageOptions.SectionName));
+services.AddSingleton<Zepwire.Server.Services.Storage.IObjectStorage, Zepwire.Server.Services.Storage.SettingsBackedObjectStorage>();
 services.AddSingleton<IDesktopStreamCache, DesktopStreamCache>();
 services.AddSingleton<IRemoteControlSessionCache>(sp => new RemoteControlSessionCache(
     sp.GetRequiredService<ISystemTime>(),

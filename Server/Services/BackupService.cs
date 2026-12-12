@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Zepwire.Server.Data;
 using Zepwire.Server.Models;
+using Zepwire.Server.Services.Storage;
 using Zepwire.Shared.Services;
 using System.Diagnostics;
 using System.IO;
@@ -23,17 +24,20 @@ public class BackupService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IConfiguration _configuration;
     private readonly ISystemTime _systemTime;
+    private readonly IObjectStorage _storage;
 
     public BackupService(
         ILogger<BackupService> logger,
         IServiceScopeFactory scopeFactory,
         IConfiguration configuration,
-        ISystemTime systemTime)
+        ISystemTime systemTime,
+        IObjectStorage storage)
     {
         _logger = logger;
         _scopeFactory = scopeFactory;
         _configuration = configuration;
         _systemTime = systemTime;
+        _storage = storage;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -93,7 +97,17 @@ public class BackupService : BackgroundService
             if (backupPath is not null)
             {
                 _logger.LogInformation("Database backup created: {backupPath}", backupPath);
+
+                // When object storage is configured for S3, upload the backup
+                // and remove the local copy so backups survive instance loss.
+                // Local-disk mode keeps today's behaviour (file stays in place).
+                if (string.Equals(settings.StorageProvider, "s3", StringComparison.OrdinalIgnoreCase))
+                {
+                    await UploadBackupAsync(backupPath, stoppingToken);
+                }
+
                 PruneOldBackups(settings.BackupRetentionDays);
+                await PruneOldStoredBackupsAsync(settings.BackupRetentionDays, stoppingToken);
             }
         }
         catch (OperationCanceledException)
@@ -234,6 +248,49 @@ public class BackupService : BackgroundService
             _logger.LogWarning("pg_dump binary not found. Install postgresql-client or configure external database backup jobs.");
             try { File.Delete(backupPath); } catch { }
             return null;
+        }
+    }
+
+    private async Task UploadBackupAsync(string backupPath, CancellationToken stoppingToken)
+    {
+        try
+        {
+            var key = $"backups/{Path.GetFileName(backupPath)}";
+            await using var stream = new FileStream(backupPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+            await _storage.PutAsync(key, stream, "application/octet-stream", stoppingToken);
+            _logger.LogInformation("Database backup uploaded to object storage: {key}", key);
+
+            try { File.Delete(backupPath); } catch { /* local copy cleanup is best effort */ }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to upload database backup {backupPath} to object storage; local copy retained.", backupPath);
+        }
+    }
+
+    private async Task PruneOldStoredBackupsAsync(int retentionDays, CancellationToken stoppingToken)
+    {
+        if (retentionDays <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var cutoff = _systemTime.Now.UtcDateTime - TimeSpan.FromDays(retentionDays);
+            var objects = await _storage.ListAsync("backups/", stoppingToken);
+            foreach (var obj in objects)
+            {
+                if (obj.LastModified.UtcDateTime < cutoff)
+                {
+                    await _storage.DeleteAsync(obj.Key, stoppingToken);
+                    _logger.LogInformation("Pruned expired stored backup: {key}", obj.Key);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error pruning stored backups.");
         }
     }
 

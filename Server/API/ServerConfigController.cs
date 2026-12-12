@@ -69,6 +69,10 @@ public class ServerConfigController : ControllerBase
         {
             masked.SmtpPassword = "********";
         }
+        if (!string.IsNullOrWhiteSpace(masked.StorageSecretKey))
+        {
+            masked.StorageSecretKey = "********";
+        }
         return Ok(masked);
     }
 
@@ -84,6 +88,11 @@ public class ServerConfigController : ControllerBase
         {
             var existing = await _dataService.GetSettings();
             settings.SmtpPassword = existing.SmtpPassword;
+        }
+        if (settings.StorageSecretKey == "********")
+        {
+            var existing = await _dataService.GetSettings();
+            settings.StorageSecretKey = existing.StorageSecretKey;
         }
         await _dataService.SaveSettings(settings);
         return Ok();

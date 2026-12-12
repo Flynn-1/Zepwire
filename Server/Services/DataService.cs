@@ -1995,6 +1995,10 @@ public class DataService : IDataService
             {
                 settings.SmtpPassword = secretProtection.Unprotect(settings.SmtpPassword) ?? string.Empty;
             }
+            if (!string.IsNullOrEmpty(settings.StorageSecretKey))
+            {
+                settings.StorageSecretKey = secretProtection.Unprotect(settings.StorageSecretKey) ?? string.Empty;
+            }
             _settingsCache.Set(SettingsModel.DbKey, settings, TimeSpan.FromMinutes(5));
             return settings;
         }
@@ -2276,6 +2280,10 @@ public class DataService : IDataService
             if (!string.IsNullOrEmpty(settingsToPersist.SmtpPassword))
             {
                 settingsToPersist.SmtpPassword = secretProtection.Protect(settingsToPersist.SmtpPassword) ?? string.Empty;
+            }
+            if (!string.IsNullOrEmpty(settingsToPersist.StorageSecretKey))
+            {
+                settingsToPersist.StorageSecretKey = secretProtection.Protect(settingsToPersist.StorageSecretKey) ?? string.Empty;
             }
             record.Value = JsonSerializer.Serialize(settingsToPersist);
             await dbContext.SaveChangesAsync();

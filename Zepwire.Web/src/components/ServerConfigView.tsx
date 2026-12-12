@@ -10,10 +10,10 @@ import { Button, Badge, Input, Modal, Card, cn } from './ui';
 import {
   Save, Server, Shield, Mail, Globe, Users, RefreshCw, AlertCircle, Sliders, Ban,
   Plus, KeyRound, Copy, CheckCheck, UserCheck, Crown, ShieldAlert, Trash2, Lock, X,
-  Download, Package, Search, Activity, CheckCircle2, LockKeyhole, Radio, Eye, EyeOff
+  Download, Package, Search, Activity, CheckCircle2, LockKeyhole, Radio, Eye, EyeOff, HardDrive
 } from 'lucide-react';
 
-export type ServerConfigSubTab = 'overview' | 'security' | 'admins' | 'smtp' | 'packages';
+export type ServerConfigSubTab = 'overview' | 'security' | 'admins' | 'smtp' | 'storage' | 'packages';
 
 export default function ServerConfigView({
   initialSubTab = 'overview'
@@ -26,6 +26,7 @@ export default function ServerConfigView({
   const [saving, setSaving] = useState(false);
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [showSmtpPassword, setShowSmtpPassword] = useState(false);
+  const [showStorageSecretKey, setShowStorageSecretKey] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // Lists state
@@ -526,6 +527,23 @@ export default function ServerConfigView({
         >
           <Mail size={14} />
           <span>SMTP Email Relay</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'storage'}
+          data-testid="server-config-subtab-storage"
+          onClick={() => setActiveSubTab('storage')}
+          className={cn(
+            'px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer',
+            activeSubTab === 'storage'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
+              : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+          )}
+        >
+          <HardDrive size={14} />
+          <span>Object Storage</span>
         </button>
 
         <button
@@ -1338,7 +1356,120 @@ export default function ServerConfigView({
       )}
 
       {/* ────────────────────────────────────────────────────────────────────────
-          SUB-TAB 5: AGENT DISTRIBUTION PACKAGES
+          SUB-TAB 5: OBJECT STORAGE (RECORDINGS & BACKUPS)
+         ──────────────────────────────────────────────────────────────────────── */}
+      {activeSubTab === 'storage' && (
+        <Card
+          title="Object Storage (Recordings & Backups)"
+          subtitle="Recordings and database backups are stored here. S3-compatible works with MinIO (self-hosted), Cloudflare R2, Backblaze B2, or AWS S3."
+          icon={HardDrive}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
+            <div>
+              <label className="block text-xs font-medium mb-1.5 text-[var(--text-muted)]">
+                STORAGE PROVIDER
+              </label>
+              <CustomSelect
+                value={config.storageProvider || 'local'}
+                options={[
+                  { value: 'local', label: 'Local Disk' },
+                  { value: 's3', label: 'S3-Compatible Object Storage' },
+                ]}
+                onChange={val => setConfig({ ...config, storageProvider: val })}
+              />
+              <span className="text-xs mt-1 block text-[var(--text-muted)]">
+                Recordings and database backups are stored here. S3-compatible works with MinIO (self-hosted), Cloudflare R2, Backblaze B2, or AWS S3.
+              </span>
+            </div>
+
+            {(config.storageProvider || 'local') === 's3' ? (
+              <>
+                <Input
+                  label="BUCKET"
+                  labelClassName="text-[11px] font-medium text-[var(--text-muted)]"
+                  type="text"
+                  name="storageBucket"
+                  value={config.storageBucket || ''}
+                  onChange={handleChange}
+                  placeholder="zepwire-recordings"
+                  className="font-mono tabular-nums"
+                />
+
+                <Input
+                  label="ENDPOINT URL"
+                  labelClassName="text-[11px] font-medium text-[var(--text-muted)]"
+                  type="text"
+                  name="storageEndpoint"
+                  value={config.storageEndpoint || ''}
+                  onChange={handleChange}
+                  placeholder="https://s3.example.com — leave empty for AWS"
+                  className="font-mono tabular-nums"
+                />
+
+                <Input
+                  label="REGION"
+                  labelClassName="text-[11px] font-medium text-[var(--text-muted)]"
+                  type="text"
+                  name="storageRegion"
+                  value={config.storageRegion || ''}
+                  onChange={handleChange}
+                  placeholder="us-east-1"
+                  className="font-mono tabular-nums"
+                />
+
+                <Input
+                  label="ACCESS KEY"
+                  labelClassName="text-[11px] font-medium text-[var(--text-muted)]"
+                  type="text"
+                  name="storageAccessKey"
+                  value={config.storageAccessKey || ''}
+                  onChange={handleChange}
+                  className="font-mono tabular-nums"
+                />
+
+                <div>
+                  <label className="block text-xs font-medium mb-1.5 text-[var(--text-muted)] select-none">
+                    SECRET KEY
+                  </label>
+                  <div className="relative">
+                    <Input
+                      type={showStorageSecretKey ? 'text' : 'password'}
+                      name="storageSecretKey"
+                      value={config.storageSecretKey || ''}
+                      onChange={handleChange}
+                      className="pr-9"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowStorageSecretKey(v => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      title={showStorageSecretKey ? 'Hide secret key' : 'Show secret key'}
+                    >
+                      {showStorageSecretKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <Input
+                label="LOCAL ROOT PATH"
+                labelClassName="text-[11px] font-medium text-[var(--text-muted)]"
+                type="text"
+                name="storageLocalRoot"
+                value={config.storageLocalRoot || ''}
+                onChange={handleChange}
+                placeholder="Default (AppData)"
+                helperText="Optional override of the local storage root; leave empty for the default AppData location."
+                helperClassName="text-xs text-[var(--text-muted)]"
+                className="font-mono tabular-nums"
+              />
+            )}
+          </div>
+        </Card>
+      )}
+
+      {/* ────────────────────────────────────────────────────────────────────────
+          SUB-TAB 6: AGENT DISTRIBUTION PACKAGES
          ──────────────────────────────────────────────────────────────────────── */}
       {activeSubTab === 'packages' && (
         <Card

@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Zepwire.Desktop.Shared.Reactive;
 using Microsoft.Extensions.Logging;
 using System.Windows.Input;
@@ -15,10 +16,18 @@ public interface IPromptForAccessWindowViewModel : IBrandedViewModelBase
     string RequestMessage { get; }
     ICommand SetResultNo { get; }
     ICommand SetResultYes { get; }
+    double CountdownFraction { get; }
+    int SecondsRemaining { get; }
+    void StartCountdown();
+    void StopCountdown();
 }
 
 public class PromptForAccessWindowViewModel : BrandedViewModelBase, IPromptForAccessWindowViewModel
 {
+    public static readonly TimeSpan PromptTimeout = TimeSpan.FromSeconds(60);
+
+    private DispatcherTimer? _countdownTimer;
+    private DateTime _countdownDeadline;
     public PromptForAccessWindowViewModel(
         string requesterName,
         string organizationName,
@@ -77,8 +86,59 @@ public class PromptForAccessWindowViewModel : BrandedViewModelBase, IPromptForAc
             return $"Would you like to allow {RequesterName} from {OrganizationName} to take control?";
         }
     }
+    public double CountdownFraction
+    {
+        get => Get<double>(1d);
+        private set => Set(value);
+    }
+
+    public int SecondsRemaining
+    {
+        get => Get<int>((int)PromptTimeout.TotalSeconds);
+        private set => Set(value);
+    }
+
+    public void StartCountdown()
+    {
+        StopCountdown();
+        CountdownFraction = 1d;
+        SecondsRemaining = (int)PromptTimeout.TotalSeconds;
+        _countdownDeadline = DateTime.UtcNow + PromptTimeout;
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _countdownTimer.Tick += OnCountdownTick;
+        _countdownTimer.Start();
+    }
+
+    public void StopCountdown()
+    {
+        if (_countdownTimer is null)
+        {
+            return;
+        }
+
+        _countdownTimer.Tick -= OnCountdownTick;
+        _countdownTimer.Stop();
+        _countdownTimer = null;
+    }
+
+    private void OnCountdownTick(object? sender, EventArgs e)
+    {
+        var remaining = _countdownDeadline - DateTime.UtcNow;
+        if (remaining <= TimeSpan.Zero)
+        {
+            CountdownFraction = 0d;
+            SecondsRemaining = 0;
+            StopCountdown();
+            return;
+        }
+
+        CountdownFraction = Math.Clamp(remaining.TotalSeconds / PromptTimeout.TotalSeconds, 0d, 1d);
+        SecondsRemaining = (int)Math.Ceiling(remaining.TotalSeconds);
+    }
+
     public ICommand SetResultNo => new RelayCommand<Window>(window =>
     {
+        StopCountdown();
         PromptResult = false;
         if (window is not null)
         {
@@ -88,6 +148,7 @@ public class PromptForAccessWindowViewModel : BrandedViewModelBase, IPromptForAc
 
     public ICommand SetResultYes => new RelayCommand<Window>(window =>
     {
+        StopCountdown();
         PromptResult = true;
         if (window is not null)
         {

@@ -8,9 +8,9 @@
         x:Class="Zepwire.Desktop.UI.Views.PromptForAccessWindow"
         x:DataType="vm:IPromptForAccessWindowViewModel"
         x:Name="PromptForAccessWindowRef"
-        Title="Remote Control Request"
+        Title="{Binding ProductName, StringFormat='{}{0} — Remote Control Request'}"
         Width="316"
-        Height="120"
+        Height="132"
         CanResize="False"
         Topmost="True"
         ShowActivated="True"
@@ -27,8 +27,8 @@
 
   <Window.Styles>
     <Style Selector="Button.BtnYes">
-      <Setter Property="Background" Value="#0066CC" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="Background" Value="{DynamicResource MacAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MacAccentTextBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="CornerRadius" Value="5" />
@@ -41,17 +41,17 @@
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Button.BtnYes:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#0055AA" />
-      <Setter Property="TextBlock.Foreground" Value="#FFFFFF" />
+      <Setter Property="Background" Value="{DynamicResource MacAccentHoverBrush}" />
+      <Setter Property="TextBlock.Foreground" Value="{DynamicResource MacAccentTextBrush}" />
     </Style>
     <Style Selector="Button.BtnYes:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#004488" />
-      <Setter Property="TextBlock.Foreground" Value="#FFFFFF" />
+      <Setter Property="Background" Value="{DynamicResource MacAccentHoverBrush}" />
+      <Setter Property="TextBlock.Foreground" Value="{DynamicResource MacAccentTextBrush}" />
     </Style>
 
     <Style Selector="Button.BtnNo">
-      <Setter Property="Background" Value="#F9F9FB" />
-      <Setter Property="Foreground" Value="#1A1A1A" />
+      <Setter Property="Background" Value="{DynamicResource MacSecondaryBtnBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MacSecondaryBtnFgBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="CornerRadius" Value="5" />
@@ -61,17 +61,17 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="BorderBrush" Value="#2E000000" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MacSecondaryBtnBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="Button.BtnNo:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#ECECEF" />
-      <Setter Property="TextBlock.Foreground" Value="#1A1A1A" />
-      <Setter Property="BorderBrush" Value="#40000000" />
+      <Setter Property="Background" Value="{DynamicResource MacPillBtnHoverBgBrush}" />
+      <Setter Property="TextBlock.Foreground" Value="{DynamicResource MacSecondaryBtnFgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MacSecondaryBtnBorderBrush}" />
     </Style>
     <Style Selector="Button.BtnNo:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#E2E2E6" />
-      <Setter Property="TextBlock.Foreground" Value="#1A1A1A" />
+      <Setter Property="Background" Value="{DynamicResource MacPillBtnHoverBgBrush}" />
+      <Setter Property="TextBlock.Foreground" Value="{DynamicResource MacSecondaryBtnFgBrush}" />
     </Style>
 
     <Style Selector="Button.CloseGlyph">
@@ -90,16 +90,16 @@
 
   <!-- Outer container with rounded corners and border -->
   <Border CornerRadius="12"
-          Background="#FAFAFC"
-          BorderBrush="#24000000"
+          Background="{DynamicResource MacWindowBackgroundBrush}"
+          BorderBrush="{DynamicResource MacCardBorderBrush}"
           BorderThickness="1"
           BoxShadow="0 4 20 0 #33000000"
           ClipToBounds="True">
-    <Grid RowDefinitions="28, Auto, Auto, *">
+    <Grid RowDefinitions="28, Auto, Auto, Auto, *">
       <!-- Title Bar Strip (Height 28) -->
       <Border Grid.Row="0"
-              Background="#F4F5F7"
-              BorderBrush="#14000000"
+              Background="{DynamicResource MacCardBackgroundBrush}"
+              BorderBrush="{DynamicResource MacDividerBrush}"
               BorderThickness="0,0,0,1"
               PointerPressed="Header_PointerPressed">
         <Grid ColumnDefinitions="Auto, *, Auto" Margin="10, 0, 4, 0">
@@ -117,10 +117,10 @@
                        IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
               </Panel>
             </Border>
-            <TextBlock Text="Remote Control Request"
+            <TextBlock Text="{Binding ProductName, StringFormat='{}{0} — Remote Control Request'}"
                        FontSize="11"
                        FontWeight="SemiBold"
-                       Foreground="#64748B"
+                       Foreground="{DynamicResource MacSecondaryTextBrush}"
                        VerticalAlignment="Center" />
           </StackPanel>
 
@@ -128,11 +128,11 @@
           <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
             <!-- Minimize -->
             <Border Width="24" Height="22" Background="Transparent" VerticalAlignment="Center" HorizontalAlignment="Center">
-              <Rectangle Width="9" Height="1" Fill="#94A3B8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Rectangle Width="9" Height="1" Fill="{DynamicResource MacSecondaryTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <!-- Maximize -->
             <Border Width="24" Height="22" Background="Transparent" VerticalAlignment="Center" HorizontalAlignment="Center">
-              <Rectangle Width="8" Height="8" Stroke="#94A3B8" StrokeThickness="1" Fill="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Rectangle Width="8" Height="8" Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="1" Fill="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <!-- Close -->
             <Button Classes="CloseGlyph"
@@ -141,7 +141,7 @@
                     Command="{Binding SetResultNo}"
                     CommandParameter="{Binding #PromptForAccessWindowRef}">
               <Path Data="M 0,0 L 7.5,7.5 M 7.5,0 L 0,7.5"
-                    Stroke="#94A3B8"
+                    Stroke="{DynamicResource MacSecondaryTextBrush}"
                     StrokeThickness="1.2"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center" />
@@ -155,7 +155,7 @@
                  Text="A remote control session has been requested."
                  FontWeight="SemiBold"
                  FontSize="11"
-                 Foreground="#1E293B"
+                 Foreground="{DynamicResource MacPrimaryTextBrush}"
                  Margin="16, 8, 16, 2"
                  TextWrapping="Wrap" />
 
@@ -163,12 +163,31 @@
       <TextBlock Grid.Row="2"
                  Text="{Binding RequestMessage}"
                  FontSize="10"
-                 Foreground="#475569"
-                 Margin="16, 0, 16, 8"
+                 Foreground="{DynamicResource MacSecondaryTextBrush}"
+                 Margin="16, 0, 16, 6"
                  TextWrapping="Wrap" />
 
+      <!-- Countdown -->
+      <Grid Grid.Row="3" Margin="16, 0, 16, 6" ColumnDefinitions="*, Auto">
+        <ProgressBar Grid.Column="0"
+                     Height="3"
+                     VerticalAlignment="Center"
+                     Background="{DynamicResource MacPillBtnBgBrush}"
+                     Foreground="{DynamicResource MacAccentBrush}"
+                     BorderThickness="0"
+                     Minimum="0"
+                     Maximum="1"
+                     Value="{Binding CountdownFraction}" />
+        <TextBlock Grid.Column="1"
+                   Margin="8, 0, 0, 0"
+                   VerticalAlignment="Center"
+                   FontSize="9"
+                   Foreground="{DynamicResource MacTertiaryTextBrush}"
+                   Text="{Binding SecondsRemaining, StringFormat='{}{0}s'}" />
+      </Grid>
+
       <!-- Buttons: Yes and No centered side-by-side -->
-      <StackPanel Grid.Row="3"
+      <StackPanel Grid.Row="4"
                   Orientation="Horizontal"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"

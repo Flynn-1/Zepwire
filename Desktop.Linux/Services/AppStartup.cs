@@ -74,7 +74,13 @@ internal class AppStartup : IAppStartup
                 }
             case AppMode.Attended:
                 {
-                    _dispatcher.StartClassicDesktop();
+                    // dispatcher.StartClassicDesktop() is called on the main thread in Program.cs
+                    break;
+                }
+            case AppMode.Tray:
+                {
+                    Zepwire.Desktop.UI.App.Mode = AppMode.Tray;
+                    // dispatcher.StartClassicDesktop() is called on the main thread in Program.cs
                     break;
                 }
             case AppMode.Chat:
@@ -93,7 +99,7 @@ internal class AppStartup : IAppStartup
                             _logger.LogError(ex, "Error running chat host service on Linux.");
                         }
                     });
-                    _dispatcher.StartClassicDesktop();
+                    // dispatcher.StartClassicDesktop() is called on the main thread in Program.cs
                     break;
                 }
             default:

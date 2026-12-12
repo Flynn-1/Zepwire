@@ -1,8 +1,9 @@
 /* Legacy lint rules disabled for legacy code (pragmatic scoping) */
 
-import { useEffect, useState } from 'react';
-import { Monitor, ArrowLeft, ExternalLink, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Monitor, ArrowLeft, ExternalLink, ShieldCheck, MessageSquare } from 'lucide-react';
 import { moveSecretParamsToFragment } from '../lib/urlSecurity';
+import ViewerChatPanel, { type ViewerChatMessage } from './ViewerChatPanel';
 
 /**
  * LO-1 · RemoteControlView
@@ -16,6 +17,13 @@ import { moveSecretParamsToFragment } from '../lib/urlSecurity';
 export default function RemoteControlView() {
   const [iframeSrc, setIframeSrc] = useState<string | null>(null);
   const [hasValidSession, setHasValidSession] = useState<boolean>(false);
+  const [deviceId, setDeviceId] = useState<string>('');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState<ViewerChatMessage[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const chatOpenRef = useRef(false);
+  const disconnectSentRef = useRef(false);
 
   useEffect(() => {
     const hash = window.location.hash;
@@ -29,11 +37,78 @@ export default function RemoteControlView() {
     if (hasTarget && queryString.trim().length > 0) {
       setHasValidSession(true);
       setIframeSrc(moveSecretParamsToFragment(`/Viewer?${queryString}`));
+      setDeviceId(params.get('deviceID') || params.get('deviceId') || '');
     } else {
       setHasValidSession(false);
       setIframeSrc(null);
     }
   }, []);
+
+  // End-user chat replies arrive from the viewer engine (inside the iframe)
+  // via postMessage; render them in the panel and badge the button.
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as {
+        type?: string;
+        deviceName?: string;
+        messageText?: string;
+        disconnected?: boolean;
+      } | null;
+      if (!data || data.type !== 'zepwire-chat-received') return;
+
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      if (data.disconnected) {
+        setChatMessages((prev) => [...prev, { from: 'system', text: 'The user disconnected the chat.', time }]);
+      } else if (data.messageText) {
+        setChatMessages((prev) => [
+          ...prev,
+          { from: 'them', text: data.messageText ?? '', senderName: data.deviceName, time },
+        ]);
+        if (!chatOpenRef.current) {
+          setUnreadCount((prev) => prev + 1);
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  // Notify the end user when the technician leaves with chat still open.
+  useEffect(() => {
+    const sendDisconnect = () => {
+      if (disconnectSentRef.current || !deviceId) return;
+      disconnectSentRef.current = true;
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'zepwire-chat-disconnect', deviceId },
+        window.location.origin,
+      );
+    };
+    window.addEventListener('beforeunload', sendDisconnect);
+    return () => {
+      window.removeEventListener('beforeunload', sendDisconnect);
+      sendDisconnect();
+    };
+  }, [deviceId]);
+
+  const toggleChat = () => {
+    setChatOpen((prev) => {
+      const next = !prev;
+      chatOpenRef.current = next;
+      if (next) setUnreadCount(0);
+      return next;
+    });
+  };
+
+  const handleSendChat = (text: string) => {
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setChatMessages((prev) => [...prev, { from: 'me', text, time }]);
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'zepwire-chat-send', deviceId, text },
+      window.location.origin,
+    );
+  };
 
   // Empty state: direct navigation without a device target
   if (!hasValidSession || !iframeSrc) {
@@ -107,7 +182,7 @@ export default function RemoteControlView() {
 
   // Active session embedded viewer
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black">
+    <div className="fixed inset-0 z-50 flex flex-col bg-black relative">
       {/* Session Top Bar */}
       <div
         className="h-10 px-4 flex items-center justify-between border-b text-xs select-none"
@@ -134,6 +209,20 @@ export default function RemoteControlView() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleChat}
+            className="relative flex items-center gap-1 text-slate-400 hover:text-indigo-400 transition-colors cursor-pointer"
+            title="Chat with user"
+          >
+            <MessageSquare size={13} />
+            <span className="hidden sm:inline">Chat</span>
+            {unreadCount > 0 && (
+              <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-indigo-500 text-white text-[9px] font-semibold flex items-center justify-center">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
+          </button>
           <a
             href={iframeSrc}
             target="_blank"
@@ -149,12 +238,21 @@ export default function RemoteControlView() {
 
       {/* Embedded Viewer Canvas */}
       <iframe
+        ref={iframeRef}
         src={iframeSrc}
         className="flex-1 w-full h-full border-none bg-black"
         title="Remote Control Session"
         sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups"
         allow="clipboard-read; clipboard-write; fullscreen"
       />
+
+      {chatOpen && (
+        <ViewerChatPanel
+          messages={chatMessages}
+          onSend={handleSendChat}
+          onClose={toggleChat}
+        />
+      )}
     </div>
   );
 }

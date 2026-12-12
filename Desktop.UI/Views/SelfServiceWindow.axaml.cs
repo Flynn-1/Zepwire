@@ -492,15 +492,6 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         InitializeComponent();
         DataContext = this;
 
-        if (OperatingSystem.IsMacOS())
-        {
-            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome | Avalonia.Platform.ExtendClientAreaChromeHints.OSXThickTitleBar;
-        }
-        else
-        {
-            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
-        }
-
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         ViewAllCommand = new RelayCommand(() =>
         {

@@ -11,10 +11,9 @@
         Foreground="{DynamicResource MacPrimaryTextBrush}"
         FontFamily="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', Inter, 'Segoe UI', sans-serif"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="48"
+        ExtendClientAreaTitleBarHeightHint="44"
         ExtendClientAreaChromeHints="PreferSystemChrome, OSXThickTitleBar"
-        TransparencyLevelHint="Mica, AcrylicBlur"
-        Icon="avares://Desktop.UI/Assets/ZepwireIcon.ico">
+        TransparencyLevelHint="Mica, AcrylicBlur">
 
   <Window.Styles>
     <!-- macOS Sidebar Navigation Button Style -->
@@ -56,19 +55,6 @@
       <Setter Property="Background" Value="{DynamicResource MacAccentBrush}"/>
     </Style>
 
-    <!-- Window Chrome Buttons for Non-macOS systems -->
-    <Style Selector="Button.WinBtn">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Padding" Value="0"/>
-      <Setter Property="Cursor" Value="Hand"/>
-    </Style>
-    <Style Selector="Button.WinBtn:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource MacSidebarHoverBrush}"/>
-    </Style>
-    <Style Selector="Button.WinCloseBtn:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#EF4444"/>
-    </Style>
 
     <!-- Card Trash / Uninstall Action Button -->
     <Style Selector="Button.cardTrashBtn">
@@ -127,7 +113,7 @@
     <!-- COLUMN 0: CONTINUOUS LEFT SIDEBAR                                       -->
     <!-- ======================================================================= -->
     <Border Grid.Column="0" Background="{DynamicResource MacSidebarBackgroundBrush}">
-      <Grid RowDefinitions="48, *">
+      <Grid RowDefinitions="44, *">
         
         <!-- Top Traffic Lights Clearance Header (Draggable) -->
         <Border Grid.Row="0" Background="Transparent" PointerPressed="TitleBar_PointerPressed" Padding="14, 0">
@@ -268,19 +254,6 @@
                 <TextBlock Text="Sync" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
-
-            <!-- Non-macOS Window Chrome Buttons -->
-            <StackPanel Orientation="Horizontal" IsVisible="{Binding !IsMacOS}" Margin="8,0,0,0">
-              <Button Classes="WinBtn" Click="MinimizeWindow" Width="36" Height="36">
-                <Path Data="M20 12H4" Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
-              </Button>
-              <Button Classes="WinBtn" Click="MaximizeWindow" Width="36" Height="36">
-                <Path Data="M4 4h16v16H4z" Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="1.5" Fill="Transparent" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
-              </Button>
-              <Button Classes="WinBtn WinCloseBtn" Click="CloseWindow" Width="36" Height="36" Opacity="{Binding CloseButtonOpacity}">
-                <Path Data="M18 6L6 18M6 6l12 12" Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="1.5" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center"/>
-              </Button>
-            </StackPanel>
 
           </StackPanel>
         </Grid>

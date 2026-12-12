@@ -49,6 +49,8 @@ export class ViewerHubConnection {
     private _redirectCount = 0;
 
     Connect() {
+        this.InitChatBridge();
+
         if (this.Connection) {
             this.Connection.stop();
         }
@@ -446,5 +448,37 @@ export class ViewerHubConnection {
             UI.UpdateWindowsSessions(windowsSessions);
         });
         hubConnection.on("PingViewer", () => "Pong");
+
+        // End-user chat replies arrive here; forward them to the embedding
+        // shell (RemoteControlView) which renders the chat panel. The
+        // viewer engine itself has no chat UI.
+        hubConnection.on("ChatReceived", (deviceId: string, deviceName: string, messageText: string, disconnected: boolean) => {
+            if (window.parent !== window) {
+                window.parent.postMessage(
+                    { type: "zepwire-chat-received", deviceId, deviceName, messageText, disconnected },
+                    window.location.origin);
+            }
+        });
+    }
+
+    // Listens for chat send requests from the embedding shell and forwards
+    // them to the hub. Same-origin only; no-op when opened standalone.
+    InitChatBridge() {
+        window.addEventListener("message", (event: MessageEvent) => {
+            if (event.origin !== window.location.origin || window.parent === window) {
+                return;
+            }
+            const data = event.data as { type?: string; deviceId?: string; text?: string } | null;
+            if (!data || typeof data !== "object") {
+                return;
+            }
+            if (data.type === "zepwire-chat-send" && data.deviceId && data.text) {
+                this.Connection?.invoke("SendChat", data.deviceId, data.text, false)
+                    .catch((err: unknown) => console.error("Failed to send chat message:", err));
+            } else if (data.type === "zepwire-chat-disconnect" && data.deviceId) {
+                this.Connection?.invoke("SendChat", data.deviceId, "", true)
+                    .catch((err: unknown) => console.error("Failed to send chat disconnect:", err));
+            }
+        });
     }
 }

@@ -20,4 +20,12 @@ public class FakePromptForAccessViewModel : FakeBrandedViewModelBase, IPromptFor
     public ICommand SetResultNo => new RelayCommand(() => { });
 
     public ICommand SetResultYes => new RelayCommand(() => { });
+
+    public double CountdownFraction => 0.75;
+
+    public int SecondsRemaining => 45;
+
+    public void StartCountdown() { }
+
+    public void StopCountdown() { }
 }

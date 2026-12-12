@@ -315,10 +315,11 @@ export default function UserManagementView({
   // RBAC Matrix State
   const [supportedRoles, setSupportedRoles] = useState<string[]>([
     'System Administrator',
-    'IT Security Specialist',
+    'MSP Administrator',
     'IT Administrator',
-    'Support Technician',
-    'Network Engineer'
+    'IT Security Specialist',
+    'Network Engineer',
+    'Support Technician'
   ]);
   const [permissionsConfig, setPermissionsConfig] = useState<{ roles: string[]; permissions: Record<string, string[]> } | null>(null);
   const [isDirty, setIsDirty] = useState(false);
@@ -346,8 +347,14 @@ export default function UserManagementView({
           const sanitizedRoles = config.roles.filter(
             (r: string) => r.toLowerCase() !== 'server administrator' && r.toLowerCase() !== 'root server administrator'
           );
-          setSupportedRoles(sanitizedRoles);
-          setSelectedRoleTab(sanitizedRoles[0] || 'System Administrator');
+          // Order by hierarchy rank (highest authority first); alphabetical
+          // tie-break for equal ranks. Custom roles rank 30 by default.
+          const sortedRoles = [...sanitizedRoles].sort((a, b) => {
+            const rankDiff = getRoleRank(b) - getRoleRank(a);
+            return rankDiff !== 0 ? rankDiff : a.localeCompare(b);
+          });
+          setSupportedRoles(sortedRoles);
+          setSelectedRoleTab(sortedRoles[0] || 'System Administrator');
         }
       })
       .catch(err => {

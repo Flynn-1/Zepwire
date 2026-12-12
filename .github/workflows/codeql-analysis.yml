@@ -36,11 +36,7 @@ jobs:
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.language == 'csharp' && 'manual' || 'autobuild' }}
-
-      - name: Autobuild (JavaScript only)
-        if: matrix.language == 'javascript'
-        uses: github/codeql-action/autobuild@v4
+          build-mode: ${{ matrix.language == 'csharp' && 'manual' || 'none' }}
 
       - name: Build C# projects (manual, Linux-buildable subset)
         if: matrix.language == 'csharp'

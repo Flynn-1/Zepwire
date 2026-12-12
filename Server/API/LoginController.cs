@@ -365,13 +365,14 @@ public class LoginController : ControllerBase
             }
             else
             {
-                // Log without leaking existence in the response.
-                _logger.LogInformation("ResendConfirmation requested for {Email}: no unconfirmed account to email.", request.Email.Trim());
+                // Log without leaking existence in the response. Strip CR/LF
+                // from the user-supplied value to prevent log forging.
+                _logger.LogInformation("ResendConfirmation requested for {Email}: no unconfirmed account to email.", request.Email.Trim().Replace("\r", "").Replace("\n", ""));
             }
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "ResendConfirmation failed for {Email}.", request.Email.Trim());
+            _logger.LogError(ex, "ResendConfirmation failed for {Email}.", request.Email.Trim().Replace("\r", "").Replace("\n", ""));
         }
 
         return Ok(generic);

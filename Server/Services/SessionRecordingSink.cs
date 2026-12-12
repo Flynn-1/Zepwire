@@ -178,11 +178,16 @@ public class SessionRecordingSink : ISessionRecordingSink
         var segments = relativePath.Split(
             new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
             StringSplitOptions.RemoveEmptyEntries);
-        var resolvedPath = recordingsRoot;
-        foreach (var segment in segments)
+        if (segments.Length != 3)
         {
-            resolvedPath = Path.Combine(resolvedPath, Path.GetFileName(segment));
+            throw new InvalidDataException("Recording path is outside the recordings directory.");
         }
+
+        var resolvedPath = Path.Combine(
+            recordingsRoot,
+            Path.GetFileName(segments[0]),
+            Path.GetFileName(segments[1]),
+            Path.GetFileName(segments[2]));
 
         if (!File.Exists(resolvedPath))
         {

@@ -18,17 +18,26 @@ public sealed class LocalObjectStorage : IObjectStorage
     private string ResolvePath(string key)
     {
         ObjectKeyValidator.Validate(key);
-        var relative = key.Replace('/', Path.DirectorySeparatorChar);
-        var fullPath = Path.GetFullPath(Path.Combine(_root, relative));
+
+        // Rebuild the path segment by segment from sanitized names so no
+        // part of the key can escape the root, then verify containment of
+        // the fully resolved path as defense in depth.
+        var fullPath = _root;
+        foreach (var segment in key.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            fullPath = Path.Combine(fullPath, Path.GetFileName(segment));
+        }
+
+        var resolved = Path.GetFullPath(fullPath);
         var rootWithSeparator = _root.EndsWith(Path.DirectorySeparatorChar)
             ? _root
             : _root + Path.DirectorySeparatorChar;
-        if (!fullPath.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
+        if (!resolved.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException("Storage key resolves outside the storage root.", nameof(key));
         }
 
-        return fullPath;
+        return resolved;
     }
 
     public async Task PutAsync(string key, Stream content, string contentType, CancellationToken cancellationToken = default)
@@ -64,7 +73,7 @@ public sealed class LocalObjectStorage : IObjectStorage
         }
 
         Stream stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
-        return Task.FromResult(stream);
+        return Task.FromResult<Stream?>(stream);
     }
 
     public Task<Stream?> GetRangeAsync(string key, long offset, int count, CancellationToken cancellationToken = default)
@@ -75,14 +84,14 @@ public sealed class LocalObjectStorage : IObjectStorage
             return Task.FromResult<Stream?>(null);
         }
 
-        var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
+        Stream stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
         if (stream.CanSeek && offset > 0)
         {
             stream.Seek(offset, SeekOrigin.Begin);
         }
 
         Stream result = new LimitedReadStream(stream, count);
-        return Task.FromResult(result);
+        return Task.FromResult<Stream?>(result);
     }
 
     // Bounds reads to a maximum byte count (used for range reads).

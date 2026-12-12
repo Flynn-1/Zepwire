@@ -52,6 +52,7 @@ public class DesktopHubTests
             Mock.Of<IHubContext<AgentHub, IAgentHubClient>>(),
             Mock.Of<IHubContext<ViewerHub, IViewerHubClient>>(),
             appDbFactory,
+            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>(),
             Mock.Of<ILogger<DesktopHub>>());
 
         var contextMock = new Mock<HubCallerContext>();

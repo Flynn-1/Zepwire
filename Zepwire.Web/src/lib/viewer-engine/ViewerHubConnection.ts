@@ -24,21 +24,37 @@ export class ViewerHubConnection {
     Connection: HubConnection;
     PartialCaptureFrames: Uint8Array[] = [];
 
+    // Base URL of the instance hosting this session's live stream.
+    // Empty means same-origin (single-instance deployments).
+    private _hubBaseUrl = "";
+    private _redirectCount = 0;
+
     Connect() {
         if (this.Connection) {
             this.Connection.stop();
         }
 
         this.Connection = new HubConnectionBuilder()
-            .withUrl("/hubs/viewer")
+            .withUrl(`${this._hubBaseUrl}/hubs/viewer`)
             .withHubProtocol(new MessagePackHubProtocol())
+            .withAutomaticReconnect({
+                nextRetryDelayInMilliseconds: (retryContext) => {
+                    const delays = [0, 2000, 5000, 10000, 30000];
+                    return delays[Math.min(retryContext.previousRetryCount, delays.length - 1)];
+                }
+            })
             .configureLogging(LogLevel.Warning)
             .build();
 
         this.ApplyMessageHandlers(this.Connection);
 
+        this.Connection.onreconnected(() => {
+            UI.SetStatusMessage("Reconnected. Re-joining session...");
+            this.JoinSession();
+        });
+
         this.Connection.start().then(async () => {
-            this.SendScreenCastRequestToDevice();
+            this.JoinSession();
         }).catch(err => {
             console.error(err.toString());
             console.log("Connection closed.");
@@ -52,6 +68,33 @@ export class ViewerHubConnection {
             }
             UI.ToggleConnectUI(true);
         });
+    }
+
+    // After (re)connecting, make sure we are on the instance that owns the
+    // live stream for this session; the byte stream cannot cross instances.
+    private async JoinSession() {
+        try {
+            const ownerUrl = await this.Connection.invoke<string>("GetStreamOwnerUrl", ViewerApp.SessionId);
+            if (ownerUrl && this._redirectCount < 2) {
+                const ownerOrigin = new URL(ownerUrl).origin;
+                if (ownerOrigin !== window.location.origin && ownerOrigin !== this._hubBaseUrl) {
+                    this._redirectCount++;
+                    this.ReconnectToOwner(ownerOrigin);
+                    return;
+                }
+            }
+        } catch (e) {
+            console.warn("Stream owner check failed; joining on current instance.", e);
+        }
+
+        this._redirectCount = 0;
+        this.SendScreenCastRequestToDevice();
+    }
+
+    private ReconnectToOwner(ownerUrl: string) {
+        this._hubBaseUrl = ownerUrl;
+        UI.SetStatusMessage("Connecting to session host...");
+        this.Connect();
     }
 
     async ChangeWindowsSession(sessionID: number) {
@@ -258,6 +301,13 @@ export class ViewerHubConnection {
         hubConnection.on("Reconnecting", () => {
             UI.SetStatusMessage("Reconnecting");
             ShowToast("Reconnecting");
+        });
+
+        hubConnection.on("StreamRedirect", (ownerUrl: string) => {
+            if (this._redirectCount < 2) {
+                this._redirectCount++;
+                this.ReconnectToOwner(ownerUrl);
+            }
         });
 
         hubConnection.on("CursorChange", (cursor: CursorInfo) => {

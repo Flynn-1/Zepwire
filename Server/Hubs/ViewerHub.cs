@@ -29,6 +29,7 @@ public class ViewerHub : Hub<IViewerHubClient>
     private readonly IAgentHubSessionCache _agentSessionCache;
     private readonly IExpiringTokenService _expiringTokenService;
     private readonly ITenantContext _tenantContext;
+    private readonly IServerInstanceInfo _instanceInfo;
 
     public ViewerHub(
         IRemoteControlSessionCache desktopSessionCache,
@@ -40,7 +41,8 @@ public class ViewerHub : Hub<IViewerHubClient>
         IAgentHubSessionCache agentSessionCache,
         IExpiringTokenService expiringTokenService,
         ILogger<ViewerHub> logger,
-        ITenantContext tenantContext)
+        ITenantContext tenantContext,
+        IServerInstanceInfo instanceInfo)
     {
         _desktopSessionCache = desktopSessionCache;
         _streamCache = streamCache;
@@ -52,6 +54,27 @@ public class ViewerHub : Hub<IViewerHubClient>
         _expiringTokenService = expiringTokenService;
         _logger = logger;
         _tenantContext = tenantContext;
+        _instanceInfo = instanceInfo;
+    }
+
+    /// <summary>
+    /// Returns the advertised base URL of the instance hosting this
+    /// session's live desktop stream when that instance is not this one;
+    /// empty string when the stream is (or will be) served here. The
+    /// viewer client reconnects to the returned URL and re-joins.
+    /// </summary>
+    public Task<string> GetStreamOwnerUrl(string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId) ||
+            !_desktopSessionCache.TryGetValue(sessionId, out var session) ||
+            string.IsNullOrWhiteSpace(session.StreamOwnerInstanceId) ||
+            string.Equals(session.StreamOwnerInstanceId, _instanceInfo.InstanceId, StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(session.StreamOwnerUrl))
+        {
+            return Task.FromResult(string.Empty);
+        }
+
+        return Task.FromResult(session.StreamOwnerUrl);
     }
 
     // FU4: SignalR hub instances are transient per invocation, so an
@@ -236,7 +259,7 @@ public class ViewerHub : Hub<IViewerHubClient>
                 return Result.Fail("Only available in unattended mode.");
             }
 
-            SessionInfo.ViewerList.Remove(Context.ConnectionId);
+            SessionInfo.RemoveViewer(Context.ConnectionId);
             await _desktopHub.Clients
                 .Client(SessionInfo.DesktopConnectionId)
                 .ViewerDisconnected(Context.ConnectionId);
@@ -472,6 +495,17 @@ public class ViewerHub : Hub<IViewerHubClient>
     // CallerHasAccessToDeviceAsync check when the session was joined.
     public async IAsyncEnumerable<byte[]> GetDesktopStream()
     {
+        // The byte stream is produced on the owning instance only; if this
+        // viewer landed on the wrong instance, redirect instead of waiting
+        // for a stream that can never arrive here.
+        if (!string.IsNullOrWhiteSpace(SessionInfo.StreamOwnerInstanceId) &&
+            !string.Equals(SessionInfo.StreamOwnerInstanceId, _instanceInfo.InstanceId, StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(SessionInfo.StreamOwnerUrl))
+        {
+            await Clients.Caller.StreamRedirect(SessionInfo.StreamOwnerUrl);
+            yield break;
+        }
+
         var sessionResult = await _streamCache.WaitForStreamSession(
             SessionInfo.StreamId,
             Context.ConnectionId,
@@ -836,7 +870,7 @@ public class ViewerHub : Hub<IViewerHubClient>
             }
         }
 
-        SessionInfo.ViewerList.Remove(Context.ConnectionId);
+        SessionInfo.RemoveViewer(Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
 
@@ -856,6 +890,11 @@ public class ViewerHub : Hub<IViewerHubClient>
     public async Task<Result> SendScreenCastRequestToDevice(string sessionId, string accessKey, string requesterName)
     {
         using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
+        if (_instanceInfo.IsDraining)
+        {
+            return Result.Fail("Server instance is restarting; please reconnect.");
+        }
+
         if (string.IsNullOrWhiteSpace(sessionId))
         {
             return Result.Fail("Session ID cannot be empty.");
@@ -892,7 +931,7 @@ public class ViewerHub : Hub<IViewerHubClient>
         }
 
         SessionInfo = session;
-        SessionInfo.ViewerList.Add(Context.ConnectionId);
+        SessionInfo.AddViewer(Context.ConnectionId);
         SessionInfo.StreamId = Guid.NewGuid();
         RequesterDisplayName = requesterName;
 

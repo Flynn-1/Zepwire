@@ -66,7 +66,8 @@ public class ViewerHubTests
             _agentSessionCacheMock.Object,
             _expiringTokenServiceMock.Object,
             _loggerMock.Object,
-            new TenantContext());
+            new TenantContext(),
+            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>());
 
         _contextMock = new Mock<HubCallerContext>();
         _items = new Dictionary<object, object?>();

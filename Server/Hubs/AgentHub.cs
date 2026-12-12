@@ -251,11 +251,11 @@ public class AgentHub : Hub<IAgentHubClient>
                     Device = device;
                     _serviceSessionCache.AddOrUpdateByConnectionId(Context.ConnectionId, device);
 
-                    var userIDs = _circuitManager.Connections.Select(x => x.User.Id);
+                    var userIDs = _circuitManager.Registrations.Select(x => x.UserId);
                     var filteredUserIDs = _dataService.FilterUsersByDevicePermission(userIDs, device.ID);
-                    var connections = _circuitManager.Connections
-                        .Where(x => x.User.OrganizationID == device.OrganizationID &&
-                            filteredUserIDs.Contains(x.User.Id));
+                    var connections = _circuitManager.Registrations
+                        .Where(x => x.OrganizationId == device.OrganizationID &&
+                            filteredUserIDs.Contains(x.UserId));
 
                     foreach (var connection in connections)
                     {
@@ -305,10 +305,10 @@ public class AgentHub : Hub<IAgentHubClient>
             return false;
         }
 
-        if (_circuitManager.TryGetConnection(connectionId, out var circuitConn) && circuitConn.User != null)
+        if (_circuitManager.TryGetRegistration(connectionId, out var registration))
         {
-            return circuitConn.User.IsServerAdmin ||
-                   string.Equals(circuitConn.User.OrganizationID, Device.OrganizationID, StringComparison.Ordinal);
+            return registration.IsServerAdmin ||
+                   string.Equals(registration.OrganizationId, Device.OrganizationID, StringComparison.Ordinal);
         }
 
         return false;
@@ -326,9 +326,7 @@ public class AgentHub : Hub<IAgentHubClient>
             return true;
         }
 
-        return _remoteControlSessions.Sessions.Any(s =>
-            s.AgentConnectionId == Context.ConnectionId &&
-            s.ViewerList.Contains(connectionId));
+        return _remoteControlSessions.IsViewerInSessionForAgent(Context.ConnectionId, connectionId);
     }
 
     public async Task Chat(string messageText, bool disconnected, string browserConnectionId)
@@ -338,7 +336,7 @@ public class AgentHub : Hub<IAgentHubClient>
             return;
         }
 
-        if (_circuitManager.TryGetConnection(browserConnectionId, out _))
+        if (_circuitManager.TryGetRegistration(browserConnectionId, out _))
         {
             if (!IsAuthorizedCircuitConnection(browserConnectionId))
             {
@@ -570,13 +568,13 @@ public class AgentHub : Hub<IAgentHubClient>
 
             _serviceSessionCache.AddOrUpdateByConnectionId(Context.ConnectionId, Device);
 
-            var userIDs = _circuitManager.Connections.Select(x => x.User.Id);
+            var userIDs = _circuitManager.Registrations.Select(x => x.UserId);
 
             var filteredUserIDs = _dataService.FilterUsersByDevicePermission(userIDs, Device.ID);
 
-            var connections = _circuitManager.Connections
-                .Where(x => x.User.OrganizationID == Device.OrganizationID &&
-                    filteredUserIDs.Contains(x.User.Id));
+            var connections = _circuitManager.Registrations
+                .Where(x => x.OrganizationId == Device.OrganizationID &&
+                    filteredUserIDs.Contains(x.UserId));
 
             foreach (var connection in connections)
             {
@@ -641,13 +639,13 @@ public class AgentHub : Hub<IAgentHubClient>
 
         _serviceSessionCache.AddOrUpdateByConnectionId(Context.ConnectionId, Device);
 
-        var userIDs = _circuitManager.Connections.Select(x => x.User.Id);
+        var userIDs = _circuitManager.Registrations.Select(x => x.UserId);
 
         var filteredUserIDs = _dataService.FilterUsersByDevicePermission(userIDs, Device.ID);
 
-        var connections = _circuitManager.Connections
-            .Where(x => x.User.OrganizationID == Device.OrganizationID &&
-                filteredUserIDs.Contains(x.User.Id));
+        var connections = _circuitManager.Registrations
+            .Where(x => x.OrganizationId == Device.OrganizationID &&
+                filteredUserIDs.Contains(x.UserId));
 
         foreach (var connection in connections)
         {
@@ -864,13 +862,13 @@ public class AgentHub : Hub<IAgentHubClient>
 
                 Device.IsOnline = false;
 
-                var userIDs = _circuitManager.Connections.Select(x => x.User.Id);
+                var userIDs = _circuitManager.Registrations.Select(x => x.UserId);
 
                 var filteredUserIDs = _dataService.FilterUsersByDevicePermission(userIDs, Device.ID);
 
-                var connections = _circuitManager.Connections
-                    .Where(x => x.User.OrganizationID == Device.OrganizationID &&
-                        filteredUserIDs.Contains(x.User.Id));
+                var connections = _circuitManager.Registrations
+                    .Where(x => x.OrganizationId == Device.OrganizationID &&
+                        filteredUserIDs.Contains(x.UserId));
 
                 foreach (var connection in connections)
                 {

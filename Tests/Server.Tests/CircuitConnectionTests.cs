@@ -62,7 +62,8 @@ public class CircuitConnectionTests
             _remoteControlSessionCache.Object,
             _agentSessionCache.Object,
             _messenger.Object,
-            _logger.Object);
+            _logger.Object,
+            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>());
     }
 
     [TestMethod]

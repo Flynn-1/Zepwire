@@ -75,6 +75,7 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
     private readonly IAgentHubSessionCache _agentSessionCache;
     private readonly IMessenger _messenger;
     private readonly IToastService _toastService;
+    private readonly IServerInstanceInfo _instanceInfo;
     private ZepwireUser? _user;
 
     public CircuitConnection(
@@ -88,7 +89,8 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
         IRemoteControlSessionCache remoteControlSessionCache,
         IAgentHubSessionCache agentSessionCache,
         IMessenger messenger,
-        ILogger<CircuitConnection> logger)
+        ILogger<CircuitConnection> logger,
+        IServerInstanceInfo instanceInfo)
     {
         _dataService = dataService;
         _agentHubContext = agentHubContext;
@@ -101,6 +103,7 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
         _agentSessionCache = agentSessionCache;
         _messenger = messenger;
         _logger = logger;
+        _instanceInfo = instanceInfo;
     }
 
 
@@ -196,7 +199,7 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
     {
         if (!string.IsNullOrWhiteSpace(ConnectionId))
         {
-            _circuitManager.TryRemoveConnection(ConnectionId, out _);
+            _circuitManager.TryRemoveRegistration(ConnectionId, out _);
         }
         await base.OnCircuitClosedAsync(circuit, cancellationToken);
     }
@@ -212,7 +215,12 @@ public class CircuitConnection : CircuitHandler, ICircuitConnection
                 return;
             }
             User = userResult.Value;
-            _circuitManager.TryAddConnection(ConnectionId, this);
+            _circuitManager.TryAddRegistration(new CircuitRegistration(
+                ConnectionId,
+                User.Id,
+                User.OrganizationID,
+                User.IsServerAdmin,
+                _instanceInfo.InstanceId));
         }
         await base.OnCircuitOpenedAsync(circuit, cancellationToken);
     }

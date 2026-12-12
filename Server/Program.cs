@@ -42,6 +42,13 @@ if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindows
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService();
+// Graceful drain window for rolling restarts: on shutdown the host stops
+// accepting new work and waits this long for in-flight requests/connections
+// before forcing exit. Clients auto-reconnect to sibling instances meanwhile.
+builder.Host.ConfigureHostOptions(options =>
+{
+    options.ShutdownTimeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("Host:ShutdownTimeoutSeconds", 60));
+});
 var configuration = builder.Configuration;
 var services = builder.Services;
 
@@ -682,7 +689,9 @@ services.AddScoped<IJsInterop, JsInterop>();
 services.AddScoped<ICircuitConnection, CircuitConnection>();
 services.AddScoped<ILoaderService, LoaderService>();
 services.AddScoped(x => (CircuitHandler)x.GetRequiredService<ICircuitConnection>());
-services.AddSingleton<ICircuitManager, CircuitManager>();
+services.AddSingleton<ICircuitManager>(sp => new CircuitManager(
+    sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>(),
+    sp.GetService<StackExchange.Redis.IConnectionMultiplexer>()));
 services.AddScoped<IAlertService, AlertService>();
 services.AddScoped<IAuthService, AuthService>();
 services.AddScoped<ITenantContext, TenantContext>();
@@ -703,7 +712,12 @@ services.AddScoped<ViewerAuthorizationFilter>();
 services.AddSingleton(WeakReferenceMessenger.Default);
 services.AddSingleton<ISessionRecordingSink, SessionRecordingSink>();
 services.AddSingleton<IDesktopStreamCache, DesktopStreamCache>();
-services.AddSingleton<IRemoteControlSessionCache, RemoteControlSessionCache>();
+services.AddSingleton<IRemoteControlSessionCache>(sp => new RemoteControlSessionCache(
+    sp.GetRequiredService<ISystemTime>(),
+    sp.GetRequiredService<ILogger<RemoteControlSessionCache>>(),
+    sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>(),
+    sp.GetService<StackExchange.Redis.IConnectionMultiplexer>()));
+services.AddSingleton<IServerInstanceInfo, ServerInstanceInfo>();
 services.AddSingleton<ISystemTime, SystemTime>();
 services.AddSingleton<IAgentHubSessionCache, AgentHubSessionCache>();
 services.AddSingleton<MdmService>();
@@ -1092,7 +1106,20 @@ app.MapControllers();
 
 // Liveness/readiness for load balancers and orchestrators: returns 200
 // when DB (and Redis, when configured) are reachable, 503 otherwise.
-app.MapHealthChecks("/health");
+// While draining (host shutting down) readiness fails so the load balancer
+// stops routing new connections to this instance during a rolling restart.
+var instanceInfo = app.Services.GetRequiredService<IServerInstanceInfo>();
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    instanceInfo.BeginDrain();
+    app.Logger.LogWarning(
+        "Server instance {InstanceId} is draining: no new remote sessions will be accepted.",
+        instanceInfo.InstanceId);
+});
+app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = _ => !instanceInfo.IsDraining
+});
 
 app.MapGet("/Viewer", async context =>
 {

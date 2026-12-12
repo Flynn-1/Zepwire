@@ -375,7 +375,8 @@ public class AdversarialSecurityChallengeTests
             agentSessionCacheMock.Object,
             expiringTokenServiceMock.Object,
             loggerMock.Object,
-            new TenantContext());
+            new TenantContext(),
+            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>());
 
         var contextMock = new Mock<HubCallerContext>();
         var items = new Dictionary<object, object?>();

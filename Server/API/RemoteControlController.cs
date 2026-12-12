@@ -27,6 +27,7 @@ public class RemoteControlController : ControllerBase
     private readonly IOtpProvider _otpProvider;
     private readonly SignInManager<ZepwireUser> _signInManager;
     private readonly ILogger<RemoteControlController> _logger;
+    private readonly IServerInstanceInfo _instanceInfo;
 
     public RemoteControlController(
         SignInManager<ZepwireUser> signInManager,
@@ -35,7 +36,8 @@ public class RemoteControlController : ControllerBase
         IHubContext<AgentHub, IAgentHubClient> agentHub,
         IAgentHubSessionCache serviceSessionCache,
         IOtpProvider otpProvider,
-        ILogger<RemoteControlController> logger)
+        ILogger<RemoteControlController> logger,
+        IServerInstanceInfo instanceInfo)
     {
         _dataService = dataService;
         _agentHub = agentHub;
@@ -44,6 +46,7 @@ public class RemoteControlController : ControllerBase
         _otpProvider = otpProvider;
         _signInManager = signInManager;
         _logger = logger;
+        _instanceInfo = instanceInfo;
     }
 
     [HttpGet("{deviceID}")]
@@ -52,6 +55,11 @@ public class RemoteControlController : ControllerBase
     [RequiresPermission("remote-control:connect")]
     public async Task<IActionResult> Get(string deviceID)
     {
+        if (_instanceInfo.IsDraining)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "Server instance is restarting; please retry.");
+        }
+
         if (!Request.Headers.TryGetOrganizationId(out var orgId))
         {
             return Unauthorized();

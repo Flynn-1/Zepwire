@@ -145,7 +145,8 @@ public class AdversarialChallengeTests
             _agentSessionCacheMock.Object,
             _expiringTokenServiceMock.Object,
             _viewerLoggerMock.Object,
-            new TenantContext());
+            new TenantContext(),
+            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>());
 
         _viewerContextMock = new Mock<HubCallerContext>();
         _viewerItems = new Dictionary<object, object?>();

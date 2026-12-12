@@ -164,28 +164,13 @@ public class DataService : IDataService
         return Result.Ok(inviteLink);
     }
 
-    public async Task<Result<Device>> AddOrUpdateDevice(DeviceClientDto deviceDto)
+    // Applies a heartbeat DTO onto a tracked Device entity: spec-change
+    // detection (for activity feed entries), field copy, and platform
+    // normalization. Shared by the single-device and batched update paths,
+    // and by AgentHub to build the local session-cache copy of a heartbeat.
+    internal static (bool IsNewDevice, List<(string Type, string Text, string Status)> PendingChanges, string DeviceLabel)
+        ApplyDeviceDto(Device device, DeviceClientDto deviceDto)
     {
-        using var dbContext = _appDbFactory.GetContext();
-        await using var transaction = await dbContext.Database.BeginTransactionAsync();
-
-        var device = await dbContext.Devices.FindAsync(deviceDto.ID);
-
-        // F-01: device creation is severed from the update path. Unknown device
-        // IDs are refused here; a record may only come into existence through
-        // IssueDeviceEnrollmentSecret (admin-issued one-time secret) or the
-        // legacy-token migration in AgentHub.DeviceCameOnline. Hardware
-        // descriptors (serial/name) are attacker-suppliable and are never used
-        // to adopt or create device records.
-        if (device is null)
-        {
-            _logger.LogWarning(
-                "Refusing AddOrUpdateDevice for unknown device ID {DeviceId} ({DeviceName}); no pre-provisioned record exists.",
-                deviceDto.ID, deviceDto.DeviceName);
-            await transaction.RollbackAsync();
-            return Result.Fail<Device>("Unknown device. Enrolment secret required.");
-        }
-
         var isNewDevice = string.IsNullOrWhiteSpace(device.DeviceName) &&
                           string.IsNullOrWhiteSpace(device.OSDescription);
 
@@ -302,6 +287,33 @@ public class DataService : IDataService
             device.Platform = "Windows";
         }
 
+        return (isNewDevice, pendingSpecChanges, deviceLabel);
+    }
+
+    public async Task<Result<Device>> AddOrUpdateDevice(DeviceClientDto deviceDto)
+    {
+        using var dbContext = _appDbFactory.GetContext();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+
+        var device = await dbContext.Devices.FindAsync(deviceDto.ID);
+
+        // F-01: device creation is severed from the update path. Unknown device
+        // IDs are refused here; a record may only come into existence through
+        // IssueDeviceEnrollmentSecret (admin-issued one-time secret) or the
+        // legacy-token migration in AgentHub.DeviceCameOnline. Hardware
+        // descriptors (serial/name) are attacker-suppliable and are never used
+        // to adopt or create device records.
+        if (device is null)
+        {
+            _logger.LogWarning(
+                "Refusing AddOrUpdateDevice for unknown device ID {DeviceId} ({DeviceName}); no pre-provisioned record exists.",
+                deviceDto.ID, deviceDto.DeviceName);
+            await transaction.RollbackAsync();
+            return Result.Fail<Device>("Unknown device. Enrolment secret required.");
+        }
+
+        var (isNewDevice, pendingSpecChanges, deviceLabel) = ApplyDeviceDto(device, deviceDto);
+
         // F-01: the stored organization is authoritative. It is never derived
         // from the request DTO, and no organization is auto-created here.
         // Callers (AgentHub) validate the presented org against the stored one
@@ -413,6 +425,200 @@ public class DataService : IDataService
 
         await dbContext.SaveChangesAsync();
         return Result.Ok(device);
+    }
+
+    public async Task<int> AddOrUpdateDevicesBatchAsync(IReadOnlyList<DeviceClientDto> devices)
+    {
+        if (devices is null || devices.Count == 0)
+        {
+            return 0;
+        }
+
+        using var dbContext = _appDbFactory.GetContext();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+
+        var deviceIds = devices.Select(d => d.ID).Distinct().ToList();
+        var trackedDevices = await dbContext.Devices
+            .Where(d => deviceIds.Contains(d.ID))
+            .ToListAsync();
+        var devicesById = trackedDevices.ToDictionary(d => d.ID);
+
+        var orgIds = trackedDevices
+            .Select(d => d.OrganizationID)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct()
+            .ToList();
+        var existingOrgIds = orgIds.Count > 0
+            ? (await dbContext.Organizations.Where(o => orgIds.Contains(o.ID)).Select(o => o.ID).ToListAsync()).ToHashSet()
+            : new HashSet<string>();
+
+        var updated = new List<(Device Device, DeviceClientDto Dto)>();
+
+        foreach (var deviceDto in devices)
+        {
+            if (!devicesById.TryGetValue(deviceDto.ID, out var device))
+            {
+                // F-01: never create records on the heartbeat path.
+                _logger.LogWarning(
+                    "Skipping batched heartbeat for unknown device ID {DeviceId} ({DeviceName}).",
+                    deviceDto.ID, deviceDto.DeviceName);
+                continue;
+            }
+
+            if (string.IsNullOrEmpty(device.OrganizationID) || !existingOrgIds.Contains(device.OrganizationID))
+            {
+                _logger.LogWarning(
+                    "Skipping batched heartbeat for device {DeviceId}: stored OrganizationID '{OrgId}' does not exist.",
+                    device.ID, device.OrganizationID);
+                continue;
+            }
+
+            var (isNewDevice, pendingSpecChanges, deviceLabel) = ApplyDeviceDto(device, deviceDto);
+
+            if (isNewDevice)
+            {
+                dbContext.Activities.Add(new Activity
+                {
+                    OrganizationID = device.OrganizationID,
+                    EntityName = deviceLabel,
+                    Type = "addition",
+                    Text = $"Device enrolled in inventory: {deviceLabel} ({device.OSDescription ?? device.Platform ?? "Workstation"})",
+                    StatusLabel = "Provisioned",
+                    ActorName = "Zepwire Agent",
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                foreach (var change in pendingSpecChanges)
+                {
+                    dbContext.Activities.Add(new Activity
+                    {
+                        OrganizationID = device.OrganizationID,
+                        EntityName = deviceLabel,
+                        Type = change.Type,
+                        Text = change.Text,
+                        StatusLabel = change.Status,
+                        ActorName = "Zepwire Agent",
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+            }
+
+            updated.Add((device, deviceDto));
+        }
+
+        await dbContext.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        if (updated.Count > 0)
+        {
+            await MaintainDeviceAlertsBatchAsync(dbContext, updated);
+        }
+
+        return updated.Count;
+    }
+
+    // Batched equivalent of the per-heartbeat alert maintenance in
+    // AddOrUpdateDevice: clears offline alerts for reporting devices and
+    // creates/removes CPU/memory/disk threshold alerts. One query loads the
+    // relevant existing alerts for the whole batch; creations go through
+    // AddAlert (recipients, webhook, remediation) exactly like the single
+    // path. Runs after the batch transaction commits, mirroring the single
+    // path's ordering.
+    private async Task MaintainDeviceAlertsBatchAsync(
+        AppDb dbContext,
+        List<(Device Device, DeviceClientDto Dto)> updated)
+    {
+        var settings = await GetSettings();
+        var deviceIds = updated.Select(u => u.Device.ID).ToList();
+
+        var existingAlerts = await dbContext.Alerts
+            .Where(a => deviceIds.Contains(a.DeviceID) && a.Message != null)
+            .ToListAsync();
+
+        bool AlertExists(string deviceId, string message)
+            => existingAlerts.Any(a => a.DeviceID == deviceId && a.Message == message);
+
+        void RemoveAlerts(string deviceId, string message)
+        {
+            foreach (var alert in existingAlerts.Where(a => a.DeviceID == deviceId && a.Message == message).ToList())
+            {
+                dbContext.Alerts.Remove(alert);
+                existingAlerts.Remove(alert);
+            }
+        }
+
+        var alertsToCreate = new List<(string DeviceId, string OrgId, string Message, string Details)>();
+
+        foreach (var (device, deviceDto) in updated)
+        {
+            // Device is reporting again — clear its offline alerts.
+            foreach (var alert in existingAlerts
+                         .Where(a => a.DeviceID == device.ID && a.Message != null && a.Message.StartsWith("Device is offline:"))
+                         .ToList())
+            {
+                dbContext.Alerts.Remove(alert);
+                existingAlerts.Remove(alert);
+            }
+
+            var cpuAlertMsg = $"CPU utilization exceeded threshold on {device.DeviceName}";
+            if (deviceDto.CpuUtilization > settings.CpuThreshold)
+            {
+                if (!AlertExists(device.ID, cpuAlertMsg))
+                {
+                    alertsToCreate.Add((device.ID, device.OrganizationID, cpuAlertMsg,
+                        $"CPU usage is at {deviceDto.CpuUtilization}%, exceeding the configured threshold of {settings.CpuThreshold}%."));
+                }
+            }
+            else
+            {
+                RemoveAlerts(device.ID, cpuAlertMsg);
+            }
+
+            var memoryAlertMsg = $"Memory usage exceeded threshold on {device.DeviceName}";
+            if (deviceDto.TotalMemory > 0)
+            {
+                var memPercent = (deviceDto.UsedMemory / deviceDto.TotalMemory) * 100;
+                if (memPercent > settings.MemoryThreshold)
+                {
+                    if (!AlertExists(device.ID, memoryAlertMsg))
+                    {
+                        alertsToCreate.Add((device.ID, device.OrganizationID, memoryAlertMsg,
+                            $"Memory usage is at {memPercent:F1}% ({deviceDto.UsedMemory:F1} GB / {deviceDto.TotalMemory:F1} GB used), exceeding the configured threshold of {settings.MemoryThreshold}%."));
+                    }
+                }
+                else
+                {
+                    RemoveAlerts(device.ID, memoryAlertMsg);
+                }
+            }
+
+            var diskAlertMsg = $"Storage space low on {device.DeviceName}";
+            if (deviceDto.TotalStorage > 0)
+            {
+                var diskPercent = (deviceDto.UsedStorage / deviceDto.TotalStorage) * 100;
+                if (diskPercent > settings.DiskThreshold)
+                {
+                    if (!AlertExists(device.ID, diskAlertMsg))
+                    {
+                        alertsToCreate.Add((device.ID, device.OrganizationID, diskAlertMsg,
+                            $"Storage usage is at {diskPercent:F1}% ({deviceDto.UsedStorage:F1} GB / {deviceDto.TotalStorage:F1} GB used), exceeding the configured threshold of {settings.DiskThreshold}%."));
+                    }
+                }
+                else
+                {
+                    RemoveAlerts(device.ID, diskAlertMsg);
+                }
+            }
+        }
+
+        await dbContext.SaveChangesAsync();
+
+        foreach (var (deviceId, orgId, message, details) in alertsToCreate)
+        {
+            await AddAlert(deviceId, orgId, message, details);
+        }
     }
 
     public async Task<Result> AddOrUpdateSavedScript(SavedScript script, string userId)

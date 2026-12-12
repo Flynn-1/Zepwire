@@ -14,6 +14,14 @@ public interface IDeviceDataService
     Task<Result<DeviceGroup>> AddDeviceGroup(string orgId, DeviceGroup deviceGroup);
     Task<Result> AddDeviceToGroup(string deviceId, string groupId);
     Task<Result<Device>> AddOrUpdateDevice(DeviceClientDto device);
+
+    /// <summary>
+    /// Applies a batch of heartbeat DTOs in a single transaction (one query
+    /// for devices, one for organizations, one save). Unknown devices and
+    /// devices whose stored organization no longer exists are skipped and
+    /// logged, never created. Returns the number of devices updated.
+    /// </summary>
+    Task<int> AddOrUpdateDevicesBatchAsync(IReadOnlyList<DeviceClientDto> devices);
     /// <summary>
     /// Issues a one-time enrolment secret for the given device ID + organization
     /// (creating a token-less placeholder device record if none exists) and

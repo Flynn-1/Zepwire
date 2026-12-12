@@ -37,6 +37,7 @@ public class AgentHub : Hub<IAgentHubClient>
     private readonly Microsoft.Extensions.Caching.Distributed.IDistributedCache _distributedCache;
     private readonly StackExchange.Redis.IConnectionMultiplexer? _redis;
     private readonly ISecretProtectionService _secretProtection;
+    private readonly TelemetryIngestionService? _telemetryIngestion;
 
     public AgentHub(
         IDataService dataService,
@@ -50,7 +51,8 @@ public class AgentHub : Hub<IAgentHubClient>
         Microsoft.Extensions.Caching.Distributed.IDistributedCache distributedCache,
         ILogger<AgentHub> logger,
         StackExchange.Redis.IConnectionMultiplexer? redis = null,
-        ISecretProtectionService? secretProtection = null)
+        ISecretProtectionService? secretProtection = null,
+        TelemetryIngestionService? telemetryIngestion = null)
     {
         _dataService = dataService;
         _serviceSessionCache = serviceSessionCache;
@@ -64,6 +66,7 @@ public class AgentHub : Hub<IAgentHubClient>
         _logger = logger;
         _redis = redis;
         _secretProtection = secretProtection ?? SecretProtectionService.Fallback;
+        _telemetryIngestion = telemetryIngestion;
     }
 
     private bool EnsureAuthenticatedDevice()
@@ -627,15 +630,34 @@ public class AgentHub : Hub<IAgentHubClient>
         }
 
 
-        var result = await _dataService.AddOrUpdateDevice(device);
-
-        if (!result.IsSuccess)
+        if (_telemetryIngestion != null)
         {
-            _logger.LogError("Failed to update device heartbeat. Result: {result}", result);
-            return;
-        }
+            // Batched path: the writer service persists this heartbeat within
+            // ~2s. Build the local session-cache copy from the DTO (same
+            // field mapping the data service applies) so notifications and
+            // the session cache stay current without a synchronous DB write.
+            _telemetryIngestion.Enqueue(device);
 
-        Device = result.Value;
+            var localDevice = new Device
+            {
+                ID = device.ID,
+                OrganizationID = device.OrganizationID
+            };
+            DataService.ApplyDeviceDto(localDevice, device);
+            Device = localDevice;
+        }
+        else
+        {
+            var result = await _dataService.AddOrUpdateDevice(device);
+
+            if (!result.IsSuccess)
+            {
+                _logger.LogError("Failed to update device heartbeat. Result: {result}", result);
+                return;
+            }
+
+            Device = result.Value;
+        }
 
         _serviceSessionCache.AddOrUpdateByConnectionId(Context.ConnectionId, Device);
 

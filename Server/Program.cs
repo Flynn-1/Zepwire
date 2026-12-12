@@ -673,6 +673,8 @@ services.AddScoped<ExpiringTokenFilter>();
 services.AddHostedService<DataCleanupService>();
 services.AddHostedService<PatchCleanupService>();
 services.AddHostedService<BackupService>();
+services.AddSingleton<TelemetryIngestionService>();
+services.AddHostedService<TelemetryWriterService>();
 services.AddHostedService<ScriptScheduler>();
 services.AddSingleton<IJobQueue, ChannelJobQueue>();
 services.AddHostedService<ScriptDispatchJobWorker>();

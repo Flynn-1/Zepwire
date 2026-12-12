@@ -68,6 +68,60 @@ public class Program
             appState.OrganizationId = orgId;
         }
 
+        var modeArg = args.SkipWhile(a => a != "--mode" && a != "-m").Skip(1).FirstOrDefault();
+        if (!string.IsNullOrEmpty(modeArg) && Enum.TryParse<Zepwire.Desktop.Shared.Enums.AppMode>(modeArg, true, out var parsedMode))
+        {
+            appState.Mode = parsedMode;
+        }
+        else if (filePath.Contains("Zepwire_Tray"))
+        {
+            appState.Mode = Zepwire.Desktop.Shared.Enums.AppMode.Tray;
+        }
+        else
+        {
+            appState.Mode = Zepwire.Desktop.Shared.Enums.AppMode.Attended;
+        }
+
+        var sessionIdArg = args.SkipWhile(a => a != "--session-id" && a != "-s").Skip(1).FirstOrDefault();
+        var dispatcher = provider.GetRequiredService<IUiDispatcher>();
+        bool isWorker = !string.IsNullOrEmpty(sessionIdArg);
+        bool needsUiThread = appState.Mode is Zepwire.Desktop.Shared.Enums.AppMode.Tray
+            or Zepwire.Desktop.Shared.Enums.AppMode.Chat
+            or Zepwire.Desktop.Shared.Enums.AppMode.Attended
+            || (appState.Mode == Zepwire.Desktop.Shared.Enums.AppMode.Unattended && isWorker);
+
+        if (needsUiThread)
+        {
+            // Avalonia must start on the main thread; run the client startup
+            // (which dispatches into AppStartup) on a background task.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var result = await provider.UseRemoteControlClient(
+                        args,
+                        "The remote control client for Zepwire.",
+                        serverUrl,
+                        false);
+
+                    if (!result.IsSuccess)
+                    {
+                        logger.LogError(result.Exception, "Failed to start remote control client.");
+                        Environment.Exit(1);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to start remote control client.");
+                    Environment.Exit(1);
+                }
+            });
+
+            Zepwire.Desktop.UI.App.Mode = appState.Mode;
+            dispatcher.StartClassicDesktop();
+            return;
+        }
+
         var result = await provider.UseRemoteControlClient(
             args,
             "The remote control client for Zepwire.",
@@ -89,7 +143,6 @@ public class Program
             await shutdownService.Shutdown();
         };
 
-        var dispatcher = provider.GetRequiredService<IUiDispatcher>();
         try
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, dispatcher.ApplicationExitingToken);

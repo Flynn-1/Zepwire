@@ -1,6 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Net.Http;
+using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Zepwire.Desktop.Shared.Enums;
 using Zepwire.Desktop.UI.Views;
@@ -47,29 +50,31 @@ public class TrayIconManagerWin : IDisposable
 
         var contextMenu = new ContextMenuStrip();
 
-        var selfServiceItem = new ToolStripMenuItem($"{productName} Self Service");
+        var selfServiceItem = new ToolStripMenuItem("Self Service Portal");
         selfServiceItem.Click += SelfServiceItem_Click;
 
-        var syncItem = new ToolStripMenuItem("Force Sync Now");
-        syncItem.Click += SyncItem_Click;
+        var scanItem = new ToolStripMenuItem("Scan");
+        scanItem.Click += ScanItem_Click;
 
-        var diagnosticsItem = new ToolStripMenuItem("Connection Diagnostics");
-        diagnosticsItem.Click += DiagnosticsItem_Click;
+        var applyItem = new ToolStripMenuItem("Apply Configurations");
+        applyItem.Click += ApplyConfigurationsItem_Click;
 
-        var relaunchItem = new ToolStripMenuItem("Relaunch Agent Service");
-        relaunchItem.Click += RelaunchItem_Click;
+        var agentDetailsItem = new ToolStripMenuItem("Agent Details");
+        agentDetailsItem.Click += AboutItem_Click;
 
-        var aboutItem = new ToolStripMenuItem($"About {productName}");
-        aboutItem.Click += AboutItem_Click;
+        var troubleshootItem = new ToolStripMenuItem("Troubleshoot");
+        troubleshootItem.Click += DiagnosticsItem_Click;
 
         contextMenu.Items.Add(selfServiceItem);
-        contextMenu.Items.Add(syncItem);
-        contextMenu.Items.Add(diagnosticsItem);
-        contextMenu.Items.Add(relaunchItem);
         contextMenu.Items.Add(new ToolStripSeparator());
-        contextMenu.Items.Add(aboutItem);
+        contextMenu.Items.Add(scanItem);
+        contextMenu.Items.Add(applyItem);
+        contextMenu.Items.Add(agentDetailsItem);
+        contextMenu.Items.Add(new ToolStripSeparator());
+        contextMenu.Items.Add(troubleshootItem);
 
         _notifyIcon.ContextMenuStrip = contextMenu;
+        _notifyIcon.MouseClick += NotifyIcon_MouseClick;
     }
 
     public static void ShowNotification(string title, string message)
@@ -98,34 +103,70 @@ public class TrayIconManagerWin : IDisposable
         });
     }
 
-    private void RelaunchItem_Click(object? sender, EventArgs e)
+    private void NotifyIcon_MouseClick(object? sender, MouseEventArgs e)
     {
-        var confirm = MessageBox.Show(
-            "Are you sure you want to restart the Zepwire Agent background service?\n\nThis will trigger UAC elevation.",
-            "Restart Agent Service",
-            MessageBoxButtons.YesNo,
-            MessageBoxIcon.Question);
+        if (e.Button == MouseButtons.Left)
+        {
+            SelfServiceItem_Click(sender, e);
+        }
+    }
 
-        if (confirm == DialogResult.Yes)
+    private void ScanItem_Click(object? sender, EventArgs e)
+    {
+        _ = Task.Run(async () =>
         {
             try
             {
-                var psi = new ProcessStartInfo
+                var ipcResult = await SelfServiceWindow.SendSelfServiceIpcAsync(new { Action = "scan" });
+                if (ipcResult.Ok)
                 {
-                    FileName = "powershell",
-                    Arguments = "-Command \"Restart-Service -Name Zepwire_Agent, Zepwire -ErrorAction SilentlyContinue\"",
-                    UseShellExecute = true,
-                    Verb = "runas",
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                Process.Start(psi);
+                    Debug.WriteLine("Scan command triggered successfully.");
+                }
+                else
+                {
+                    Debug.WriteLine($"Scan trigger failed: {ipcResult.StatusCode} {ipcResult.Error}");
+                }
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to restart service: {ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Debug.WriteLine($"Failed to trigger scan: {ex.Message}");
             }
-        }
+        });
+    }
+
+    private void ApplyConfigurationsItem_Click(object? sender, EventArgs e)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var config = SelfServiceWindow.GetServerConfig();
+
+                if (!string.IsNullOrEmpty(config.Host) && !string.IsNullOrEmpty(config.DeviceId))
+                {
+                    using var client = new HttpClient();
+                    var content = new StringContent("", Encoding.UTF8, "application/json");
+                    await client.PostAsync($"{config.Host}/api/Devices/{config.DeviceId}/scan", content);
+                }
+
+                if (_brandingProvider != null)
+                {
+                    await _brandingProvider.RefreshAsync();
+                }
+
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    _selfServiceWindow?.RefreshAppsList();
+                });
+
+                ShowNotification("Zepwire Agent", "Configurations Applied");
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Failed to apply configurations: {ex.Message}");
+                ShowNotification("Zepwire Agent", "Configuration Sync");
+            }
+        });
     }
 
     private void UpdateBranding(Zepwire.Shared.Entities.BrandingInfo? branding)
@@ -223,31 +264,6 @@ public class TrayIconManagerWin : IDisposable
             {
                 _selfServiceWindow.Activate();
                 _selfServiceWindow.RefreshAppsList();
-            }
-        });
-    }
-
-    private void SyncItem_Click(object? sender, EventArgs e)
-    {
-        if (_brandingProvider == null) return;
-
-        // Refresh branding live — no UAC prompt, no service restart, no tray flicker.
-        // The OnBrandingChanged event fires automatically and UpdateBranding() re-renders the icon.
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await _brandingProvider.RefreshAsync();
-
-                // If the Self-Service window is open, refresh its apps list too
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    _selfServiceWindow?.RefreshAppsList();
-                });
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Sync failed: {ex.Message}");
             }
         });
     }

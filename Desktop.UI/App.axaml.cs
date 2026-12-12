@@ -78,7 +78,7 @@ public partial class App : Application
             {
                 desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 
-                if (OperatingSystem.IsMacOS())
+                if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
                 {
                     desktop.MainWindow = new Window 
                     { 
@@ -247,14 +247,29 @@ public partial class App : Application
 
     private void InitializeTrayIcon()
     {
-        var iconUri = OperatingSystem.IsMacOS()
+        var iconUri = OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()
             ? new Uri("avares://Desktop.UI/Assets/ZepwireIcon.png")
             : new Uri("avares://Desktop.UI/Assets/ZepwireIcon.ico");
+
+        var toolTipText = "Zepwire Control";
+        try
+        {
+            var brandingProvider = Zepwire.Desktop.Shared.StaticServiceProvider.Instance?.GetService(typeof(IBrandingProvider)) as IBrandingProvider;
+            var product = brandingProvider?.CurrentBranding?.Product;
+            if (!string.IsNullOrWhiteSpace(product))
+            {
+                toolTipText = product;
+            }
+        }
+        catch
+        {
+            // Branding not initialized yet; SubscribeToBranding updates the tooltip when it arrives.
+        }
 
         var trayIcon = new TrayIcon
         {
             Icon = new WindowIcon(AssetLoader.Open(iconUri)),
-            ToolTipText = "Zepwire Control",
+            ToolTipText = toolTipText,
             IsVisible = true
         };
 

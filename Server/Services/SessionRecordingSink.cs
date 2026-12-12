@@ -165,12 +165,23 @@ public class SessionRecordingSink : ISessionRecordingSink
     public Stream GetDecryptedStream(string fullPath, string orgId)
     {
         // Defense in depth: refuse any path that resolves outside the
-        // recordings directory, regardless of caller sanitization.
+        // recordings directory, regardless of caller sanitization. The
+        // caller supplies <org>/<date>/<file>; after the containment check
+        // the path is rebuilt from plain file-name segments.
         var recordingsRoot = Path.GetFullPath(RecordingsDirectory);
-        var resolvedPath = Path.GetFullPath(fullPath);
-        if (!resolvedPath.StartsWith(recordingsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        var relativePath = Path.GetRelativePath(recordingsRoot, Path.GetFullPath(fullPath));
+        if (relativePath.StartsWith("..", StringComparison.Ordinal))
         {
             throw new InvalidDataException("Recording path is outside the recordings directory.");
+        }
+
+        var segments = relativePath.Split(
+            new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+            StringSplitOptions.RemoveEmptyEntries);
+        var resolvedPath = recordingsRoot;
+        foreach (var segment in segments)
+        {
+            resolvedPath = Path.Combine(resolvedPath, Path.GetFileName(segment));
         }
 
         if (!File.Exists(resolvedPath))

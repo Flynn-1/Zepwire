@@ -25,6 +25,7 @@ public class LoginControllerTests
     private TestData _testData = null!;
     private LoginController _controller = null!;
     private UserManager<ZepwireUser> _userManager = null!;
+    private Mock<IEmailSenderEx> _emailSenderMock = null!;
 
     [TestInitialize]
     public async Task Init()
@@ -41,9 +42,12 @@ public class LoginControllerTests
         var logger = new Mock<ILogger<LoginController>>().Object;
         var appDbFactory = IoCActivator.ServiceProvider.GetRequiredService<IAppDbFactory>();
         var cache = new Mock<IDistributedCache>().Object;
-        var emailSender = new Mock<IEmailSenderEx>().Object;
+        _emailSenderMock = new Mock<IEmailSenderEx>();
+        _emailSenderMock
+            .Setup(e => e.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
+            .ReturnsAsync(true);
 
-        _controller = new LoginController(signInManager, dataService, desktopHub, rcCache, viewerHub, logger, appDbFactory, cache, emailSender);
+        _controller = new LoginController(signInManager, dataService, desktopHub, rcCache, viewerHub, logger, appDbFactory, cache, _emailSenderMock.Object);
         _controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()
@@ -207,6 +211,115 @@ public class LoginControllerTests
 
         Assert.IsNotNull(result);
         Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+    }
+
+    // FU5: resend must be indistinguishable for unknown/confirmed/unconfirmed.
+    [TestMethod]
+    public async Task ResendConfirmation_UnknownEmail_ReturnsGenericSuccessAndSendsNothing()
+    {
+        var result = await _controller.ResendConfirmation(new LoginController.ResendConfirmationRequest
+        {
+            Email = "definitely-not-an-account@test.com"
+        }) as OkObjectResult;
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(200, result.StatusCode);
+        var message = result.Value?.GetType().GetProperty("Message")?.GetValue(result.Value) as string;
+        Assert.AreEqual("If an unconfirmed account exists for that email address, a confirmation email has been sent.", message);
+        _emailSenderMock.Verify(e => e.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ResendConfirmation_UnconfirmedUser_SendsEmailAndReturnsSameGenericMessage()
+    {
+        var user = await _userManager.FindByNameAsync(_testData.Org1Admin1.UserName!);
+        Assert.IsNotNull(user);
+        user.Email = user.UserName;
+        user.EmailConfirmed = false;
+        await _userManager.UpdateAsync(user);
+
+        var result = await _controller.ResendConfirmation(new LoginController.ResendConfirmationRequest
+        {
+            Email = user.Email!
+        }) as OkObjectResult;
+
+        Assert.IsNotNull(result);
+        var message = result.Value?.GetType().GetProperty("Message")?.GetValue(result.Value) as string;
+        Assert.AreEqual("If an unconfirmed account exists for that email address, a confirmation email has been sent.", message);
+        _emailSenderMock.Verify(e => e.SendEmailAsync(user.Email!, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ResendConfirmation_AlreadyConfirmedUser_SendsNothing()
+    {
+        var user = await _userManager.FindByNameAsync(_testData.Org1Admin1.UserName!);
+        Assert.IsNotNull(user);
+        user.Email = user.UserName;
+        user.EmailConfirmed = true;
+        await _userManager.UpdateAsync(user);
+
+        var result = await _controller.ResendConfirmation(new LoginController.ResendConfirmationRequest
+        {
+            Email = user.Email!
+        }) as OkObjectResult;
+
+        Assert.IsNotNull(result);
+        _emailSenderMock.Verify(e => e.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task AdminConfirmEmail_ServerAdmin_ConfirmsUser()
+    {
+        // Org1Admin1 is a server admin in TestData. Target Org1Admin1 itself
+        // (Org1Admin2 is created via DataService.CreateUser, not Identity).
+        var target = await _userManager.FindByNameAsync(_testData.Org1Admin1.UserName!);
+        Assert.IsNotNull(target);
+        target.Email = target.UserName;
+        target.EmailConfirmed = false;
+        await _userManager.UpdateAsync(target);
+
+        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity(new Claim[] { new Claim(ClaimTypes.Name, _testData.Org1Admin1.UserName!) }, "mock"));
+
+        var result = await _controller.AdminConfirmEmail(new LoginController.AdminConfirmEmailRequest
+        {
+            Email = target.Email!
+        }) as OkObjectResult;
+
+        Assert.IsNotNull(result);
+        var updated = await _userManager.FindByNameAsync(target.UserName!);
+        Assert.IsTrue(updated!.EmailConfirmed);
+    }
+
+    [TestMethod]
+    public async Task AdminConfirmEmail_NonAdmin_Returns403()
+    {
+        // Org2Admin1 is not a server admin in TestData.
+        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity(new Claim[] { new Claim(ClaimTypes.Name, _testData.Org2Admin1.UserName!) }, "mock"));
+
+        var result = await _controller.AdminConfirmEmail(new LoginController.AdminConfirmEmailRequest
+        {
+            Email = _testData.Org1Admin1.UserName!
+        }) as ObjectResult;
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(StatusCodes.Status403Forbidden, result.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task AdminConfirmEmail_UnknownUser_Returns404ForServerAdmin()
+    {
+        _controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity(new Claim[] { new Claim(ClaimTypes.Name, _testData.Org1Admin1.UserName!) }, "mock"));
+
+        var result = await _controller.AdminConfirmEmail(new LoginController.AdminConfirmEmailRequest
+        {
+            Email = "definitely-not-an-account@test.com"
+        }) as ObjectResult;
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(StatusCodes.Status404NotFound, result.StatusCode);
     }
 
     [TestMethod]

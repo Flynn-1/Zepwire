@@ -18,6 +18,16 @@ public class RecordingDto
     public string Technician { get; set; } = string.Empty;
     public string StreamUrl { get; set; } = string.Empty;
     public string DownloadUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// True for legacy v1 / unknown-format recordings (no ZREC_V2 magic).
+    /// Such files are listed (never hidden) but cannot be played back: the
+    /// v1 decryption path was removed. See SessionRecordingSink.
+    /// </summary>
+    public bool IsLegacy { get; set; }
+
+    /// <summary>True when the file can be streamed/downloaded (v2 or plain .webm).</summary>
+    public bool Playable { get; set; }
 }
 
 [ApiController]
@@ -138,6 +148,12 @@ public class RecordingsController : ControllerBase
                     }
                 }
 
+                // FU6: classify by header (8-byte read). Legacy v1/unknown
+                // files stay listed with IsLegacy=true/Playable=false rather
+                // than being hidden; the frontend ignores unknown fields.
+                var format = SessionRecordingSink.ClassifyRecordingFile(filePath);
+                var playable = format != RecordingFormat.LegacyOrUnknown;
+
                 results.Add(new RecordingDto
                 {
                     Name = cleanName,
@@ -148,7 +164,9 @@ public class RecordingsController : ControllerBase
                     Device = device,
                     Technician = technician,
                     StreamUrl = $"/api/Recordings/stream/{Uri.EscapeDataString(dateFolder)}/{Uri.EscapeDataString(fileName)}",
-                    DownloadUrl = $"/api/Recordings/download/{Uri.EscapeDataString(dateFolder)}/{Uri.EscapeDataString(fileName)}"
+                    DownloadUrl = $"/api/Recordings/download/{Uri.EscapeDataString(dateFolder)}/{Uri.EscapeDataString(fileName)}",
+                    IsLegacy = !playable,
+                    Playable = playable
                 });
             }
 

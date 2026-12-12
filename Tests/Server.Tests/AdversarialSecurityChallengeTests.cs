@@ -374,7 +374,8 @@ public class AdversarialSecurityChallengeTests
             _dataService,
             agentSessionCacheMock.Object,
             expiringTokenServiceMock.Object,
-            loggerMock.Object);
+            loggerMock.Object,
+            new TenantContext());
 
         var contextMock = new Mock<HubCallerContext>();
         var items = new Dictionary<object, object?>();

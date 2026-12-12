@@ -21,6 +21,21 @@ public interface ISessionRecordingSink
     string GetOrgRecordingsDirectory(string orgId);
 }
 
+/// <summary>On-disk format of a session recording file, as classified by
+/// <see cref="SessionRecordingSink.ClassifyRecordingFile"/>.</summary>
+public enum RecordingFormat
+{
+    /// <summary>Encrypted v2 file (ZREC_V2 magic); playable via the AES-GCM stream.</summary>
+    V2,
+
+    /// <summary>Plain (unencrypted) .webm file; playable via the raw stream path.</summary>
+    PlainWebm,
+
+    /// <summary>Legacy v1 (.webm.enc without the v2 magic), unknown, short, or
+    /// unreadable file. Not playable: the v1 decryption path was removed.</summary>
+    LegacyOrUnknown,
+}
+
 public class SessionRecordingSink : ISessionRecordingSink
 {
     public const long MaxRecordingBytesPerSession = 536_870_912; // 512 MB cap per session
@@ -184,6 +199,38 @@ public class SessionRecordingSink : ISessionRecordingSink
             fileStream.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Classifies a recording file by extension and header, mirroring
+    /// <see cref="GetDecryptedStream"/>: plain .webm files are playable raw;
+    /// .webm.enc files are playable only with the v2 magic. Everything else
+    /// (legacy v1, unknown, short, or unreadable) is
+    /// <see cref="RecordingFormat.LegacyOrUnknown"/>. Reads at most 8 bytes.
+    /// </summary>
+    public static RecordingFormat ClassifyRecordingFile(string fullPath)
+    {
+        if (fullPath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+        {
+            return RecordingFormat.PlainWebm;
+        }
+
+        try
+        {
+            using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var probe = new byte[8];
+            int probeRead = ReadExact(stream, probe, 0, 8);
+            if (probeRead == 8 && probe.AsSpan().SequenceEqual(V2Magic))
+            {
+                return RecordingFormat.V2;
+            }
+        }
+        catch (Exception)
+        {
+            // Unreadable files classify as legacy/unknown (not playable).
+        }
+
+        return RecordingFormat.LegacyOrUnknown;
     }
 
     private byte[] DeriveV2OrgKey(string orgId)

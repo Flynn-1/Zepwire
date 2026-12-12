@@ -83,6 +83,48 @@ public class SessionRecordingSinkTests
     }
 
     [TestMethod]
+    public void Classify_PlainWebm_IsPlayableByExtension()
+    {
+        var path = Path.Combine(_tempDir, "plain.webm");
+        File.WriteAllBytes(path, RandomNumberGenerator.GetBytes(64));
+
+        Assert.AreEqual(RecordingFormat.PlainWebm, SessionRecordingSink.ClassifyRecordingFile(path));
+    }
+
+    [TestMethod]
+    public async Task Classify_V2File_IsV2()
+    {
+        var sink = CreateSink();
+        var path = await SinkV2Recording(sink, "org-classify", Encoding.UTF8.GetBytes("payload"));
+
+        Assert.AreEqual(RecordingFormat.V2, SessionRecordingSink.ClassifyRecordingFile(path));
+    }
+
+    [TestMethod]
+    public void Classify_LegacyEncWithoutMagic_IsLegacyOrUnknown()
+    {
+        var path = WriteNonV2File(RandomNumberGenerator.GetBytes(64));
+
+        Assert.AreEqual(RecordingFormat.LegacyOrUnknown, SessionRecordingSink.ClassifyRecordingFile(path));
+    }
+
+    [TestMethod]
+    public void Classify_ShortEncFile_IsLegacyOrUnknown()
+    {
+        var path = WriteNonV2File(new byte[] { 1, 2, 3 });
+
+        Assert.AreEqual(RecordingFormat.LegacyOrUnknown, SessionRecordingSink.ClassifyRecordingFile(path));
+    }
+
+    [TestMethod]
+    public void Classify_MissingFile_IsLegacyOrUnknown()
+    {
+        var path = Path.Combine(_tempDir, "missing.webm.enc");
+
+        Assert.AreEqual(RecordingFormat.LegacyOrUnknown, SessionRecordingSink.ClassifyRecordingFile(path));
+    }
+
+    [TestMethod]
     public void LegacyRecording_IsRefused()
     {
         var sink = CreateSink();

@@ -1,7 +1,4 @@
-using System.Security.Claims;
-using Zepwire.Server.Auth;
 using Zepwire.Server.Services;
-using Zepwire.Shared.Entities;
 
 namespace Zepwire.Server.Middleware;
 
@@ -36,11 +33,13 @@ namespace Zepwire.Server.Middleware;
 /// (login/register/health, agent/device-token paths with no user identity)
 /// pass through with a null tenant.
 ///
-/// SignalR limitation: this middleware wraps the HTTP pipeline only.
-/// Hub invocations arrive over an already-established WebSocket (the
-/// negotiate request is HTTP, subsequent hub calls are not), so hub
-/// methods do not run inside this scope and their queries stay
-/// unrestricted. Hub tenant scoping is deliberately out of scope here.
+/// SignalR: this middleware wraps the HTTP pipeline only. Hub invocations
+/// arrive over an already-established WebSocket (the negotiate request is
+/// HTTP, subsequent hub calls are not), so ViewerHub re-resolves the tenant
+/// per invocation via the shared <see cref="TenantResolver"/> (FU4).
+/// DesktopHub/AgentHub are device-token authenticated (no user identity)
+/// and intentionally stay unrestricted: their per-device org checks
+/// (DeviceTokenValidation / CallerHasAccessToDeviceAsync) enforce tenancy.
 /// </summary>
 public sealed class TenantContextMiddleware
 {
@@ -64,7 +63,13 @@ public sealed class TenantContextMiddleware
         TenantResolution resolution;
         try
         {
-            resolution = await ResolveOrganizationIdAsync(context, dataService);
+            string? orgHeader = null;
+            if (context.Request.Headers.TryGetValue("X-OrganizationId", out var customOrg) && !string.IsNullOrWhiteSpace(customOrg))
+            {
+                orgHeader = customOrg.ToString();
+            }
+
+            resolution = await TenantResolver.ResolveAsync(context.User, orgHeader, dataService);
         }
         catch (Exception ex)
         {
@@ -90,73 +95,5 @@ public sealed class TenantContextMiddleware
 
         using var scope = tenantContext.BeginScope(resolution.OrganizationId);
         await _next(context);
-    }
-
-    private enum TenantResolutionKind
-    {
-        Scoped,
-        Unrestricted,
-        Unresolvable,
-    }
-
-    private readonly record struct TenantResolution(TenantResolutionKind Kind, string? OrganizationId);
-
-    private static async Task<TenantResolution> ResolveOrganizationIdAsync(HttpContext context, IDataService dataService)
-    {
-        var user = context.User;
-        var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        var lookupName = !string.IsNullOrWhiteSpace(userId) ? userId : user.Identity?.Name;
-        if (string.IsNullOrWhiteSpace(lookupName))
-        {
-            return new TenantResolution(TenantResolutionKind.Unresolvable, null);
-        }
-
-        var userResult = await dataService.GetUserByName(lookupName);
-        if (!userResult.IsSuccess || userResult.Value == null || string.IsNullOrWhiteSpace(userResult.Value.OrganizationID))
-        {
-            return new TenantResolution(TenantResolutionKind.Unresolvable, null);
-        }
-
-        var dbUser = userResult.Value;
-
-        // Server/root admins administer across tenants (accepted deviation).
-        if (dbUser.IsServerAdmin || dbUser.IsRootServerAdmin)
-        {
-            return new TenantResolution(TenantResolutionKind.Unrestricted, null);
-        }
-
-        if (PermissionResolver.IsOrganizationAdmin(dbUser))
-        {
-            var orgId = await ResolveOrgAdminOrganizationIdAsync(context, dataService, dbUser);
-            return new TenantResolution(TenantResolutionKind.Scoped, orgId);
-        }
-
-        return new TenantResolution(TenantResolutionKind.Scoped, dbUser.OrganizationID);
-    }
-
-    // Mirrors ApiAuthorizationFilter's org-admin switch validation
-    // (ApiAuthorizationFilter.cs, "2b" block): the requested org must be
-    // the admin's home org or a direct child of it. Absent/invalid header
-    // falls back to the home org — org admins are never unrestricted.
-    private static async Task<string> ResolveOrgAdminOrganizationIdAsync(HttpContext context, IDataService dataService, ZepwireUser dbUser)
-    {
-        string? requestedOrgHeader = null;
-        if (context.Request.Headers.TryGetValue("X-OrganizationId", out var customOrg) && !string.IsNullOrWhiteSpace(customOrg))
-        {
-            requestedOrgHeader = customOrg.ToString().Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(requestedOrgHeader))
-        {
-            var requestedOrgResult = await dataService.GetOrganizationById(requestedOrgHeader);
-            if (requestedOrgResult.IsSuccess &&
-                (requestedOrgHeader == dbUser.OrganizationID ||
-                 requestedOrgResult.Value.ParentOrganizationId == dbUser.OrganizationID))
-            {
-                return requestedOrgHeader;
-            }
-        }
-
-        return dbUser.OrganizationID;
     }
 }

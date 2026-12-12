@@ -269,6 +269,10 @@ public class DesktopHub : Hub<IDesktopHubClient>
                 SessionInfo.AccessKey);
     }
 
+    // FU4: DesktopHub is device-token authenticated (no user identity), so
+    // no tenant scope is applied here. Tenancy is enforced per-device by
+    // DeviceTokenValidation.IsValidDeviceTokenAsync below (org-scoped token
+    // check) and by ViewerHub's CallerHasAccessToDeviceAsync on the viewer side.
     public override async Task OnConnectedAsync()
     {
         if (!IsOriginAllowed())

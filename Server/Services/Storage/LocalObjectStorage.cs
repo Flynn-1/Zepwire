@@ -19,14 +19,18 @@ public sealed class LocalObjectStorage : IObjectStorage
     {
         ObjectKeyValidator.Validate(key);
 
-        // Rebuild the path segment by segment from sanitized names so no
-        // part of the key can escape the root, then verify containment of
-        // the fully resolved path as defense in depth.
-        var fullPath = _root;
-        foreach (var segment in key.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries))
+        // Rebuild the path from sanitized segment names so no part of the
+        // key can escape the root, then verify containment of the fully
+        // resolved path as defense in depth.
+        var segments = key.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
+        var fullPath = segments.Length switch
         {
-            fullPath = Path.Combine(fullPath, Path.GetFileName(segment));
-        }
+            1 => Path.Combine(_root, Path.GetFileName(segments[0])),
+            2 => Path.Combine(_root, Path.GetFileName(segments[0]), Path.GetFileName(segments[1])),
+            3 => Path.Combine(_root, Path.GetFileName(segments[0]), Path.GetFileName(segments[1]), Path.GetFileName(segments[2])),
+            4 => Path.Combine(_root, Path.GetFileName(segments[0]), Path.GetFileName(segments[1]), Path.GetFileName(segments[2]), Path.GetFileName(segments[3])),
+            _ => throw new ArgumentException("Storage key has too many segments.", nameof(key))
+        };
 
         var resolved = Path.GetFullPath(fullPath);
         var rootWithSeparator = _root.EndsWith(Path.DirectorySeparatorChar)

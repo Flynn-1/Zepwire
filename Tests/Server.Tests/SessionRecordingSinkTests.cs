@@ -125,6 +125,18 @@ public class SessionRecordingSinkTests
     }
 
     [TestMethod]
+    public void GetDecryptedStream_PathOutsideRecordingsDirectory_IsRefused()
+    {
+        var sink = CreateSink();
+        // A path outside the recordings directory must be refused even if
+        // the file exists (defense in depth against traversal).
+        var outsidePath = Path.Combine(_tempDir, "outside.webm");
+        File.WriteAllBytes(outsidePath, RandomNumberGenerator.GetBytes(64));
+
+        Assert.ThrowsExactly<InvalidDataException>(() => sink.GetDecryptedStream(outsidePath, "org-test-11"));
+    }
+
+    [TestMethod]
     public void LegacyRecording_IsRefused()
     {
         var sink = CreateSink();

@@ -164,17 +164,26 @@ public class SessionRecordingSink : ISessionRecordingSink
 
     public Stream GetDecryptedStream(string fullPath, string orgId)
     {
-        if (!File.Exists(fullPath))
+        // Defense in depth: refuse any path that resolves outside the
+        // recordings directory, regardless of caller sanitization.
+        var recordingsRoot = Path.GetFullPath(RecordingsDirectory);
+        var resolvedPath = Path.GetFullPath(fullPath);
+        if (!resolvedPath.StartsWith(recordingsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         {
-            throw new FileNotFoundException("Recording file not found.", fullPath);
+            throw new InvalidDataException("Recording path is outside the recordings directory.");
         }
 
-        if (fullPath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+        if (!File.Exists(resolvedPath))
         {
-            return new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+            throw new FileNotFoundException("Recording file not found.", resolvedPath);
         }
 
-        var fileStream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+        if (resolvedPath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+        {
+            return new FileStream(resolvedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+        }
+
+        var fileStream = new FileStream(resolvedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
         try
         {
             var probe = new byte[8];

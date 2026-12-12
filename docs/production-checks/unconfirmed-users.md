@@ -15,6 +15,8 @@
 | Public registration, **first user** (bootstrap) | `POST /api/Login/Register` | **Yes** | `isFirstUser = userCount == 0`; if first user, `ConfirmEmailAsync(newUser, GenerateEmailConfirmationTokenAsync(newUser))`. Becomes Root Server Administrator. |
 | Public registration, subsequent users | `POST /api/Login/Register` | **No** | Else branch calls `SendEmailConfirmationAsync(newUser)` only; user stays `EmailConfirmed = false` until they click the emailed link. Test asserts this: `Public registration must not auto-confirm`. |
 | Confirm email (self-service) | `POST /api/Login/ConfirmEmail` and `GET /api/Login/ConfirmEmail` | Confirms on valid token | Decodes Base64Url token, `ConfirmEmailAsync(user, token)`; invalid/expired → `400 Invalid or expired confirmation token.` Frontend: `Zepwire.Web/src/components/ConfirmEmailView.tsx` → `api.confirmEmail()` in `src/lib/api.ts`. |
+| Resend confirmation (self-service) | `POST /api/Login/ResendConfirmation` | Sends email if unconfirmed | Generic response always (no enumeration); rate-limited. |
+| Admin confirm (manual) | `POST /api/Login/AdminConfirmEmail` | Confirms immediately | Server-admin only; idempotent; unknown user → 404 for admins. |
 | Admin-created user | `POST /api/OrganizationManagement/RegisterUser` | **Yes** | After `CreateAsync`, unconditionally `ConfirmEmailAsync(newUser, GenerateEmailConfirmationTokenAsync(newUser))` (line ~198). |
 | Org invite (new user) | `POST /api/OrganizationManagement/SendInvite` | **Yes** | Creates user via `_dataService.CreateUser(...)`, then `ConfirmEmailAsync(user, GenerateEmailConfirmationTokenAsync(user))` (line ~930) before sending invite email. Invitee still sets password via invite flow. |
 | Admin password setup completion | `POST /api/Login/CompleteAdminPasswordSetup` | **Yes** | After successful `ResetPasswordAsync` with setup token: `user.EmailConfirmed = true;` then `UpdateAsync(user)`. |
@@ -27,12 +29,14 @@ at creation time in the old flow, but any rows created while
 `EmailConfirmed` was left false (or seeded/imported without confirmation)
 are the lockout risk.
 
-**Resend endpoint: none.** Grep for `resend.*confirm|ResendConfirmation|resend-confirmation`
-returns no matches in `Server/` or `Zepwire.Web/src/`. The only confirmation
-email send is `SendEmailConfirmationAsync` (private, called once during
-`Register`). There is also **no admin UI/API to confirm a user** —
-`UserManagementView.tsx` has no confirm action (only 2FA-reset confirmation
-dialogs, unrelated).
+**Resend endpoint: exists (FU5, PR #5).** `POST /api/Login/ResendConfirmation`
+(rate-limited) always returns the same generic success response — whether the
+user exists, is already confirmed, or the email is blank — so it cannot be
+used for account enumeration; the email is only sent when the user exists and
+`EmailConfirmed` is false. **Admin confirm:** `POST /api/Login/AdminConfirmEmail`
+(server-admin only, `IsServerAdmin || IsRootServerAdmin`) confirms a user
+manually via a freshly generated token and is idempotent. Both are covered by
+tests in `Tests/Server.Tests/LoginControllerTests.cs`.
 
 ## 2. Local DB check (2026-12-11, read-only)
 

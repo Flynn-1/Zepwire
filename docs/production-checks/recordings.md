@@ -22,13 +22,20 @@ decrypted. The legacy key was derived from the public organization ID with a
 fixed salt and no MAC, so anyone knowing the org ID could decrypt them. The
 legacy decryption/migration path has been removed entirely.
 
-Consumers that enumerate recordings by extension only:
+Consumers that enumerate recordings:
 
-- `Server/API/RecordingsController.cs` lines 76, 87–93 — lists `.webm` and
-  `.webm.enc`; stream/download call `GetDecryptedStream`, so a v1 file is
-  listed in the UI but playback/download fails (500).
+- `Server/API/RecordingsController.cs` — lists `.webm` and `.webm.enc` and
+  classifies each file via `SessionRecordingSink.ClassifyRecordingFile`
+  (header-based: plain `.webm` / v2 magic / legacy-or-unknown). The DTO
+  carries `IsLegacy`/`Playable`; the web UI shows a disabled **Legacy**
+  badge instead of Play/Download for legacy rows. Stream/download call
+  `GetDecryptedStream`, which refuses legacy files.
 - `Server/Services/DataCleanupService.cs` lines 88, 149–150 — retention
   cleanup also matches `.webm` / `.webm.enc` under the same root.
+
+`GetDecryptedStream` additionally enforces path containment: traversal
+paths resolving outside the recordings directory are refused, and the
+path is rebuilt from sanitized file-name segments.
 
 ## Local filesystem findings (this workstation, 2026-12-11)
 
@@ -37,7 +44,7 @@ Consumers that enumerate recordings by extension only:
 | `Server/bin/Debug/net10.0/AppData/recordings` | **Absent** (no `AppData` under `Server/bin/Debug/net10.0`) |
 | `Server/bin/Release/net10.0/AppData/recordings` | **Absent** (no `Server/bin/Release` tree present) |
 | `Server/AppData/recordings` | **Absent** (no `Server/AppData` directory) |
-| Repo-wide `recordings` directories | Only under test output: `Tests/Server.Tests/bin/Debug/net10.0/AppData/recordings` and `.../net8.0/...` |
+| Repo-wide `recordings` directories | Only under test output: `Tests/Server.Tests/bin/Debug/net10.0/AppData/recordings` (the `net8.0` trees are stale pre-upgrade artifacts) |
 | Repo-wide `*.webm` / `*.webm.enc` files | 4 files, all test artifacts (below) |
 
 Test artifacts inspected (header bytes read directly):
@@ -166,11 +173,11 @@ been pruned — the inventory count is the ground truth, not the UI listing.
 
 ## Code gaps / recommendations (no code changes made)
 
-1. **Confirmation of the gap above is by design, but the UI does not reflect
-   it**: `RecordingsController` lists v1 files (extension match only) whose
-   stream/download then 500s. Recommendation: filter or flag non-v2 files in
-   the listing, or surface a clear "legacy format — no longer playable"
-   state instead of a broken playback link.
+1. **Resolved (FU6)**: `RecordingsController` now classifies each file by
+   header (`ClassifyRecordingFile`) and the DTO carries `IsLegacy`/
+   `Playable`; the web UI shows a disabled Legacy badge instead of a broken
+   playback link. Legacy files remain listed (for inventory/retention) but
+   are not playable or downloadable.
 2. **No built-in inventory/migration tooling ships with the new build.**
    Recommendation: keep the old build's migration path available as a
    standalone offline tool for one release cycle, or document the exact

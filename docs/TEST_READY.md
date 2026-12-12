@@ -1,7 +1,9 @@
 # Zepwire Test & Build Readiness Attestation (`TEST_READY.md`)
 
-**Date**: 2026-11-02T21:47:30Z  
-**Status**: ✅ ALL 4 VERIFICATION SUITES PASSED (0 FAILURES, 0 ERRORS)
+**Date**: 2026-11-02T21:47:30Z (historical attestation; counts below updated 2026-12-11)  
+**Status**: ✅ ALL VERIFICATION SUITES PASSED (0 FAILURES, 0 ERRORS)
+
+> **Current counts (2026-12-11, .NET 10):** Server.Tests **231/231**, Shared.Tests **8/8**, E2E.Tests **51/51**, frontend ESLint/`tsc`/Vitest/build clean. The R1–R3 record below is the original 2026-11-02 attestation, preserved for history.
 
 ---
 
@@ -31,9 +33,9 @@ All requirements in `ORIGINAL_REQUEST.md`, `PROJECT.md`, `TEST_INFRA.md`, and `i
 
 - **Command**:
   ```bash
-  DOTNET_CLI_HOME=/tmp HOME=/Users/sam dotnet test Tests/Server.Tests/Server.Tests.csproj --no-restore -v normal
+  dotnet test Tests/Server.Tests/Server.Tests.csproj --no-restore -v normal
   ```
-- **Result**: **PASSED (147 total: 1 isolated + 146 main batch, 0 failed, 0 skipped)**
+- **Result (2026-11-02)**: **PASSED (147 total: 1 isolated + 146 main batch, 0 failed, 0 skipped)** — superseded by the current 231-test suite (see header).
   - Includes new unit test suites:
     - `Tests/Server.Tests/ApiKeysControllerTests.cs` (5 tests covering Tenant Admin own-org CRUD, MSP Admin child-org CRUD, Support Technician 403 denial, cross-tenant header spoofing isolation, and Server Admin cross-org management).
     - `Tests/Server.Tests/BrandingControllerTests.cs` (6 tests covering anonymous GET, Tenant Admin POST with custom hex colors, MSP Admin child-org POST/DELETE, Tenant Admin cross-org 403 denial, Support Technician 403 denial, and DELETE reset to defaults).

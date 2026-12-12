@@ -287,7 +287,8 @@ public class LoginController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send email confirmation for {Email}.", user.Email);
+            // Strip CR/LF from the user-supplied value to prevent log forging.
+            _logger.LogError(ex, "Failed to send email confirmation for {Email}.", user.Email?.Replace("\r", "").Replace("\n", ""));
         }
     }
 

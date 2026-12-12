@@ -164,17 +164,42 @@ public class SessionRecordingSink : ISessionRecordingSink
 
     public Stream GetDecryptedStream(string fullPath, string orgId)
     {
-        if (!File.Exists(fullPath))
+        // Defense in depth: refuse any path that resolves outside the
+        // recordings directory, regardless of caller sanitization. The
+        // caller supplies <org>/<date>/<file>; after the containment check
+        // the path is rebuilt from plain file-name segments.
+        var recordingsRoot = Path.GetFullPath(RecordingsDirectory);
+        var relativePath = Path.GetRelativePath(recordingsRoot, Path.GetFullPath(fullPath));
+        if (relativePath.StartsWith("..", StringComparison.Ordinal))
         {
-            throw new FileNotFoundException("Recording file not found.", fullPath);
+            throw new InvalidDataException("Recording path is outside the recordings directory.");
         }
 
-        if (fullPath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+        var segments = relativePath.Split(
+            new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+            StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length != 3)
         {
-            return new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+            throw new InvalidDataException("Recording path is outside the recordings directory.");
         }
 
-        var fileStream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+        var resolvedPath = Path.Combine(
+            recordingsRoot,
+            Path.GetFileName(segments[0]),
+            Path.GetFileName(segments[1]),
+            Path.GetFileName(segments[2]));
+
+        if (!File.Exists(resolvedPath))
+        {
+            throw new FileNotFoundException("Recording file not found.", resolvedPath);
+        }
+
+        if (resolvedPath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+        {
+            return new FileStream(resolvedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+        }
+
+        var fileStream = new FileStream(resolvedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
         try
         {
             var probe = new byte[8];

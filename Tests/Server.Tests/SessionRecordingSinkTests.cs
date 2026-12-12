@@ -31,6 +31,7 @@ public class SessionRecordingSinkTests
     public void Cleanup()
     {
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
+        try { Directory.Delete(Path.Combine(SessionRecordingSink.RecordingsDirectory, "org-test-legacy"), recursive: true); } catch { }
     }
 
     private static SessionRecordingSink CreateSink()
@@ -42,7 +43,12 @@ public class SessionRecordingSinkTests
 
     private string WriteNonV2File(byte[] contents)
     {
-        var path = Path.Combine(_tempDir, "legacy.webm.enc");
+        // Write inside the recordings directory (production layout) so the
+        // path-containment check in GetDecryptedStream passes and the
+        // legacy-format refusal is what gets exercised.
+        var dir = Path.Combine(SessionRecordingSink.RecordingsDirectory, "org-test-legacy");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "legacy.webm.enc");
         File.WriteAllBytes(path, contents);
         return path;
     }
@@ -122,6 +128,18 @@ public class SessionRecordingSinkTests
         var path = Path.Combine(_tempDir, "missing.webm.enc");
 
         Assert.AreEqual(RecordingFormat.LegacyOrUnknown, SessionRecordingSink.ClassifyRecordingFile(path));
+    }
+
+    [TestMethod]
+    public void GetDecryptedStream_PathOutsideRecordingsDirectory_IsRefused()
+    {
+        var sink = CreateSink();
+        // A traversal path escaping the recordings directory must be
+        // refused (defense in depth against path traversal).
+        var traversalPath = Path.Combine(
+            SessionRecordingSink.RecordingsDirectory, "org-1", "..", "..", "outside.webm");
+
+        Assert.ThrowsExactly<InvalidDataException>(() => sink.GetDecryptedStream(traversalPath, "org-test-11"));
     }
 
     [TestMethod]

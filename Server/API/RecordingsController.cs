@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Zepwire.Server.Auth;
 using Zepwire.Server.Services;
+using Zepwire.Server.Services.Storage;
 using Zepwire.Server.Extensions;
 using System.IO;
 using Zepwire.Shared.Entities;
@@ -38,14 +39,17 @@ public class RecordingsController : ControllerBase
     private readonly ILogger<RecordingsController> _logger;
     private readonly IDataService _dataService;
     private readonly ISessionRecordingSink _sessionRecordingSink;
+    private readonly IObjectStorage _storage;
 
     public RecordingsController(
         IDataService dataService,
         ISessionRecordingSink sessionRecordingSink,
+        IObjectStorage storage,
         ILogger<RecordingsController> logger)
     {
         _dataService = dataService;
         _sessionRecordingSink = sessionRecordingSink;
+        _storage = storage;
         _logger = logger;
     }
 
@@ -59,12 +63,6 @@ public class RecordingsController : ControllerBase
             if (user == null || string.IsNullOrWhiteSpace(orgId))
             {
                 return Unauthorized();
-            }
-
-            var orgDir = _sessionRecordingSink.GetOrgRecordingsDirectory(orgId);
-            if (!Directory.Exists(orgDir))
-            {
-                return Ok(Array.Empty<RecordingDto>());
             }
 
             var isAdmin = user.IsAdministrator || 
@@ -82,17 +80,20 @@ public class RecordingsController : ControllerBase
                 }
             }
 
-            var files = Directory.GetFiles(orgDir, "*.*", SearchOption.AllDirectories)
-                .Where(f => f.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".webm.enc", StringComparison.OrdinalIgnoreCase));
+            var safeOrg = Path.GetFileName(orgId);
+            var objects = await _storage.ListAsync($"recordings/{safeOrg}/");
+            var files = objects
+                .Where(o => o.Key.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) || o.Key.EndsWith(".webm.enc", StringComparison.OrdinalIgnoreCase))
+                .ToList();
 
             var results = new List<RecordingDto>();
 
-            foreach (var filePath in files)
+            foreach (var obj in files)
             {
-                var info = new FileInfo(filePath);
-                var relativeDir = Path.GetDirectoryName(filePath) ?? "";
-                var dateFolder = Path.GetFileName(relativeDir);
-                var fileName = info.Name;
+                // Key layout: recordings/{org}/{dateFolder}/{fileName}
+                var keyParts = obj.Key.Split('/');
+                var dateFolder = keyParts.Length >= 2 ? keyParts[^2] : string.Empty;
+                var fileName = keyParts[^1];
 
                 // Parse: {yyyy-MM-dd_HH-mm-ss}_{safeDevice}_{safeTechnician}.webm[.enc]
                 var cleanName = fileName;
@@ -148,10 +149,10 @@ public class RecordingsController : ControllerBase
                     }
                 }
 
-                // FU6: classify by header (8-byte read). Legacy v1/unknown
+                // FU6: classify by header (8-byte range read). Legacy v1/unknown
                 // files stay listed with IsLegacy=true/Playable=false rather
                 // than being hidden; the frontend ignores unknown fields.
-                var format = SessionRecordingSink.ClassifyRecordingFile(filePath);
+                var format = await _sessionRecordingSink.ClassifyRecordingAsync(obj.Key);
                 var playable = format != RecordingFormat.LegacyOrUnknown;
 
                 results.Add(new RecordingDto
@@ -159,8 +160,8 @@ public class RecordingsController : ControllerBase
                     Name = cleanName,
                     FileName = fileName,
                     DateFolder = dateFolder,
-                    Size = info.Length,
-                    CreatedOn = info.CreationTime,
+                    Size = obj.Size,
+                    CreatedOn = obj.LastModified.UtcDateTime,
                     Device = device,
                     Technician = technician,
                     StreamUrl = $"/api/Recordings/stream/{Uri.EscapeDataString(dateFolder)}/{Uri.EscapeDataString(fileName)}",
@@ -193,13 +194,6 @@ public class RecordingsController : ControllerBase
 
             var safeDateFolder = Path.GetFileName(dateFolder);
             var safeFileName = Path.GetFileName(fileName);
-            var orgDir = _sessionRecordingSink.GetOrgRecordingsDirectory(orgId);
-            var filePath = Path.Combine(orgDir, safeDateFolder, safeFileName);
-
-            if (!System.IO.File.Exists(filePath))
-            {
-                return NotFound("Recording file not found.");
-            }
 
             var isAdmin = user.IsAdministrator || 
                           (user.UserOptions?.Role != null && user.UserOptions.Role.Equals("IT Administrator", StringComparison.OrdinalIgnoreCase));
@@ -220,8 +214,15 @@ public class RecordingsController : ControllerBase
                 }
             }
 
-            var stream = _sessionRecordingSink.GetDecryptedStream(filePath, orgId);
-            return File(stream, "video/webm", enableRangeProcessing: true);
+            try
+            {
+                var stream = await _sessionRecordingSink.GetDecryptedStreamAsync(orgId, safeDateFolder, safeFileName);
+                return File(stream, "video/webm", enableRangeProcessing: true);
+            }
+            catch (FileNotFoundException)
+            {
+                return NotFound("Recording file not found.");
+            }
         }
         catch (Exception ex)
         {
@@ -244,13 +245,6 @@ public class RecordingsController : ControllerBase
 
             var safeDateFolder = Path.GetFileName(dateFolder);
             var safeFileName = Path.GetFileName(fileName);
-            var orgDir = _sessionRecordingSink.GetOrgRecordingsDirectory(orgId);
-            var filePath = Path.Combine(orgDir, safeDateFolder, safeFileName);
-
-            if (!System.IO.File.Exists(filePath))
-            {
-                return NotFound("Recording file not found.");
-            }
 
             var isAdmin = user.IsAdministrator || 
                           (user.UserOptions?.Role != null && user.UserOptions.Role.Equals("IT Administrator", StringComparison.OrdinalIgnoreCase));
@@ -271,12 +265,19 @@ public class RecordingsController : ControllerBase
                 }
             }
 
-            var stream = _sessionRecordingSink.GetDecryptedStream(filePath, orgId);
-            var downloadName = safeFileName.EndsWith(".enc", StringComparison.OrdinalIgnoreCase)
-                ? Path.GetFileNameWithoutExtension(safeFileName)
-                : safeFileName;
+            try
+            {
+                var stream = await _sessionRecordingSink.GetDecryptedStreamAsync(orgId, safeDateFolder, safeFileName);
+                var downloadName = safeFileName.EndsWith(".enc", StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetFileNameWithoutExtension(safeFileName)
+                    : safeFileName;
 
-            return File(stream, "video/webm", downloadName);
+                return File(stream, "video/webm", downloadName);
+            }
+            catch (FileNotFoundException)
+            {
+                return NotFound("Recording file not found.");
+            }
         }
         catch (Exception ex)
         {

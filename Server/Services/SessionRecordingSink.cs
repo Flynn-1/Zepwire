@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Zepwire.Server.Models;
+using Zepwire.Server.Services.Storage;
 
 namespace Zepwire.Server.Services;
 
@@ -17,6 +18,10 @@ public interface ISessionRecordingSink
         RemoteControlSession session);
 
     Stream GetDecryptedStream(string fullPath, string orgId);
+
+    Task<Stream> GetDecryptedStreamAsync(string orgId, string dateFolder, string fileName, string? keyOrgId = null, CancellationToken cancellationToken = default);
+
+    Task<RecordingFormat> ClassifyRecordingAsync(string key, CancellationToken cancellationToken = default);
 
     string GetOrgRecordingsDirectory(string orgId);
 }
@@ -47,13 +52,16 @@ public class SessionRecordingSink : ISessionRecordingSink
 
     private readonly ILogger<SessionRecordingSink> _logger;
     private readonly ISecretProtectionService _secretProtection;
+    private readonly IObjectStorage _storage;
 
     public SessionRecordingSink(
         ILogger<SessionRecordingSink> logger,
-        ISecretProtectionService? secretProtection = null)
+        ISecretProtectionService? secretProtection = null,
+        IObjectStorage? storage = null)
     {
         _logger = logger;
         _secretProtection = secretProtection ?? SecretProtectionService.Fallback;
+        _storage = storage ?? new LocalObjectStorage(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "AppData"));
     }
 
     public static string RecordingsDirectory =>
@@ -67,13 +75,11 @@ public class SessionRecordingSink : ISessionRecordingSink
 
     public async Task SinkWebmStream(IAsyncEnumerable<byte[]> webmStream, RemoteControlSession session)
     {
+        string? tempPath = null;
         try
         {
             var orgId = !string.IsNullOrWhiteSpace(session.OrganizationId) ? session.OrganizationId : "default";
-            var orgDir = GetOrgRecordingsDirectory(orgId);
             var dateFolder = $"{DateTime.Now:yyyy-MM-dd}";
-            var targetDir = Path.Combine(orgDir, dateFolder);
-            _ = Directory.CreateDirectory(targetDir);
 
             var timeStamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
             var deviceIdentifier = !string.IsNullOrWhiteSpace(session.MachineName)
@@ -87,12 +93,17 @@ public class SessionRecordingSink : ISessionRecordingSink
             var safeDevice = SanitizeFileName(deviceIdentifier);
             var safeTechnician = SanitizeFileName(technician);
             var fileName = $"{timeStamp}_{safeDevice}_{safeTechnician}.webm.enc";
-            var filePath = Path.Combine(targetDir, fileName);
+            var objectKey = $"recordings/{SanitizeFileName(orgId)}/{dateFolder}/{fileName}";
+
+            // Spool encrypted frames to a temp file, then hand off to the
+            // configured object storage (local disk or S3-compatible). This
+            // keeps memory bounded for long recordings on every backend.
+            tempPath = Path.Combine(Path.GetTempPath(), $"zepwire_rec_{Guid.NewGuid():N}.tmp");
 
             var key = DeriveV2OrgKey(orgId);
             long totalPlainBytes = 0;
 
-            await using var fileStream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, useAsync: true);
+            await using var fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
             await fileStream.WriteAsync(V2Magic);
 
             using var aesGcm = new AesGcm(key, TagSize);
@@ -133,6 +144,12 @@ public class SessionRecordingSink : ISessionRecordingSink
             var eof = new byte[4];
             await fileStream.WriteAsync(eof);
             await fileStream.FlushAsync();
+            await fileStream.DisposeAsync();
+
+            await using (var uploadStream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true))
+            {
+                await _storage.PutAsync(objectKey, uploadStream, "application/octet-stream");
+            }
 
             _logger.LogInformation("Successfully saved encrypted v2 session recording: {fileName} for org {orgId}", fileName, orgId);
         }
@@ -143,6 +160,13 @@ public class SessionRecordingSink : ISessionRecordingSink
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error while sinking and encrypting webm stream for session {sessionId}.", session?.UnattendedSessionId);
+        }
+        finally
+        {
+            if (tempPath is not null)
+            {
+                try { File.Delete(tempPath); } catch { /* best effort */ }
+            }
         }
     }
 
@@ -183,47 +207,96 @@ public class SessionRecordingSink : ISessionRecordingSink
             throw new InvalidDataException("Recording path is outside the recordings directory.");
         }
 
-        var resolvedPath = Path.Combine(
-            recordingsRoot,
-            Path.GetFileName(segments[0]),
-            Path.GetFileName(segments[1]),
-            Path.GetFileName(segments[2]));
+        var pathOrg = Path.GetFileName(segments[0]);
+        var dateFolder = Path.GetFileName(segments[1]);
+        var fileName = Path.GetFileName(segments[2]);
+        return GetDecryptedStreamAsync(pathOrg, dateFolder, fileName, orgId).GetAwaiter().GetResult();
+    }
 
-        if (!File.Exists(resolvedPath))
+    /// <summary>
+    /// Opens a recording from the configured object storage and returns its
+    /// decrypted (v2) or raw (plain .webm) stream. Segments are rebuilt from
+    /// plain file names so traversal input can never escape the org prefix.
+    /// <paramref name="keyOrgId"/> selects the decryption key when it differs
+    /// from the storage org (path-based callers); defaults to <paramref name="orgId"/>.
+    /// </summary>
+    public async Task<Stream> GetDecryptedStreamAsync(string orgId, string dateFolder, string fileName, string? keyOrgId = null, CancellationToken cancellationToken = default)
+    {
+        var safeOrg = SanitizeFileName(!string.IsNullOrWhiteSpace(orgId) ? orgId : "default");
+        var safeDate = Path.GetFileName(dateFolder);
+        var safeFile = Path.GetFileName(fileName);
+        var key = $"recordings/{safeOrg}/{safeDate}/{safeFile}";
+
+        var stream = await _storage.GetAsync(key, cancellationToken);
+        if (stream is null)
         {
-            throw new FileNotFoundException("Recording file not found.", resolvedPath);
+            throw new FileNotFoundException("Recording file not found.", key);
         }
 
-        if (resolvedPath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+        if (safeFile.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
         {
-            return new FileStream(resolvedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+            return stream;
         }
 
-        var fileStream = new FileStream(resolvedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
         try
         {
             var probe = new byte[8];
-            int probeRead = ReadExact(fileStream, probe, 0, 8);
+            int probeRead = ReadExact(stream, probe, 0, 8);
             if (probeRead == 8 && probe.AsSpan().SequenceEqual(V2Magic))
             {
-                var v2Key = DeriveV2OrgKey(orgId);
-                return new AesGcmRecordingReadStream(fileStream, v2Key);
+                var v2Key = DeriveV2OrgKey(keyOrgId ?? orgId);
+                return new AesGcmRecordingReadStream(stream, v2Key);
             }
 
             // Legacy v1 files are NOT decrypted here. Their key was derived
             // from the public organization ID with a fixed salt (no MAC), so
             // anyone with the org ID could decrypt them. The legacy
             // decryption/migration path has been removed entirely.
-            fileStream.Dispose();
+            stream.Dispose();
             throw new InvalidDataException(
                 "Legacy (v1) recording format is no longer supported. " +
                 "Only v2 (AES-GCM) recordings can be played back.");
         }
         catch
         {
-            fileStream.Dispose();
+            stream.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Classifies a stored recording by extension and 8-byte header probe,
+    /// mirroring <see cref="GetDecryptedStreamAsync"/>. Uses a range read so
+    /// large objects are not downloaded just to classify them.
+    /// </summary>
+    public async Task<RecordingFormat> ClassifyRecordingAsync(string key, CancellationToken cancellationToken = default)
+    {
+        if (key.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
+        {
+            return RecordingFormat.PlainWebm;
+        }
+
+        try
+        {
+            await using var stream = await _storage.GetRangeAsync(key, 0, 8, cancellationToken);
+            if (stream is null)
+            {
+                return RecordingFormat.LegacyOrUnknown;
+            }
+
+            var probe = new byte[8];
+            int probeRead = ReadExact(stream, probe, 0, 8);
+            if (probeRead == 8 && probe.AsSpan().SequenceEqual(V2Magic))
+            {
+                return RecordingFormat.V2;
+            }
+        }
+        catch (Exception)
+        {
+            // Unreadable objects classify as legacy/unknown (not playable).
+        }
+
+        return RecordingFormat.LegacyOrUnknown;
     }
 
     /// <summary>

@@ -1,41 +1,181 @@
-﻿using Zepwire.Server.Hubs;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using Microsoft.Extensions.Caching.Distributed;
+using StackExchange.Redis;
 
 namespace Zepwire.Server.Services;
 
+/// <summary>
+/// Cross-instance registry entry for a UI circuit. Carries only the fields
+/// other instances need for authorization and notification routing; the
+/// live circuit object itself stays on its owning instance.
+/// </summary>
+public record CircuitRegistration(
+    string ConnectionId,
+    string UserId,
+    string OrganizationId,
+    bool IsServerAdmin,
+    string InstanceId);
+
 public interface ICircuitManager
 {
-    ICollection<ICircuitConnection> Connections { get; }
-    bool TryAddConnection(string id, ICircuitConnection connection);
-    bool TryRemoveConnection(string id, [NotNullWhen(true)] out ICircuitConnection? connection);
-    bool TryGetConnection(string id, [NotNullWhen(true)] out ICircuitConnection? connection);
+    ICollection<CircuitRegistration> Registrations { get; }
+    bool TryAddRegistration(CircuitRegistration registration);
+    bool TryRemoveRegistration(string connectionId, [NotNullWhen(true)] out CircuitRegistration? registration);
+    bool TryGetRegistration(string connectionId, [NotNullWhen(true)] out CircuitRegistration? registration);
 }
+
+/// <summary>
+/// Tracks UI circuits across instances. L1 holds local circuits; a Redis
+/// registry (per-circuit keys + an ID set for enumeration) makes every
+/// circuit discoverable from any instance. In single-node mode the
+/// distributed cache is the in-memory fallback and behaviour is unchanged.
+/// </summary>
 public class CircuitManager : ICircuitManager
 {
-    private static readonly ConcurrentDictionary<string, ICircuitConnection> _connections = new();
-    private readonly ILogger<CircuitManager> _logger;
-
-    public CircuitManager(ILogger<CircuitManager> logger)
+    private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        _logger = logger;
+        PropertyNameCaseInsensitive = true
+    };
+
+    private const string CircuitKeyPrefix = "circuit_";
+    private const string CircuitIdsKey = "circuit_ids";
+    private static readonly TimeSpan RegistrationTtl = TimeSpan.FromHours(12);
+
+    private readonly ConcurrentDictionary<string, CircuitRegistration> _local = new();
+    private readonly IDistributedCache _distributedCache;
+    private readonly IConnectionMultiplexer? _redis;
+
+    public CircuitManager(
+        IDistributedCache distributedCache,
+        IConnectionMultiplexer? redis = null)
+    {
+        _distributedCache = distributedCache;
+        _redis = redis;
     }
 
-    public ICollection<ICircuitConnection> Connections => _connections.Values;
+    private static string CircuitKey(string connectionId) => $"{CircuitKeyPrefix}{connectionId}";
 
-
-    public bool TryAddConnection(string id, ICircuitConnection connection)
+    private static DistributedCacheEntryOptions CacheEntryOptions() => new()
     {
-        return _connections.TryAdd(id, connection);
+        AbsoluteExpirationRelativeToNow = RegistrationTtl
+    };
+
+    public ICollection<CircuitRegistration> Registrations
+    {
+        get
+        {
+            var all = new Dictionary<string, CircuitRegistration>(_local);
+
+            if (_redis is { IsConnected: true })
+            {
+                try
+                {
+                    var db = _redis.GetDatabase();
+                    var ids = db.SetMembers(CircuitIdsKey);
+                    foreach (var id in ids)
+                    {
+                        var connectionId = id.ToString();
+                        if (all.ContainsKey(connectionId))
+                        {
+                            continue;
+                        }
+
+                        var bytes = _distributedCache.GetAsync(CircuitKey(connectionId)).GetAwaiter().GetResult();
+                        if (bytes is { Length: > 0 })
+                        {
+                            var reg = JsonSerializer.Deserialize<CircuitRegistration>(bytes, JsonOptions);
+                            if (reg is not null)
+                            {
+                                all[connectionId] = reg;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Redis unavailable — local registrations remain authoritative.
+                }
+            }
+
+            return all.Values.ToList();
+        }
     }
 
-    public bool TryGetConnection(string id, [NotNullWhen(true)] out ICircuitConnection? connection)
+    public bool TryAddRegistration(CircuitRegistration registration)
     {
-        return _connections.TryGetValue(id, out connection);
+        var added = _local.TryAdd(registration.ConnectionId, registration);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(registration, JsonOptions);
+                await _distributedCache.SetAsync(CircuitKey(registration.ConnectionId), bytes, CacheEntryOptions());
+                if (_redis is { IsConnected: true })
+                {
+                    await _redis.GetDatabase().SetAddAsync(CircuitIdsKey, registration.ConnectionId);
+                }
+            }
+            catch
+            {
+                // Distributed cache unavailable; L1 remains authoritative.
+            }
+        });
+
+        return added;
     }
 
-    public bool TryRemoveConnection(string id, [NotNullWhen(true)] out ICircuitConnection? connection)
+    public bool TryRemoveRegistration(string connectionId, [NotNullWhen(true)] out CircuitRegistration? registration)
     {
-        return _connections.TryRemove(id, out connection);
+        var removed = _local.TryRemove(connectionId, out registration);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _distributedCache.RemoveAsync(CircuitKey(connectionId));
+                if (_redis is { IsConnected: true })
+                {
+                    await _redis.GetDatabase().SetRemoveAsync(CircuitIdsKey, connectionId);
+                }
+            }
+            catch
+            {
+                // TTL will expire the entry naturally.
+            }
+        });
+
+        return removed;
+    }
+
+    public bool TryGetRegistration(string connectionId, [NotNullWhen(true)] out CircuitRegistration? registration)
+    {
+        if (_local.TryGetValue(connectionId, out registration))
+        {
+            return true;
+        }
+
+        try
+        {
+            var bytes = _distributedCache.GetAsync(CircuitKey(connectionId)).GetAwaiter().GetResult();
+            if (bytes is { Length: > 0 })
+            {
+                registration = JsonSerializer.Deserialize<CircuitRegistration>(bytes, JsonOptions);
+                if (registration is not null)
+                {
+                    _local.TryAdd(connectionId, registration);
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // Distributed cache unavailable — treat as absent.
+        }
+
+        registration = null;
+        return false;
     }
 }

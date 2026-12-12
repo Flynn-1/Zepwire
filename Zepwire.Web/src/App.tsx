@@ -158,7 +158,7 @@ export default function App() {
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(() => {
     const saved = localStorage.getItem('zepwire_selected_asset');
     if (saved && saved !== 'null') return saved;
-    return 'LAP-2023-089';
+    return null;
   });
 
   useEffect(() => {

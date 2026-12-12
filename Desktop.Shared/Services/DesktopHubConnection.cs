@@ -47,6 +47,11 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
     private readonly IAppState _appState;
     private readonly ConcurrentDictionary<string, bool> _approvedViewers = new(StringComparer.Ordinal);
 
+    // Pending media relay assignment from the server (set by RelayAssigned
+    // callback, consumed by the next GetScreenCast/RequestScreenCast).
+    private string? _pendingRelayUrl;
+    private string? _pendingRelayToken;
+
     private readonly ILogger<DesktopHubConnection> _logger;
     private readonly IDtoMessageHandler _messageHandler;
     private readonly IRemoteControlAccessService _remoteControlAccessService;
@@ -242,13 +247,16 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
             try
             {
                 using var screenCaster = _serviceProvider.GetRequiredService<IScreenCaster>();
+                var (relayUrl, relayToken) = ConsumePendingRelayAssignment();
                 await screenCaster.BeginScreenCasting(
                     new ScreenCastRequest()
                     {
                         NotifyUser = notifyUser,
                         ViewerId = viewerId,
                         RequesterName = requesterName,
-                        StreamId = streamId
+                        StreamId = streamId,
+                        RelayUrl = relayUrl,
+                        RelayToken = relayToken
                     });
             }
             catch (Exception ex)
@@ -316,12 +324,15 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
 
     public Task RequestScreenCast(string viewerId, string requesterName, bool notifyUser, Guid streamId)
     {
+        var (relayUrl, relayToken) = ConsumePendingRelayAssignment();
         _appState.InvokeScreenCastRequested(new ScreenCastRequest()
         {
             NotifyUser = notifyUser,
             ViewerId = viewerId,
             RequesterName = requesterName,
-            StreamId = streamId
+            StreamId = streamId,
+            RelayUrl = relayUrl,
+            RelayToken = relayToken
         });
         return Task.CompletedTask;
     }
@@ -626,6 +637,36 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
         connection.On<string>(nameof(ViewerDisconnected), ViewerDisconnected);
         connection.On<RemoteControlAccessRequest, PromptForAccessResult>(nameof(PromptForAccess), PromptForAccess);
         connection.On<string, bool>(nameof(LaunchDiagnosticTool), LaunchDiagnosticTool);
+        connection.On<string, string>(nameof(RelayAssigned), RelayAssigned);
+        connection.On<string>(nameof(MediaKeyWrapped), MediaKeyWrapped);
+    }
+
+    public Task RelayAssigned(string relayUrl, string token)
+    {
+        _pendingRelayUrl = relayUrl;
+        _pendingRelayToken = token;
+        _logger.LogInformation("Media relay assigned: {RelayUrl}", relayUrl);
+        return Task.CompletedTask;
+    }
+
+    public Task MediaKeyWrapped(string wrappedKeyBase64)
+    {
+        // Route to the (single) active viewer streaming this session.
+        foreach (var viewer in _appState.Viewers.Values)
+        {
+            viewer.SetMediaKey(wrappedKeyBase64);
+            break;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private (string? Url, string? Token) ConsumePendingRelayAssignment()
+    {
+        var assignment = (_pendingRelayUrl, _pendingRelayToken);
+        _pendingRelayUrl = null;
+        _pendingRelayToken = null;
+        return assignment;
     }
 
     private Result<HubConnection> BuildConnection()

@@ -38,6 +38,13 @@ public class SettingsModel
     public string SmtpPassword { get; set; } = string.Empty;
     public int SmtpPort { get; set; } = 587;
     public string SmtpUserName { get; set; } = string.Empty;
+    public string StorageProvider { get; set; } = "local";
+    public string StorageBucket { get; set; } = string.Empty;
+    public string StorageEndpoint { get; set; } = string.Empty;
+    public string StorageRegion { get; set; } = "us-east-1";
+    public string StorageAccessKey { get; set; } = string.Empty;
+    public string StorageSecretKey { get; set; } = string.Empty;
+    public string StorageLocalRoot { get; set; } = string.Empty;
     public Theme Theme { get; set; } = Theme.Dark;
     public List<string> TrustedCorsOrigins { get; set; } = [];
     public bool UseHsts { get; set; } = true;

@@ -293,6 +293,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
     try {
       const res = await api.enableTwoFactor(verificationCode.trim());
       setSuccessMsg('2FA verified and enabled successfully.');
+      setTwoFactorEnabled(true);
       setVerificationCode('');
       if (res && res.recoveryCodes) {
         setRecoveryCodes(res.recoveryCodes);

@@ -131,6 +131,14 @@ public class FakeMainViewViewModel : FakeBrandedViewModelBase, IMainViewViewMode
             return Task.CompletedTask;
         }
 
+        public void SetRelayAssignment(string? relayUrl, string? relayToken)
+        {
+        }
+
+        public void SetMediaKey(string wrappedKeyBase64)
+        {
+        }
+
         public Task SendFile(FileUpload fileUpload, Action<double> progressUpdateCallback, CancellationToken cancelToken)
         {
             return Task.CompletedTask;

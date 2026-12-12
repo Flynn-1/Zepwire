@@ -22,6 +22,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
     private readonly IHubContext<ViewerHub, IViewerHubClient> _viewerHub;
     private readonly IHubContext<AgentHub, IAgentHubClient> _agentHub;
     private readonly IAppDbFactory _appDbFactory;
+    private readonly IServerInstanceInfo _instanceInfo;
 
     private static readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _sessionIdRequestsByIp = new();
     private static readonly TimeSpan _sessionIdRateWindow = TimeSpan.FromMinutes(1);
@@ -34,6 +35,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
         IHubContext<AgentHub, IAgentHubClient> agentHub,
         IHubContext<ViewerHub, IViewerHubClient> viewerHub,
         IAppDbFactory appDbFactory,
+        IServerInstanceInfo instanceInfo,
         ILogger<DesktopHub> logger)
     {
         _sessionCache = sessionCache;
@@ -42,7 +44,18 @@ public class DesktopHub : Hub<IDesktopHubClient>
         _viewerHub = viewerHub;
         _agentHub = agentHub;
         _appDbFactory = appDbFactory;
+        _instanceInfo = instanceInfo;
         _logger = logger;
+    }
+
+    // The desktop stream produced on this connection can only be consumed
+    // on this instance, so stamp this instance as the stream owner. Viewers
+    // landing on another instance are redirected here (see ViewerHub).
+    private void StampStreamOwner(RemoteControlSession session)
+    {
+        session.StreamOwnerInstanceId = _instanceInfo.InstanceId;
+        session.StreamOwnerUrl = _instanceInfo.AdvertisedUrl;
+        session.NotifyChanged();
     }
 
     private RemoteControlSession SessionInfo
@@ -93,12 +106,12 @@ public class DesktopHub : Hub<IDesktopHubClient>
 
     public async Task DisconnectViewer(string viewerID, bool notifyViewer)
     {
-        if (!ViewerList.Contains(viewerID))
+        if (!SessionInfo.ContainsViewer(viewerID))
         {
             return;
         }
 
-        ViewerList.Remove(viewerID);
+        SessionInfo.RemoveViewer(viewerID);
 
         if (notifyViewer)
         {
@@ -109,6 +122,11 @@ public class DesktopHub : Hub<IDesktopHubClient>
     public async Task<string> GetSessionID()
     {
         using var scope = _logger.BeginScope(nameof(GetSessionID));
+
+        if (_instanceInfo.IsDraining)
+        {
+            throw new HubException("Server instance is restarting; please reconnect.");
+        }
 
         if (SessionInfo.Mode == RemoteControlMode.Unattended)
         {
@@ -151,6 +169,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
             SessionInfo.AttendedSessionId = sessionId;
             if (_sessionCache.TryAdd(sessionId, SessionInfo))
             {
+                StampStreamOwner(SessionInfo);
                 allocated = true;
                 break;
             }
@@ -214,6 +233,21 @@ public class DesktopHub : Hub<IDesktopHubClient>
         return allowed;
     }
 
+    /// <summary>
+    /// Registers this desktop's RSA public key (PEM) so the viewer can wrap
+    /// the media encryption key for end-to-end encrypted streaming.
+    /// </summary>
+    public void RegisterDesktopPublicKey(string publicKeyPem)
+    {
+        if (string.IsNullOrWhiteSpace(publicKeyPem))
+        {
+            return;
+        }
+
+        SessionInfo.DesktopPublicKeyPem = publicKeyPem;
+        SessionInfo.NotifyChanged();
+    }
+
     public Task NotifyRequesterUnattendedReady()
     {
         using var scope = _logger.BeginScope(nameof(NotifyRequesterUnattendedReady));
@@ -224,6 +258,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
             return Task.CompletedTask;
         }
 
+        StampStreamOwner(session);
         session.SetSessionReadyState(true);
         return Task.CompletedTask;
     }
@@ -466,6 +501,7 @@ public class DesktopHub : Hub<IDesktopHubClient>
         }
         using var signaler = existingSignaler ?? _streamCache.GetOrAdd(streamId, key => new StreamSignaler(streamId));
         signaler.DesktopConnectionId = Context.ConnectionId;
+        StampStreamOwner(SessionInfo);
 
         try
         {

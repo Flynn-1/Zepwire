@@ -20,9 +20,33 @@ import { MessagePackHubProtocol } from "@microsoft/signalr-protocol-msgpack";
 import { encode } from "@msgpack/msgpack";
 import { scrubSensitiveUrlParams } from "../urlSecurity";
 
+function pemToDer(pem: string): ArrayBuffer {
+    const base64 = pem.replace(/-----BEGIN [^-]+-----/g, "").replace(/-----END [^-]+-----/g, "").replace(/\s+/g, "");
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes.buffer;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+}
+
 export class ViewerHubConnection {
     Connection: HubConnection;
     PartialCaptureFrames: Uint8Array[] = [];
+
+    // Base URL of the instance hosting this session's live stream.
+    // Empty means same-origin (single-instance deployments).
+    private _hubBaseUrl = "";
+    private _redirectCount = 0;
 
     Connect() {
         if (this.Connection) {
@@ -30,15 +54,26 @@ export class ViewerHubConnection {
         }
 
         this.Connection = new HubConnectionBuilder()
-            .withUrl("/hubs/viewer")
+            .withUrl(`${this._hubBaseUrl}/hubs/viewer`)
             .withHubProtocol(new MessagePackHubProtocol())
+            .withAutomaticReconnect({
+                nextRetryDelayInMilliseconds: (retryContext) => {
+                    const delays = [0, 2000, 5000, 10000, 30000];
+                    return delays[Math.min(retryContext.previousRetryCount, delays.length - 1)];
+                }
+            })
             .configureLogging(LogLevel.Warning)
             .build();
 
         this.ApplyMessageHandlers(this.Connection);
 
+        this.Connection.onreconnected(() => {
+            UI.SetStatusMessage("Reconnected. Re-joining session...");
+            this.JoinSession();
+        });
+
         this.Connection.start().then(async () => {
-            this.SendScreenCastRequestToDevice();
+            this.JoinSession();
         }).catch(err => {
             console.error(err.toString());
             console.log("Connection closed.");
@@ -52,6 +87,68 @@ export class ViewerHubConnection {
             }
             UI.ToggleConnectUI(true);
         });
+    }
+
+    // After (re)connecting, make sure we are on the instance that owns the
+    // live stream for this session; the byte stream cannot cross instances.
+    private async JoinSession() {
+        try {
+            const ownerUrl = await this.Connection.invoke<string>("GetStreamOwnerUrl", ViewerApp.SessionId);
+            if (ownerUrl && this._redirectCount < 2) {
+                const ownerOrigin = new URL(ownerUrl).origin;
+                if (ownerOrigin !== window.location.origin && ownerOrigin !== this._hubBaseUrl) {
+                    this._redirectCount++;
+                    this.ReconnectToOwner(ownerOrigin);
+                    return;
+                }
+            }
+        } catch (e) {
+            console.warn("Stream owner check failed; joining on current instance.", e);
+        }
+
+        this._redirectCount = 0;
+        await this.ProbeRelays();
+        this.SendScreenCastRequestToDevice();
+    }
+
+    // Measures round-trip latency to each registered media relay and reports
+    // the results so the server can assign the lowest-latency relay (plus
+    // load) for this session. No-op when no relays are configured.
+    private async ProbeRelays() {
+        try {
+            const candidates = await this.Connection.invoke<string[]>("GetRelayCandidates");
+            if (!candidates || candidates.length === 0) {
+                return;
+            }
+
+            const rtts: Record<string, number> = {};
+            await Promise.all(candidates.map(async (url) => {
+                const start = performance.now();
+                try {
+                    const controller = new AbortController();
+                    const timeout = setTimeout(() => controller.abort(), 2000);
+                    const res = await fetch(`${url.replace(/\/$/, "")}/ping`, { signal: controller.signal });
+                    clearTimeout(timeout);
+                    if (res.ok) {
+                        rtts[url] = Math.round(performance.now() - start);
+                    }
+                } catch {
+                    // Unreachable relay — simply omitted from the report.
+                }
+            }));
+
+            if (Object.keys(rtts).length > 0) {
+                await this.Connection.invoke("ReportRelayLatencies", ViewerApp.SessionId, rtts);
+            }
+        } catch (e) {
+            console.warn("Relay probe failed; joining without relay assignment.", e);
+        }
+    }
+
+    private ReconnectToOwner(ownerUrl: string) {
+        this._hubBaseUrl = ownerUrl;
+        UI.SetStatusMessage("Connecting to session host...");
+        this.Connect();
     }
 
     async ChangeWindowsSession(sessionID: number) {
@@ -178,6 +275,16 @@ export class ViewerHubConnection {
             ViewerApp.SessionRecorder.Start();
         }
 
+        // Media relay assigned: stream via the relay WebSocket (optionally
+        // end-to-end encrypted) instead of through the server.
+        const relayUrl = (result as any)?.RelayUrl ?? (result as any)?.relayUrl;
+        const relayToken = (result as any)?.RelayToken ?? (result as any)?.relayToken;
+        if (relayUrl && relayToken) {
+            const mediaPublicKeyPem = (result as any)?.MediaPublicKeyPem ?? (result as any)?.mediaPublicKeyPem;
+            this.ConnectRelayMedia(relayUrl, relayToken, mediaPublicKeyPem, streamingState);
+            return;
+        }
+
         this.Connection.stream("GetDesktopStream")
             .subscribe({
                 next: (chunk: Uint8Array) => {
@@ -202,6 +309,66 @@ export class ViewerHubConnection {
                 },
             });
 
+    }
+
+    // Connects the media WebSocket to the assigned relay. When the desktop
+    // supplied an RSA public key, generates an AES-256 session key, wraps it
+    // with RSA-OAEP-SHA256, and sends it via the server; frames prefixed
+    // 0x01 are then decrypted locally (0x00 = plain).
+    private async ConnectRelayMedia(relayUrl: string, relayToken: string, mediaPublicKeyPem: string | undefined, streamingState: StreamingState) {
+        let aesKey: CryptoKey | null = null;
+
+        if (mediaPublicKeyPem) {
+            try {
+                aesKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+                const rawKey = await crypto.subtle.exportKey("raw", aesKey);
+                const der = pemToDer(mediaPublicKeyPem);
+                const rsaKey = await crypto.subtle.importKey(
+                    "spki", der, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+                const wrapped = await crypto.subtle.encrypt({ name: "RSA-OAEP" }, rsaKey, rawKey);
+                await this.Connection.invoke("SendWrappedMediaKey", ViewerApp.SessionId, arrayBufferToBase64(wrapped));
+            } catch (e) {
+                console.warn("Media key exchange failed; expecting plain frames.", e);
+                aesKey = null;
+            }
+        }
+
+        const wsUrl = `${relayUrl.replace(/\/$/, "")}/ws/${relayToken}`;
+        const socket = new WebSocket(wsUrl);
+        socket.binaryType = "arraybuffer";
+
+        socket.onmessage = async (event) => {
+            const frame = new Uint8Array(event.data as ArrayBuffer);
+            if (frame.length === 0) {
+                return;
+            }
+
+            try {
+                if (frame[0] === 0x01 && aesKey) {
+                    const nonce = frame.subarray(1, 13);
+                    const cipherAndTag = frame.subarray(13);
+                    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce }, aesKey, cipherAndTag);
+                    streamingState.ReceivedChunks.push(new Uint8Array(plain));
+                } else {
+                    streamingState.ReceivedChunks.push(frame.subarray(1));
+                }
+            } catch (e) {
+                console.warn("Failed to process relay media frame.", e);
+            }
+        };
+
+        socket.onclose = () => {
+            streamingState.StreamEnded = true;
+            if (!UI.StatusMessage.innerText) {
+                UI.SetStatusMessage("Stream ended.");
+            }
+            ViewerApp.SessionRecorder.Stop();
+            UI.ToggleConnectUI(true);
+        };
+
+        socket.onerror = (err) => {
+            console.warn("Relay media socket error.", err);
+        };
     }
 
 
@@ -258,6 +425,13 @@ export class ViewerHubConnection {
         hubConnection.on("Reconnecting", () => {
             UI.SetStatusMessage("Reconnecting");
             ShowToast("Reconnecting");
+        });
+
+        hubConnection.on("StreamRedirect", (ownerUrl: string) => {
+            if (this._redirectCount < 2) {
+                this._redirectCount++;
+                this.ReconnectToOwner(ownerUrl);
+            }
         });
 
         hubConnection.on("CursorChange", (cursor: CursorInfo) => {

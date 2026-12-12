@@ -42,6 +42,13 @@ if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindows
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseWindowsService();
+// Graceful drain window for rolling restarts: on shutdown the host stops
+// accepting new work and waits this long for in-flight requests/connections
+// before forcing exit. Clients auto-reconnect to sibling instances meanwhile.
+builder.Host.ConfigureHostOptions(options =>
+{
+    options.ShutdownTimeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("Host:ShutdownTimeoutSeconds", 60));
+});
 var configuration = builder.Configuration;
 var services = builder.Services;
 
@@ -149,6 +156,43 @@ if (dbProvider == "sqlite")
 }
 
 await appDb.Database.MigrateAsync();
+
+// One-time (idempotent) migration: hash any legacy plain-text 2FA recovery
+// codes still stored in AspNetUserTokens. Segments already stored as 64-char
+// SHA-256 hex are left untouched, so this is a no-op after the first run.
+try
+{
+    var recoveryTokens = await appDb.UserTokens
+        .Where(t => t.Name == "RecoveryCodes")
+        .ToListAsync();
+    var migratedCount = 0;
+    foreach (var token in recoveryTokens)
+    {
+        if (string.IsNullOrEmpty(token.Value))
+        {
+            continue;
+        }
+
+        var segments = token.Value.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.All(HashedRecoveryCodeUserStore.IsHashed))
+        {
+            continue;
+        }
+
+        token.Value = string.Join(";", segments.Select(s => HashedRecoveryCodeUserStore.IsHashed(s) ? s : HashedRecoveryCodeUserStore.HashCode(s)));
+        migratedCount++;
+    }
+
+    if (migratedCount > 0)
+    {
+        await appDb.SaveChangesAsync();
+        Console.WriteLine($"[RecoveryCodes] Hashed legacy plain-text recovery codes for {migratedCount} user(s).");
+    }
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"[RecoveryCodes] Warning: could not hash legacy recovery codes. Error: {ex.Message}");
+}
 
 // ME-3: Schema columns and new tables (QueuedCommands, DeviceSecurityPostures,
 // DeviceNetworkDiagnostics, ZepwireUsers fields, Organizations fields, DevicePatches
@@ -348,6 +392,11 @@ services.AddIdentityCore<ZepwireUser>(options =>
     .AddEntityFrameworkStores<AppDb>()
     .AddSignInManager()
     .AddDefaultTokenProviders();
+
+// Store 2FA recovery codes as SHA-256 hashes instead of plain text in
+// AspNetUserTokens (stock EF store behaviour). Registered after
+// AddEntityFrameworkStores so this wins IUserStore<ZepwireUser> resolution.
+services.AddScoped<IUserStore<ZepwireUser>, HashedRecoveryCodeUserStore>();
 
 services.AddHttpContextAccessor();
 
@@ -624,6 +673,8 @@ services.AddScoped<ExpiringTokenFilter>();
 services.AddHostedService<DataCleanupService>();
 services.AddHostedService<PatchCleanupService>();
 services.AddHostedService<BackupService>();
+services.AddSingleton<TelemetryIngestionService>();
+services.AddHostedService<TelemetryWriterService>();
 services.AddHostedService<ScriptScheduler>();
 services.AddSingleton<IJobQueue, ChannelJobQueue>();
 services.AddHostedService<ScriptDispatchJobWorker>();
@@ -640,7 +691,9 @@ services.AddScoped<IJsInterop, JsInterop>();
 services.AddScoped<ICircuitConnection, CircuitConnection>();
 services.AddScoped<ILoaderService, LoaderService>();
 services.AddScoped(x => (CircuitHandler)x.GetRequiredService<ICircuitConnection>());
-services.AddSingleton<ICircuitManager, CircuitManager>();
+services.AddSingleton<ICircuitManager>(sp => new CircuitManager(
+    sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>(),
+    sp.GetService<StackExchange.Redis.IConnectionMultiplexer>()));
 services.AddScoped<IAlertService, AlertService>();
 services.AddScoped<IAuthService, AuthService>();
 services.AddScoped<ITenantContext, TenantContext>();
@@ -660,8 +713,22 @@ services.AddScoped<ITerminalStore, TerminalStore>();
 services.AddScoped<ViewerAuthorizationFilter>();
 services.AddSingleton(WeakReferenceMessenger.Default);
 services.AddSingleton<ISessionRecordingSink, SessionRecordingSink>();
+builder.Services.Configure<Zepwire.Server.Services.Storage.ObjectStorageOptions>(
+    builder.Configuration.GetSection(Zepwire.Server.Services.Storage.ObjectStorageOptions.SectionName));
+services.AddSingleton<Zepwire.Server.Services.Storage.IObjectStorage, Zepwire.Server.Services.Storage.SettingsBackedObjectStorage>();
+services.AddSingleton<Zepwire.Server.Services.Relay.IRelayTokenMinter, Zepwire.Server.Services.Relay.RelayTokenMinter>();
+services.AddSingleton<Zepwire.Server.Services.Relay.IRelayRegistryReader>(sp => new Zepwire.Server.Services.Relay.RelayRegistryReader(
+    sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>(),
+    sp.GetRequiredService<ILogger<Zepwire.Server.Services.Relay.RelayRegistryReader>>(),
+    sp.GetService<StackExchange.Redis.IConnectionMultiplexer>()));
+services.AddSingleton<Zepwire.Server.Services.Relay.IRelaySelectionService, Zepwire.Server.Services.Relay.RelaySelectionService>();
 services.AddSingleton<IDesktopStreamCache, DesktopStreamCache>();
-services.AddSingleton<IRemoteControlSessionCache, RemoteControlSessionCache>();
+services.AddSingleton<IRemoteControlSessionCache>(sp => new RemoteControlSessionCache(
+    sp.GetRequiredService<ISystemTime>(),
+    sp.GetRequiredService<ILogger<RemoteControlSessionCache>>(),
+    sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>(),
+    sp.GetService<StackExchange.Redis.IConnectionMultiplexer>()));
+services.AddSingleton<IServerInstanceInfo, ServerInstanceInfo>();
 services.AddSingleton<ISystemTime, SystemTime>();
 services.AddSingleton<IAgentHubSessionCache, AgentHubSessionCache>();
 services.AddSingleton<MdmService>();
@@ -1050,7 +1117,20 @@ app.MapControllers();
 
 // Liveness/readiness for load balancers and orchestrators: returns 200
 // when DB (and Redis, when configured) are reachable, 503 otherwise.
-app.MapHealthChecks("/health");
+// While draining (host shutting down) readiness fails so the load balancer
+// stops routing new connections to this instance during a rolling restart.
+var instanceInfo = app.Services.GetRequiredService<IServerInstanceInfo>();
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    instanceInfo.BeginDrain();
+    app.Logger.LogWarning(
+        "Server instance {InstanceId} is draining: no new remote sessions will be accepted.",
+        instanceInfo.InstanceId);
+});
+app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    Predicate = _ => !instanceInfo.IsDraining
+});
 
 app.MapGet("/Viewer", async context =>
 {

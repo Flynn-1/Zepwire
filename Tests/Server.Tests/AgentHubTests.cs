@@ -31,9 +31,10 @@ public class AgentHubTests
     public async Task DeviceCameOnline_BannedByName()
     {
         var circuitManager = new Mock<ICircuitManager>();
-        var circuitConnection = new Mock<ICircuitConnection>();
-        circuitManager.Setup(x => x.Connections).Returns(new[] { circuitConnection.Object });
-        circuitConnection.Setup(x => x.User).Returns(_testData.Org1Admin1);
+        circuitManager.Setup(x => x.Registrations).Returns(new[]
+        {
+            new CircuitRegistration("conn-1", _testData.Org1Admin1.Id, _testData.Org1Admin1.OrganizationID, _testData.Org1Admin1.IsServerAdmin, "test-instance")
+        });
         var viewerHub = new Mock<IHubContext<ViewerHub>>();
         var expiringTokenService = new Mock<IExpiringTokenService>();
         var serviceSessionCache = new Mock<IAgentHubSessionCache>();
@@ -247,7 +248,7 @@ public class AgentHubTests
     private (AgentHub Hub, Mock<HubCallerContext> ContextMock) CreateHubWithContext(HttpContext? httpContext = null)
     {
         var circuitManager = new Mock<ICircuitManager>();
-        circuitManager.Setup(x => x.Connections).Returns(Array.Empty<ICircuitConnection>());
+        circuitManager.Setup(x => x.Registrations).Returns(Array.Empty<CircuitRegistration>());
         var viewerHub = new Mock<IHubContext<ViewerHub>>();
         var expiringTokenService = new Mock<IExpiringTokenService>();
         var serviceSessionCache = new Mock<IAgentHubSessionCache>();
@@ -353,9 +354,10 @@ public class AgentHubTests
     public async Task DeviceCameOnline_BannedById()
     {
         var circuitManager = new Mock<ICircuitManager>();
-        var circuitConnection = new Mock<ICircuitConnection>();
-        circuitManager.Setup(x => x.Connections).Returns(new[] { circuitConnection.Object });
-        circuitConnection.Setup(x => x.User).Returns(_testData.Org1Admin1);
+        circuitManager.Setup(x => x.Registrations).Returns(new[]
+        {
+            new CircuitRegistration("conn-1", _testData.Org1Admin1.Id, _testData.Org1Admin1.OrganizationID, _testData.Org1Admin1.IsServerAdmin, "test-instance")
+        });
         var viewerHub = new Mock<IHubContext<ViewerHub>>();
         var expiringTokenService = new Mock<IExpiringTokenService>();
         var serviceSessionCache = new Mock<IAgentHubSessionCache>();

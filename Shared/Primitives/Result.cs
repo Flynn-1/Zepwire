@@ -43,6 +43,24 @@ public class Result
     [DataMember]
     public string Reason { get; init; } = string.Empty;
 
+    /// <summary>
+    /// Optional media-relay assignment for remote-control joins. When set,
+    /// the viewer should stream media via the relay at this URL using the
+    /// single-use token instead of the server-streaming path.
+    /// </summary>
+    [DataMember]
+    public string? RelayUrl { get; init; }
+
+    [DataMember]
+    public string? RelayToken { get; init; }
+
+    /// <summary>
+    /// Desktop endpoint's RSA public key (PEM) for end-to-end media
+    /// encryption key exchange. Null when encryption is not in use.
+    /// </summary>
+    [DataMember]
+    public string? MediaPublicKeyPem { get; init; }
+
 
     public static Result Fail(string reason)
     {

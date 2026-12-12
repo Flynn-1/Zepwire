@@ -29,6 +29,10 @@ public class ViewerHub : Hub<IViewerHubClient>
     private readonly IAgentHubSessionCache _agentSessionCache;
     private readonly IExpiringTokenService _expiringTokenService;
     private readonly ITenantContext _tenantContext;
+    private readonly IServerInstanceInfo _instanceInfo;
+    private readonly Zepwire.Server.Services.Relay.IRelaySelectionService _relaySelection;
+    private readonly Zepwire.Server.Services.Relay.IRelayTokenMinter _relayTokens;
+    private readonly Zepwire.Server.Services.Relay.IRelayRegistryReader _relayRegistry;
 
     public ViewerHub(
         IRemoteControlSessionCache desktopSessionCache,
@@ -40,7 +44,11 @@ public class ViewerHub : Hub<IViewerHubClient>
         IAgentHubSessionCache agentSessionCache,
         IExpiringTokenService expiringTokenService,
         ILogger<ViewerHub> logger,
-        ITenantContext tenantContext)
+        ITenantContext tenantContext,
+        IServerInstanceInfo instanceInfo,
+        Zepwire.Server.Services.Relay.IRelaySelectionService relaySelection,
+        Zepwire.Server.Services.Relay.IRelayTokenMinter relayTokens,
+        Zepwire.Server.Services.Relay.IRelayRegistryReader relayRegistry)
     {
         _desktopSessionCache = desktopSessionCache;
         _streamCache = streamCache;
@@ -52,6 +60,78 @@ public class ViewerHub : Hub<IViewerHubClient>
         _expiringTokenService = expiringTokenService;
         _logger = logger;
         _tenantContext = tenantContext;
+        _instanceInfo = instanceInfo;
+        _relaySelection = relaySelection;
+        _relayTokens = relayTokens;
+        _relayRegistry = relayRegistry;
+    }
+
+    /// <summary>
+    /// Returns the base URLs of currently registered media relays so the
+    /// viewer can measure round-trip latency to each before joining.
+    /// Empty when no relays are configured (direct streaming fallback).
+    /// </summary>
+    public async Task<string[]> GetRelayCandidates()
+    {
+        if (!_relayTokens.IsEnabled)
+        {
+            return [];
+        }
+
+        var relays = await _relayRegistry.GetRelaysAsync();
+        return relays.Where(r => !r.Draining).Select(r => r.Url).ToArray();
+    }
+
+    /// <summary>Stores viewer-measured relay latencies for selection at join time.</summary>
+    public void ReportRelayLatencies(string sessionId, Dictionary<string, long> rttByRelayUrl)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId) || rttByRelayUrl is null || rttByRelayUrl.Count == 0)
+        {
+            return;
+        }
+
+        if (_desktopSessionCache.TryGetValue(sessionId, out var session))
+        {
+            session.ViewerRelayRtts = new Dictionary<string, long>(rttByRelayUrl);
+        }
+    }
+
+    /// <summary>
+    /// Forwards the viewer's wrapped media encryption key to the desktop
+    /// endpoint so it can unwrap the session key and encrypt media frames.
+    /// </summary>
+    public async Task SendWrappedMediaKey(string sessionId, string wrappedKeyBase64)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(wrappedKeyBase64))
+        {
+            return;
+        }
+
+        if (_desktopSessionCache.TryGetValue(sessionId, out var session) &&
+            !string.IsNullOrWhiteSpace(session.DesktopConnectionId))
+        {
+            await _desktopHub.Clients.Client(session.DesktopConnectionId).MediaKeyWrapped(wrappedKeyBase64);
+        }
+    }
+
+    /// <summary>
+    /// Returns the advertised base URL of the instance hosting this
+    /// session's live desktop stream when that instance is not this one;
+    /// empty string when the stream is (or will be) served here. The
+    /// viewer client reconnects to the returned URL and re-joins.
+    /// </summary>
+    public Task<string> GetStreamOwnerUrl(string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId) ||
+            !_desktopSessionCache.TryGetValue(sessionId, out var session) ||
+            string.IsNullOrWhiteSpace(session.StreamOwnerInstanceId) ||
+            string.Equals(session.StreamOwnerInstanceId, _instanceInfo.InstanceId, StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(session.StreamOwnerUrl))
+        {
+            return Task.FromResult(string.Empty);
+        }
+
+        return Task.FromResult(session.StreamOwnerUrl);
     }
 
     // FU4: SignalR hub instances are transient per invocation, so an
@@ -236,7 +316,7 @@ public class ViewerHub : Hub<IViewerHubClient>
                 return Result.Fail("Only available in unattended mode.");
             }
 
-            SessionInfo.ViewerList.Remove(Context.ConnectionId);
+            SessionInfo.RemoveViewer(Context.ConnectionId);
             await _desktopHub.Clients
                 .Client(SessionInfo.DesktopConnectionId)
                 .ViewerDisconnected(Context.ConnectionId);
@@ -472,6 +552,17 @@ public class ViewerHub : Hub<IViewerHubClient>
     // CallerHasAccessToDeviceAsync check when the session was joined.
     public async IAsyncEnumerable<byte[]> GetDesktopStream()
     {
+        // The byte stream is produced on the owning instance only; if this
+        // viewer landed on the wrong instance, redirect instead of waiting
+        // for a stream that can never arrive here.
+        if (!string.IsNullOrWhiteSpace(SessionInfo.StreamOwnerInstanceId) &&
+            !string.Equals(SessionInfo.StreamOwnerInstanceId, _instanceInfo.InstanceId, StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(SessionInfo.StreamOwnerUrl))
+        {
+            await Clients.Caller.StreamRedirect(SessionInfo.StreamOwnerUrl);
+            yield break;
+        }
+
         var sessionResult = await _streamCache.WaitForStreamSession(
             SessionInfo.StreamId,
             Context.ConnectionId,
@@ -836,7 +927,7 @@ public class ViewerHub : Hub<IViewerHubClient>
             }
         }
 
-        SessionInfo.ViewerList.Remove(Context.ConnectionId);
+        SessionInfo.RemoveViewer(Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
 
@@ -856,6 +947,11 @@ public class ViewerHub : Hub<IViewerHubClient>
     public async Task<Result> SendScreenCastRequestToDevice(string sessionId, string accessKey, string requesterName)
     {
         using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
+        if (_instanceInfo.IsDraining)
+        {
+            return Result.Fail("Server instance is restarting; please reconnect.");
+        }
+
         if (string.IsNullOrWhiteSpace(sessionId))
         {
             return Result.Fail("Session ID cannot be empty.");
@@ -892,7 +988,7 @@ public class ViewerHub : Hub<IViewerHubClient>
         }
 
         SessionInfo = session;
-        SessionInfo.ViewerList.Add(Context.ConnectionId);
+        SessionInfo.AddViewer(Context.ConnectionId);
         SessionInfo.StreamId = Guid.NewGuid();
         RequesterDisplayName = requesterName;
 
@@ -912,6 +1008,30 @@ public class ViewerHub : Hub<IViewerHubClient>
                             $"Requester IP Address: {Context.GetHttpContext()?.Connection?.RemoteIpAddress}";
 
         _logger.LogInformation("{msg}", logMessage);
+
+        // Media relay assignment: pick the lowest-latency relay from the
+        // viewer's measurements plus live load. When a relay is assigned,
+        // the desktop streams to it directly and the viewer is told where
+        // to connect; otherwise the legacy server-streaming path is used.
+        string? relayUrl = null;
+        string? viewerRelayToken = null;
+        if (_relayTokens.IsEnabled)
+        {
+            var bestRelay = _relaySelection.SelectBest(SessionInfo.ViewerRelayRtts);
+            if (bestRelay is not null)
+            {
+                relayUrl = bestRelay.Url;
+                SessionInfo.RelayId = bestRelay.Id;
+                SessionInfo.RelayUrl = bestRelay.Url;
+                SessionInfo.NotifyChanged();
+
+                var desktopToken = _relayTokens.Mint(sessionId, "desktop", TimeSpan.FromMinutes(5));
+                viewerRelayToken = _relayTokens.Mint(sessionId, "viewer", TimeSpan.FromMinutes(5));
+                await _desktopHub.Clients
+                    .Client(SessionInfo.DesktopConnectionId)
+                    .RelayAssigned(bestRelay.Url, desktopToken);
+            }
+        }
 
         if (SessionInfo.Mode == RemoteControlMode.Unattended)
         {
@@ -954,7 +1074,12 @@ public class ViewerHub : Hub<IViewerHubClient>
                     SessionInfo.StreamId);
         }
 
-        return Result.Ok();
+        return new Result(true)
+        {
+            RelayUrl = relayUrl,
+            RelayToken = viewerRelayToken,
+            MediaPublicKeyPem = SessionInfo.DesktopPublicKeyPem
+        };
     }
 
     public async Task StoreSessionRecording(IAsyncEnumerable<byte[]> webmStream)

@@ -42,7 +42,7 @@ export default function LoginView({
   onTogglePortalType
 }: LoginViewProps) {
   const [mode, setMode] = useState<AuthMode>('login');
-  const [enableMspFeatures, setEnableMspFeatures] = useState<boolean>(true);
+  const [enableMspFeatures, setEnableMspFeatures] = useState<boolean>(false);
   const [serverMotd, setServerMotd] = useState<string>('');
   const [mspMode, setMspMode] = useState<boolean>(isMspPortal || window.location.hash.startsWith('#/msp'));
   const [isInitialSetup, setIsInitialSetup] = useState<boolean>(false);

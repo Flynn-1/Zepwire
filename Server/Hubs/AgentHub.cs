@@ -37,6 +37,7 @@ public class AgentHub : Hub<IAgentHubClient>
     private readonly Microsoft.Extensions.Caching.Distributed.IDistributedCache _distributedCache;
     private readonly StackExchange.Redis.IConnectionMultiplexer? _redis;
     private readonly ISecretProtectionService _secretProtection;
+    private readonly TelemetryIngestionService? _telemetryIngestion;
 
     public AgentHub(
         IDataService dataService,
@@ -50,7 +51,8 @@ public class AgentHub : Hub<IAgentHubClient>
         Microsoft.Extensions.Caching.Distributed.IDistributedCache distributedCache,
         ILogger<AgentHub> logger,
         StackExchange.Redis.IConnectionMultiplexer? redis = null,
-        ISecretProtectionService? secretProtection = null)
+        ISecretProtectionService? secretProtection = null,
+        TelemetryIngestionService? telemetryIngestion = null)
     {
         _dataService = dataService;
         _serviceSessionCache = serviceSessionCache;
@@ -64,6 +66,7 @@ public class AgentHub : Hub<IAgentHubClient>
         _logger = logger;
         _redis = redis;
         _secretProtection = secretProtection ?? SecretProtectionService.Fallback;
+        _telemetryIngestion = telemetryIngestion;
     }
 
     private bool EnsureAuthenticatedDevice()
@@ -251,11 +254,11 @@ public class AgentHub : Hub<IAgentHubClient>
                     Device = device;
                     _serviceSessionCache.AddOrUpdateByConnectionId(Context.ConnectionId, device);
 
-                    var userIDs = _circuitManager.Connections.Select(x => x.User.Id);
+                    var userIDs = _circuitManager.Registrations.Select(x => x.UserId);
                     var filteredUserIDs = _dataService.FilterUsersByDevicePermission(userIDs, device.ID);
-                    var connections = _circuitManager.Connections
-                        .Where(x => x.User.OrganizationID == device.OrganizationID &&
-                            filteredUserIDs.Contains(x.User.Id));
+                    var connections = _circuitManager.Registrations
+                        .Where(x => x.OrganizationId == device.OrganizationID &&
+                            filteredUserIDs.Contains(x.UserId));
 
                     foreach (var connection in connections)
                     {
@@ -305,10 +308,10 @@ public class AgentHub : Hub<IAgentHubClient>
             return false;
         }
 
-        if (_circuitManager.TryGetConnection(connectionId, out var circuitConn) && circuitConn.User != null)
+        if (_circuitManager.TryGetRegistration(connectionId, out var registration))
         {
-            return circuitConn.User.IsServerAdmin ||
-                   string.Equals(circuitConn.User.OrganizationID, Device.OrganizationID, StringComparison.Ordinal);
+            return registration.IsServerAdmin ||
+                   string.Equals(registration.OrganizationId, Device.OrganizationID, StringComparison.Ordinal);
         }
 
         return false;
@@ -326,9 +329,7 @@ public class AgentHub : Hub<IAgentHubClient>
             return true;
         }
 
-        return _remoteControlSessions.Sessions.Any(s =>
-            s.AgentConnectionId == Context.ConnectionId &&
-            s.ViewerList.Contains(connectionId));
+        return _remoteControlSessions.IsViewerInSessionForAgent(Context.ConnectionId, connectionId);
     }
 
     public async Task Chat(string messageText, bool disconnected, string browserConnectionId)
@@ -338,7 +339,7 @@ public class AgentHub : Hub<IAgentHubClient>
             return;
         }
 
-        if (_circuitManager.TryGetConnection(browserConnectionId, out _))
+        if (_circuitManager.TryGetRegistration(browserConnectionId, out _))
         {
             if (!IsAuthorizedCircuitConnection(browserConnectionId))
             {
@@ -570,13 +571,13 @@ public class AgentHub : Hub<IAgentHubClient>
 
             _serviceSessionCache.AddOrUpdateByConnectionId(Context.ConnectionId, Device);
 
-            var userIDs = _circuitManager.Connections.Select(x => x.User.Id);
+            var userIDs = _circuitManager.Registrations.Select(x => x.UserId);
 
             var filteredUserIDs = _dataService.FilterUsersByDevicePermission(userIDs, Device.ID);
 
-            var connections = _circuitManager.Connections
-                .Where(x => x.User.OrganizationID == Device.OrganizationID &&
-                    filteredUserIDs.Contains(x.User.Id));
+            var connections = _circuitManager.Registrations
+                .Where(x => x.OrganizationId == Device.OrganizationID &&
+                    filteredUserIDs.Contains(x.UserId));
 
             foreach (var connection in connections)
             {
@@ -629,25 +630,44 @@ public class AgentHub : Hub<IAgentHubClient>
         }
 
 
-        var result = await _dataService.AddOrUpdateDevice(device);
-
-        if (!result.IsSuccess)
+        if (_telemetryIngestion != null)
         {
-            _logger.LogError("Failed to update device heartbeat. Result: {result}", result);
-            return;
-        }
+            // Batched path: the writer service persists this heartbeat within
+            // ~2s. Build the local session-cache copy from the DTO (same
+            // field mapping the data service applies) so notifications and
+            // the session cache stay current without a synchronous DB write.
+            _telemetryIngestion.Enqueue(device);
 
-        Device = result.Value;
+            var localDevice = new Device
+            {
+                ID = device.ID,
+                OrganizationID = device.OrganizationID
+            };
+            DataService.ApplyDeviceDto(localDevice, device);
+            Device = localDevice;
+        }
+        else
+        {
+            var result = await _dataService.AddOrUpdateDevice(device);
+
+            if (!result.IsSuccess)
+            {
+                _logger.LogError("Failed to update device heartbeat. Result: {result}", result);
+                return;
+            }
+
+            Device = result.Value;
+        }
 
         _serviceSessionCache.AddOrUpdateByConnectionId(Context.ConnectionId, Device);
 
-        var userIDs = _circuitManager.Connections.Select(x => x.User.Id);
+        var userIDs = _circuitManager.Registrations.Select(x => x.UserId);
 
         var filteredUserIDs = _dataService.FilterUsersByDevicePermission(userIDs, Device.ID);
 
-        var connections = _circuitManager.Connections
-            .Where(x => x.User.OrganizationID == Device.OrganizationID &&
-                filteredUserIDs.Contains(x.User.Id));
+        var connections = _circuitManager.Registrations
+            .Where(x => x.OrganizationId == Device.OrganizationID &&
+                filteredUserIDs.Contains(x.UserId));
 
         foreach (var connection in connections)
         {
@@ -864,13 +884,13 @@ public class AgentHub : Hub<IAgentHubClient>
 
                 Device.IsOnline = false;
 
-                var userIDs = _circuitManager.Connections.Select(x => x.User.Id);
+                var userIDs = _circuitManager.Registrations.Select(x => x.UserId);
 
                 var filteredUserIDs = _dataService.FilterUsersByDevicePermission(userIDs, Device.ID);
 
-                var connections = _circuitManager.Connections
-                    .Where(x => x.User.OrganizationID == Device.OrganizationID &&
-                        filteredUserIDs.Contains(x.User.Id));
+                var connections = _circuitManager.Registrations
+                    .Where(x => x.OrganizationId == Device.OrganizationID &&
+                        filteredUserIDs.Contains(x.UserId));
 
                 foreach (var connection in connections)
                 {

@@ -199,6 +199,12 @@ export default function ServerConfigView({
     setLoading(true);
     try {
       const data = await api.getServerConfig();
+      // Server serializes Theme enum as a number (0=Dark, 1=Light, 2=System);
+      // the dropdown uses string values, so map on load.
+      const themeNames = ['Dark', 'Light', 'System'];
+      if (typeof data.theme === 'number') {
+        data.theme = themeNames[data.theme] ?? 'Dark';
+      }
       setConfig(data);
     } catch (err) {
       console.error(err);
@@ -221,12 +227,18 @@ export default function ServerConfigView({
     }));
   };
 
+  // Server binds Theme enum from numbers only; map the dropdown string back.
+  const toServerPayload = () => {
+    const themeValues: Record<string, number> = { Dark: 0, Light: 1, System: 2 };
+    return { ...config, theme: themeValues[config.theme] ?? config.theme };
+  };
+
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setSaving(true);
     setMessage(null);
     try {
-      await api.saveServerConfig(config);
+      await api.saveServerConfig(toServerPayload());
       showMsg('Server configuration saved successfully.', 'success');
     } catch (err: any) {
       showMsg(err.message || 'Failed to save configuration.', 'error');
@@ -237,7 +249,7 @@ export default function ServerConfigView({
   const handleTestSmtp = async () => {
     setTestingSmtp(true);
     try {
-      await api.testSmtpSettings(config);
+      await api.testSmtpSettings(toServerPayload());
       showMsg('SMTP connection test succeeded! Test email sent.', 'success');
     } catch (err: any) {
       showMsg(err.message || 'SMTP connection test failed.', 'error');
@@ -649,6 +661,27 @@ export default function ServerConfigView({
                   </div>
  <p className="text-[11px] mt-1 leading-relaxed text-[var(--text-muted)]">
                     When enabled, the public sign-in page displays the MSP Partner Portal tab and multi-workspace registration. When disabled, public registration is locked strictly to single-tenant corporate accounts (existing MSP accounts continue operating safely).
+                  </p>
+                </div>
+              </label>
+
+              {/* Public Registration Feature Flag */}
+ <label className="flex items-start gap-3.5 cursor-pointer select-none p-4 rounded-xl bg-[var(--accent)]/5 border border-[var(--accent)]/20 hover:bg-[var(--accent)]/10 transition-colors">
+                <input
+                  type="checkbox"
+                  name="allowPublicRegistration"
+                  checked={config.allowPublicRegistration ?? false}
+                  onChange={handleChange}
+ className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--input-focus-ring)] w-4 h-4 mt-0.5 cursor-pointer"
+                />
+ <div className="flex-1 text-xs">
+ <div className="flex items-center gap-2 flex-wrap">
+ <span className="font-medium text-[var(--text-primary)]">
+                      Allow Public Registration
+                    </span>
+                  </div>
+ <p className="text-[11px] mt-1 leading-relaxed text-[var(--text-muted)]">
+                    When enabled, anyone can create an operator account from the public sign-in page. When disabled, only the first (initial setup) account can self-register; all other accounts must be created by an administrator. Self-registration never creates a Server Admin.
                   </p>
                 </div>
               </label>

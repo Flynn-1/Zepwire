@@ -3033,7 +3033,13 @@ public class DataService : IDataService
                     return new OrganizationConfig();
                 }
             }
-            return JsonSerializer.Deserialize<OrganizationConfig>(record.Value) ?? new OrganizationConfig();
+            var orgConfig = JsonSerializer.Deserialize<OrganizationConfig>(record.Value) ?? new OrganizationConfig();
+            if (!string.IsNullOrEmpty(orgConfig.P2PHmacKey))
+            {
+                var secretProtection = _serviceProvider?.GetService<ISecretProtectionService>() ?? SecretProtectionService.Fallback;
+                orgConfig.P2PHmacKey = secretProtection.Unprotect(orgConfig.P2PHmacKey);
+            }
+            return orgConfig;
         }
         catch (Exception ex)
         {
@@ -3050,15 +3056,23 @@ public class DataService : IDataService
             var key = DeriveOrgConfigKey(orgId);
 
             using var dbContext = _appDbFactory.GetContext();
+            var secretProtection = _serviceProvider?.GetService<ISecretProtectionService>() ?? SecretProtectionService.Fallback;
+            var serializedJson = JsonSerializer.Serialize(config);
+            var configToPersist = JsonSerializer.Deserialize<OrganizationConfig>(serializedJson) ?? new OrganizationConfig();
+            if (!string.IsNullOrEmpty(configToPersist.P2PHmacKey))
+            {
+                configToPersist.P2PHmacKey = secretProtection.Protect(configToPersist.P2PHmacKey);
+            }
+            var persistedJson = JsonSerializer.Serialize(configToPersist);
             var record = await dbContext.KeyValueRecords.FindAsync(key);
             if (record == null)
             {
-                record = new KeyValueRecord { Key = key, Value = JsonSerializer.Serialize(config) };
+                record = new KeyValueRecord { Key = key, Value = persistedJson };
                 await dbContext.KeyValueRecords.AddAsync(record);
             }
             else
             {
-                record.Value = JsonSerializer.Serialize(config);
+                record.Value = persistedJson;
             }
             await dbContext.SaveChangesAsync();
         }

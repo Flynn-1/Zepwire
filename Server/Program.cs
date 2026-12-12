@@ -150,6 +150,43 @@ if (dbProvider == "sqlite")
 
 await appDb.Database.MigrateAsync();
 
+// One-time (idempotent) migration: hash any legacy plain-text 2FA recovery
+// codes still stored in AspNetUserTokens. Segments already stored as 64-char
+// SHA-256 hex are left untouched, so this is a no-op after the first run.
+try
+{
+    var recoveryTokens = await appDb.UserTokens
+        .Where(t => t.Name == "RecoveryCodes")
+        .ToListAsync();
+    var migratedCount = 0;
+    foreach (var token in recoveryTokens)
+    {
+        if (string.IsNullOrEmpty(token.Value))
+        {
+            continue;
+        }
+
+        var segments = token.Value.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.All(HashedRecoveryCodeUserStore.IsHashed))
+        {
+            continue;
+        }
+
+        token.Value = string.Join(";", segments.Select(s => HashedRecoveryCodeUserStore.IsHashed(s) ? s : HashedRecoveryCodeUserStore.HashCode(s)));
+        migratedCount++;
+    }
+
+    if (migratedCount > 0)
+    {
+        await appDb.SaveChangesAsync();
+        Console.WriteLine($"[RecoveryCodes] Hashed legacy plain-text recovery codes for {migratedCount} user(s).");
+    }
+}
+catch (Exception ex)
+{
+    Console.WriteLine($"[RecoveryCodes] Warning: could not hash legacy recovery codes. Error: {ex.Message}");
+}
+
 // ME-3: Schema columns and new tables (QueuedCommands, DeviceSecurityPostures,
 // DeviceNetworkDiagnostics, ZepwireUsers fields, Organizations fields, DevicePatches
 // fields) are now managed through proper EF Core migrations:
@@ -348,6 +385,11 @@ services.AddIdentityCore<ZepwireUser>(options =>
     .AddEntityFrameworkStores<AppDb>()
     .AddSignInManager()
     .AddDefaultTokenProviders();
+
+// Store 2FA recovery codes as SHA-256 hashes instead of plain text in
+// AspNetUserTokens (stock EF store behaviour). Registered after
+// AddEntityFrameworkStores so this wins IUserStore<ZepwireUser> resolution.
+services.AddScoped<IUserStore<ZepwireUser>, HashedRecoveryCodeUserStore>();
 
 services.AddHttpContextAccessor();
 

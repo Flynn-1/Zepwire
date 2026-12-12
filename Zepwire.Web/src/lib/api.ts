@@ -273,16 +273,16 @@ export const api = {
   async getRegistrationEnabled(): Promise<{ enabled: boolean; allowPublicRegistration: boolean; enableMspFeatures: boolean; messageOfTheDay: string }> {
     try {
       const res = await fetch(`${API_URL}/api/Login/RegistrationEnabled`, getFetchOptions('GET'));
-      if (!res.ok) return { enabled: true, allowPublicRegistration: true, enableMspFeatures: true, messageOfTheDay: '' };
+      if (!res.ok) return { enabled: true, allowPublicRegistration: true, enableMspFeatures: false, messageOfTheDay: '' };
       const data = await res.json();
       return {
         enabled: data.enabled ?? true,
         allowPublicRegistration: data.allowPublicRegistration ?? true,
-        enableMspFeatures: data.enableMspFeatures ?? true,
+        enableMspFeatures: data.enableMspFeatures ?? false,
         messageOfTheDay: data.messageOfTheDay ?? ''
       };
     } catch {
-      return { enabled: true, allowPublicRegistration: true, enableMspFeatures: true, messageOfTheDay: '' };
+      return { enabled: true, allowPublicRegistration: true, enableMspFeatures: false, messageOfTheDay: '' };
     }
   },
 

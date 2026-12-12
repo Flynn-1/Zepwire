@@ -4,6 +4,13 @@ Zepwire's functionality is exposed through a series of REST API Controllers on t
 
 ## Server API Controllers
 
+### `LoginController`
+Authentication and account confirmation.
+- **`Register(...)`**: Creates an account (email confirmation required before sign-in; first user is auto-confirmed as bootstrap).
+- **`ConfirmEmail(request)`**: Confirms an account from a Base64Url token emailed to the user.
+- **`ResendConfirmation(request)`**: Resends the confirmation email for an unconfirmed account. Always returns the same generic success response (no account enumeration); rate-limited.
+- **`AdminConfirmEmail(request)`**: Server-admin-only manual confirmation (`IsServerAdmin || IsRootServerAdmin`); idempotent.
+
 ### `RemoteControlController`
 Handles the lifecycle of WebRTC remote control sessions.
 - **`GetIceServers()`**: Returns the configured STUN/TURN servers required for WebRTC NAT traversal.
@@ -16,6 +23,11 @@ Provides the HTTP endpoints for the Remote File Manager feature.
 - **`UploadFile(deviceId, path, file)`**: Streams a file upload to the target path via the SignalR/WebRTC data channel.
 - **`DownloadFile(deviceId, path)`**: Requests a file from the agent and streams it to the technician's browser.
 - **`DeleteFile(deviceId, path)`**: Instructs the agent to delete a file or directory.
+
+### `RecordingsController`
+Lists, streams, and downloads session recordings.
+- **`ListRecordings(...)`**: Returns recording DTOs including `IsLegacy` and `Playable`, classified by file header (plain `.webm` / v2 AES-GCM magic / legacy-or-unknown).
+- **`StreamRecording(dateFolder, fileName)` / `DownloadRecording(...)`**: Serves a recording after tenant and technician-ownership checks. Legacy v1 files are refused by the sink.
 
 ### `ScriptingController` & `ScriptsApiController`
 Manages the storage and execution of automation scripts.
@@ -41,12 +53,20 @@ Manages the storage and execution of automation scripts.
 - **`InviteUser(email, role)`**: Generates an invitation link and emails it to a new technician.
 - **`AssignDeviceGroup(userId, groupId)`**: Updates the RBAC mapping in the database to grant a technician access to a specific group of endpoints.
 
+## SignalR Hubs
+
+| Hub | Route | Auth | Tenant scope |
+|---|---|---|---|
+| `ViewerHub` | `/hubs/viewer` | Cookie (technicians) | Resolved at connect via shared `TenantResolver`, cached in `Context.Items`, re-applied per invocation; unresolvable users are aborted (fail-closed) |
+| `DesktopHub` | `/hubs/desktop` | Device token | Unscoped by design (per-device enforcement) |
+| `AgentHub` | `/hubs/service` | Device token | Unscoped by design (per-device enforcement) |
+
 ## Agent Core Functions (Desktop.Shared & Desktop.Native)
 
 While the Server routes commands, the Agent executes them. Core functional components include:
 
 ### `RemoteControlService`
-- **`StartScreenCapture()`**: Invokes the OS-specific screen capture pipeline (DXGI, CoreGraphics, or X11) and begins feeding frames to the WebRTC video track.
+- **`StartScreenCapture()`**: Invokes the OS-specific screen capture pipeline (Direct3D 11 via Vortice on Windows, CoreGraphics on macOS, X11/Wayland on Linux) and begins feeding frames to the WebRTC video track.
 - **`HandleInput(inputEvent)`**: Parses incoming keyboard and mouse events from the WebRTC Data Channel and passes them to the OS native input simulator.
 
 ### `FileTransferService`

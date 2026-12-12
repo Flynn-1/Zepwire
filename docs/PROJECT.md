@@ -1,5 +1,7 @@
 # Project: Zepwire.Web Enterprise SaaS/MSP Design System Synchronization
 
+> **Status note (2026-12-11):** Milestones M1–M3 are DONE; M4 verification is complete (frontend build, Vitest, ESLint, and `tsc` all pass in CI). This document is the design-system specification record; the stack references below (React 19.2, Vite, Tailwind v4) remain current.
+
 ## Architecture
 - **Framework & Build**: React 19.2.0, Vite, TypeScript, Tailwind CSS v4.3.1 (`@tailwindcss/vite`), Lucide React.
 - **Theme Engine**: `src/lib/theme.ts` manages 24 runtime theme presets, setting CSS custom properties (`--bg-app`, `--bg-surface`, `--bg-card`, `--border`, `--text-primary`, `--text-muted`, `--accent`, `--accent-fg`, `--input-bg`, `--ring`, etc.) on `:root`, toggling `.dark`/`.light` classes, and persisting to `localStorage.getItem('at_theme')`.

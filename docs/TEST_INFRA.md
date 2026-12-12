@@ -5,8 +5,8 @@
 This document specifies the opaque-box, requirements-driven End-to-End (E2E) testing framework for Zepwire's Organization-Centralized Branding and API Key Management features (R1, R2, R3 in `PROJECT.md` and `ORIGINAL_REQUEST.md`).
 
 ### 1.1 Architecture & Components
-- **Test Framework**: MSTest (`MSTest.TestFramework`, `MSTest.TestAdapter` 3.6.1), Microsoft .NET 8.0.
-- **Data Persistence**: In-Memory Entity Framework Core (`Microsoft.EntityFrameworkCore.InMemory` 8.0.28) backing `AppDb` with complete entity relation graphs.
+- **Test Framework**: MSTest 3.11.1 (`Microsoft.NET.Test.Sdk` 17.14.2), Microsoft .NET 10.0 (SDK pinned in `global.json`).
+- **Data Persistence**: In-Memory Entity Framework Core 10.0.16 backing `AppDb` with complete entity relation graphs.
 - **Pipeline Simulation**: Full HTTP pipeline simulation exercising `ApiAuthorizationFilter`, `ApiKeysController`, `BrandingController`, `DataService`, and `AppDb`.
 - **Isolation Model**: Each test creates its own isolated database instance, initializes deterministic multi-tenant data, exercises operations through opaque-box contracts, and guarantees zero side-effects across test executions.
 
@@ -14,14 +14,25 @@ This document specifies the opaque-box, requirements-driven End-to-End (E2E) tes
 All test suites are configured for strictly offline execution with pre-cached dependencies:
 ```bash
 # Run full E2E test suite offline
-DOTNET_CLI_HOME=/tmp HOME=/Users/sam dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore
+dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore
 
 # Run specific tier
-DOTNET_CLI_HOME=/tmp HOME=/Users/sam dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore --filter "TestCategory=Tier1"
-DOTNET_CLI_HOME=/tmp HOME=/Users/sam dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore --filter "TestCategory=Tier2"
-DOTNET_CLI_HOME=/tmp HOME=/Users/sam dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore --filter "TestCategory=Tier3"
-DOTNET_CLI_HOME=/tmp HOME=/Users/sam dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore --filter "TestCategory=Tier4"
+dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore --filter "TestCategory=Tier1"
+dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore --filter "TestCategory=Tier2"
+dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore --filter "TestCategory=Tier3"
+dotnet test Tests/E2E.Tests/E2E.Tests.csproj --no-restore --filter "TestCategory=Tier4"
 ```
+
+### 1.3 Current Suite Counts (verified 2026-12-11)
+
+| Suite | Project | Tests |
+|---|---|---|
+| Server unit/integration | `Tests/Server.Tests` | 231 |
+| Shared | `Tests/Shared.Tests` | 8 |
+| E2E (this spec) | `Tests/E2E.Tests` | 51 |
+| Frontend (Vitest) | `Zepwire.Web` | see `npm test` |
+
+CI (`.github/workflows/ci.yml`) runs all backend suites plus ESLint, `tsc --noEmit`, Vitest, and the production frontend build on every pull request to `main`.
 
 ---
 

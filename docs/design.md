@@ -1,6 +1,6 @@
 # Zepwire Web UI Design
 
-The Zepwire Web Dashboard (`Zepwire.Web`) is the primary interface for technicians and administrators. It is organized into several functional views (tabs) that cater to distinct administrative needs.
+The Zepwire Web Dashboard (`Zepwire.Web`) is the primary interface for technicians and administrators. It is a React 19 / Vite / TypeScript SPA (Tailwind CSS v4, hash routing) organized into several functional views (tabs) that cater to distinct administrative needs.
 
 ## Global Views
 
@@ -8,8 +8,9 @@ The Zepwire Web Dashboard (`Zepwire.Web`) is the primary interface for technicia
 The landing page upon logging in. Provides a high-level overview of the organization's health, including active alerts, online/offline device counts, recent audit logs, and quick actions.
 
 ### 2. Inventory / Devices (`InventoryView`)
-A comprehensive list of all enrolled endpoints. 
+A comprehensive list of all enrolled endpoints.
 - **Behavior**: Displays sortable and filterable grids showing device name, OS, IP address, and online status. Technicians can click on a specific device to access device-specific tabs (Remote Control, File Manager, etc.).
+- **Recordings**: The recordings modal lists session recordings with a format badge — playable v2/plain recordings show Play/Download; legacy-format recordings show a disabled **Legacy** badge and cannot be played (the v1 decryption path was removed).
 
 ### 3. Device Groups (`DeviceGroupsView`)
 Allows administrators to logically group devices (e.g., by location, department, or client).
@@ -17,7 +18,7 @@ Allows administrators to logically group devices (e.g., by location, department,
 
 ### 4. Deploy (`DeployView`)
 Provides instructions and generated scripts/installers to enroll new devices into the Zepwire server.
-- **Behavior**: Generates time-sensitive or static deployment tokens and PowerShell/Bash scripts to run on target endpoints.
+- **Behavior**: Generates time-sensitive or static deployment tokens and PowerShell/Bash scripts to run on target endpoints. Agents are self-contained — no .NET runtime install is required on the endpoint.
 
 ### 5. Scripts (`ScriptsView`)
 A repository for maintaining PowerShell, Bash, or Batch scripts.
@@ -26,6 +27,10 @@ A repository for maintaining PowerShell, Bash, or Batch scripts.
 ### 6. Users (`UserManagementView`)
 Manages the Team Members (technicians) within the Organization.
 - **Behavior**: Allows inviting new users, resetting 2FA, and assigning them to specific Device Groups or Roles.
+
+### 7. Confirm Email (`ConfirmEmailView`)
+Landing page for email confirmation links (`/confirm-email?email=...&token=...`).
+- **Behavior**: Reads the query parameters and calls `POST /api/Login/ConfirmEmail`; shows success/failure state. A "resend confirmation email" action is available for unconfirmed accounts (the API always returns the same generic response to prevent account enumeration).
 
 ## Device-Specific Tabs
 
@@ -58,7 +63,7 @@ When a technician selects a specific device from the Inventory, they are present
 ## Administrative Tabs
 
 ### 1. Organization Settings (`OrganizationView` / `SettingsView`)
-- **Behavior**: Configures org-wide defaults, security policies (e.g., forcing 2FA), and integration settings.
+- **Behavior**: Configures org-wide defaults, security policies (e.g., forcing 2FA), and integration settings. Branding and API Keys are embedded as sub-tabs scoped to the active organization.
 
 ### 2. Branding (`BrandingView`)
 - **Behavior**: Allows MSPs to upload custom logos, change UI colors, and customize the text on the Agent's Self-Service portal to match their company identity.
@@ -72,3 +77,8 @@ When a technician selects a specific device from the Inventory, they are present
 ### 5. Server Configuration (`ServerConfigView` / `ServerTenantsView`)
 - **Behavior**: (Server Admins Only) Manages global server settings, SMTP email configuration, multi-tenancy, and reverse proxy setup.
 
+## Design System
+
+- Semantic theme tokens (`src/lib/theme.ts`, 24 runtime presets) mapped in `src/index.css` via Tailwind v4 `@theme` to CSS custom properties; dark/light modes persist to `localStorage`.
+- Shared UI primitives in `src/components/ui/` (`Button`, `Badge`, `Input`, `Modal`, `Drawer`, `Card`) with standardized radii and spacing.
+- Enterprise typography (Inter, JetBrains Mono), WCAG AA contrast targets, no neon/glassmorphism effects.

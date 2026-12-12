@@ -8,6 +8,7 @@ The flagship feature of Zepwire is its high-performance Remote Control capabilit
 - **Unattended & Attended Access**: Technicians can connect silently to servers, or configure the agent to prompt the end-user for permission before a session begins.
 - **Multi-Monitor Support**: Seamlessly switch between multiple displays connected to the remote machine.
 - **Clipboard Sync**: Copy and paste text and images between the local and remote machines.
+- **Session Recordings**: Sessions can be recorded and encrypted at rest with AES-GCM (v2). Recordings are listed with a format classification; legacy v1 recordings are shown as non-playable (the v1 decryption path was removed for security).
 
 ## 2. Background Management (Silent Tools)
 Many administrative tasks do not require seeing the user's screen. Zepwire provides a suite of tools that operate entirely in the background.
@@ -30,7 +31,9 @@ Many administrative tasks do not require seeing the user's screen. Zepwire provi
 
 ## 5. Security & Access Control
 - **Role-Based Access Control (RBAC)**: Restrict technicians to specific Device Groups.
-- **Multi-Factor Authentication (2FA)**: Mandate TOTP-based 2FA for all dashboard users.
+- **Multi-Tenant Isolation**: EF Core query filters scope data per organization; the technician hub (`ViewerHub`) applies tenant scope per invocation and fails closed for unresolvable users.
+- **Multi-Factor Authentication (2FA)**: Mandate TOTP-based 2FA for all dashboard users, with single-use codes (replay protection).
+- **Email Confirmation**: Accounts must confirm their email before sign-in; resend and admin-confirm flows are available without leaking account existence.
 - **Audit Logging**: Every action (logins, file downloads, script executions) is permanently logged for compliance and security reviews.
 
 ## 6. Patch Management
@@ -45,4 +48,9 @@ Many administrative tasks do not require seeing the user's screen. Zepwire provi
 ## 8. Webhooks & API Integration
 - Exposes RESTful API endpoints for every action available in the UI.
 - Supports outgoing Webhooks, allowing Zepwire to notify external systems (like Slack, Microsoft Teams, or a ticketing system/PSA) when a device goes offline or a script fails.
+- OpenAPI schema is served at `/openapi` (admin-gated in production).
 
+## 9. Deployment Models
+- **Cloud (SaaS)**: Licensor-hosted, multi-tenant — one instance serves many organizations with data-layer isolation.
+- **On-Premise**: Customer-hosted under a signed license key (edition, expiry, device/user caps) with a 30-day offline grace period. See `LICENSE` Schedule B.
+- **Self-contained agents**: Windows, macOS, and Linux agents publish with the .NET 10 runtime included — no runtime installation required on endpoints.

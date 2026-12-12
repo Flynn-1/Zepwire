@@ -9,6 +9,16 @@ Zepwire implements a multi-tiered Role-Based Access Control (RBAC) system design
 3. **Users (Team Members)**: Individuals logging into the web dashboard, typically IT staff or technicians.
 4. **Device Groups**: Endpoints (Agents) are assigned to groups. Users are then granted permissions against these groups.
 
+## Tenant Resolution & Isolation
+
+Tenant scope is enforced at the data layer, not just in controllers:
+
+- `TenantContextMiddleware` runs after authentication and resolves the caller's organization via `TenantResolver` (backed by `IDataService.GetUserByName` with NFKC + invariant normalization). Authenticated users whose tenant cannot be resolved fail closed with 403.
+- EF Core query filters on 22 entities apply the ambient tenant automatically; unauthenticated/device paths remain unrestricted by design.
+- **Server/root admins** (`IsServerAdmin` / `IsRootServerAdmin`) are unrestricted across organizations.
+- **Organization admins** are scoped to their home organization, or to a direct child organization when a valid `X-OrganizationId` header targets one (validated against the org hierarchy, mirroring `ApiAuthorizationFilter`).
+- **SignalR**: `ViewerHub` (technician-facing, cookie-authenticated) resolves the tenant at connect, caches it in `Context.Items`, and re-applies scope per invocation — hubs are transient per call, so the scope is set synchronously in the caller flow. Unresolvable users are aborted at connect. `DesktopHub`/`AgentHub` are device-token authenticated and intentionally tenant-unscoped; tenancy there is enforced per-device.
+
 ## Core Roles and Policies
 
 Access in Zepwire is evaluated dynamically using ASP.NET Core `IAuthorizationHandler` implementations.
@@ -18,9 +28,10 @@ Access in Zepwire is evaluated dynamically using ASP.NET Core `IAuthorizationHan
 - Can create, suspend, or delete Organizations/Tenants.
 - Can configure global server settings, configure reverse proxies, and review server logs.
 - Can manage Server Admins.
+- Can manually confirm a user's email (`POST /api/Login/AdminConfirmEmail`).
 
 ### 2. Organization Admin (`OrganizationAdminRequirementHandler`)
-- Has full access within their specific Organization.
+- Has full access within their specific Organization (or a validated child org).
 - Cannot see or interact with data in other Organizations.
 - Can invite or remove Team Members within their Org.
 - Can create and modify Device Groups.
@@ -42,5 +53,4 @@ In addition to roles, Zepwire supports feature-level toggles for users:
 
 ## Enforcement
 
-RBAC is enforced at the API Controller level. Endpoints are decorated with `[Authorize]` attributes specifying required policies. The Web UI (React) adapts dynamically, hiding tabs (like Organization Settings, Server Config) based on the claims provided in the user's session context.
-
+RBAC is enforced at the API Controller level. Endpoints are decorated with `[Authorize]` attributes specifying required policies. The Web UI (React) adapts dynamically, hiding tabs (like Organization Settings, Server Config) based on the claims provided in the user's session context. Data-layer tenant filters provide a second, independent enforcement layer beneath the controllers.

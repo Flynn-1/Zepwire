@@ -2,9 +2,11 @@
 
 > **Product**: Zepwire Enterprise Remote Monitoring & Management (RMM)  
 > **Version**: `7.8.0`  
-> **Target Framework**: .NET 8 (C# 12) & React 19 (TypeScript 5.8)  
-> **Analysis Date**: October 2026  
+> **Target Framework**: .NET 10 (C# 14) & React 19 (TypeScript 5.8) — updated from .NET 8 in Dec 2026  
+> **Analysis Date**: October 2026 (framework references updated 2026-12-11)  
 > **Evaluation Status**: Full-Spectrum Codebase & Dependency Audit
+
+> **Currency note (2026-12-11):** Since this audit, the platform moved to .NET 10 (Microsoft packages 10.0.16, PowerShell SDK 7.6.11, Roslyn 5.12.0), replaced SharpDX with Vortice.Direct3D11/DXGI 3.8.3 for Windows capture, replaced Swashbuckle with the built-in OpenAPI generator (`/openapi`), activated EF Core tenant query filters with hub-level scoping, removed the legacy AES-CBC recording format, and switched agents to self-contained publishing. Test suites now stand at Server.Tests 231, Shared.Tests 8, E2E.Tests 51. Findings below are preserved as the October 2026 record.
 
 ---
 
@@ -14,7 +16,7 @@
 
 ### Core Value Proposition
 - **Sovereign Control**: 100% self-hosted with zero mandatory third-party cloud dependencies.
-- **Cross-Platform Endpoint Parity**: Supports Windows (`net8.0-windows` service), Linux (`systemd` daemon), and macOS (`launchd` daemon + user GUI session agent).
+- **Cross-Platform Endpoint Parity**: Supports Windows (`net10.0-windows` service), Linux (`systemd` daemon), and macOS (`launchd` daemon + user GUI session agent).
 - **Sub-Second Remote Interaction**: Hybrid WebRTC P2P direct streaming with canvas-rendered WebP / frame-stream fallback via ASP.NET Core SignalR.
 - **Zero-Trust Role-Based Access Control (RBAC)**: Fine-grained permission system covering 39 distinct atomic actions, hierarchical role administration, and multi-tenant isolation.
 - **Enterprise Automation & Remediation**: Background script dispatch via PowerShell Core SDK and system shells, event-driven remediation policies, patch management, and automated offline device alerting.
@@ -23,7 +25,7 @@
 
 ## Architectural Blueprint & System Topology
 
-The platform comprises an ASP.NET Core 8 Web API server, a React 19 SPA management console, native background agents running as daemons, desktop screen-capture engines, and an Avalonia UI tray application.
+The platform comprises an ASP.NET Core 10 Web API server, a React 19 SPA management console, native background agents running as daemons, desktop screen-capture engines, and an Avalonia UI tray application.
 
 ```mermaid
 flowchart TD
@@ -33,7 +35,7 @@ flowchart TD
     end
 
     subgraph ServerTier ["Server & Orchestration Tier"]
-        API["ASP.NET Core 8 Web API\n[40 REST Controllers]"]
+        API["ASP.NET Core 10 Web API\n[40 REST Controllers]"]
         AgentHub["SignalR: /hubs/service\n(MessagePack Protocol)"]
         ViewerHub["SignalR: /hubs/viewer\n(WebRTC Signaling)"]
         DesktopHub["SignalR: /hubs/desktop\n(Frame & Input Relay)"]
@@ -82,7 +84,7 @@ flowchart TD
 
 ## Detailed Subsystem & Project Breakdown
 
-### 1. [`Server`](file:///Users/samflynn/Documents/zepwire/Server) — ASP.NET Core 8 Backend
+### 1. [`Server`](file:///Users/samflynn/Documents/zepwire/Server) — ASP.NET Core 10 Backend
 
 The server is the central nervous system of Zepwire. It handles authentication, REST management APIs, real-time SignalR hubs, data persistence, and background automation loops.
 
@@ -110,7 +112,7 @@ The server is the central nervous system of Zepwire. It handles authentication, 
 
 ### 2. [`Shared`](file:///Users/samflynn/Documents/zepwire/Shared) — Core Domain Entities & Abstractions
 
-A target-agnostic shared library (.NET 8) referenced by Server, Agent, and Desktop projects:
+A target-agnostic shared library (.NET 10) referenced by Server, Agent, and Desktop projects:
 
 - **Entity Models**: 28 EF Core POCO entities including [`Device.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Entities/Device.cs) (50+ telemetry attributes), [`Organization.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Entities/Organization.cs), [`ZepwireUser.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Entities/ZepwireUser.cs), [`SavedScript.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Entities/SavedScript.cs), [`ScriptSchedule.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Entities/ScriptSchedule.cs), [`Alert.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Entities/Alert.cs), [`RemediationPolicy.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Entities/RemediationPolicy.cs), and [`WebhookEndpoint.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Entities/WebhookEndpoint.cs).
 - **Client Hub Interfaces**: [`IAgentHubClient.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Interfaces/IAgentHubClient.cs), [`IViewerHubClient.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Interfaces/IViewerHubClient.cs), and [`IDesktopHubClient.cs`](file:///Users/samflynn/Documents/zepwire/Shared/Interfaces/IDesktopHubClient.cs) enforce contract consistency across both client and server SignalR implementations.
@@ -176,7 +178,7 @@ The frontend is a modern single-page application built with Vite 8, React 19, Ta
 - **Windows**: WiX-based MSI installer generation ([`Setup/Product.wxs`](file:///Users/samflynn/Documents/zepwire/Setup/Product.wxs), [`Setup/AgentProduct.wxs`](file:///Users/samflynn/Documents/zepwire/Setup/AgentProduct.wxs), [`build-msi.ps1`](file:///Users/samflynn/Documents/zepwire/build-msi.ps1)).
 - **macOS**: Comprehensive shell automation ([`build-macos-pkg.sh`](file:///Users/samflynn/Documents/zepwire/build-macos-pkg.sh)) producing signed `.pkg` and `.dmg` installers for both Apple Silicon (`arm64`) and Intel (`x86_64`), configuring `/Library/LaunchDaemons` for the system agent and `/Library/LaunchAgents` for the user tray.
 - **Linux**: Systemd bash script ([`Setup/install-linux.sh`](file:///Users/samflynn/Documents/zepwire/Setup/install-linux.sh)) and Debian package builder ([`build-deb.ps1`](file:///Users/samflynn/Documents/zepwire/build-deb.ps1)).
-- **Docker Compose**: Production multi-container topology ([`docker-compose/docker-compose.yml`](file:///Users/samflynn/Documents/zepwire/docker-compose/docker-compose.yml)) staging ASP.NET Core 8 with PostgreSQL 15 and Redis 7 on an isolated bridge network.
+- **Docker Compose**: Production multi-container topology ([`docker-compose/docker-compose.yml`](file:///Users/samflynn/Documents/zepwire/docker-compose/docker-compose.yml)) staging ASP.NET Core 10 (`aspnet:10.0.16-noble`) with PostgreSQL and Redis on an isolated bridge network.
 - **Enterprise Agent Parity Research**: Inclusion of ManageEngine Endpoint Central Mac Agent unpacked references ([`DefaultRemoteOffice_UEMSMacAgent`](file:///Users/samflynn/Documents/zepwire/DefaultRemoteOffice_UEMSMacAgent), [`UEMS_Agent`](file:///Users/samflynn/Documents/zepwire/UEMS_Agent), [`me_plugins`](file:///Users/samflynn/Documents/zepwire/me_plugins), [`uems_pkg`](file:///Users/samflynn/Documents/zepwire/uems_pkg)) demonstrating benchmarking against commercial MDM and agent delivery patterns.
 
 ---
@@ -257,7 +259,7 @@ sequenceDiagram
 |---|---|---|---|
 | **Server Unit Tests** | MSTest / xUnit | [`Server.Tests`](file:///Users/samflynn/Documents/zepwire/Tests/Server.Tests) | Evaluated (`AgentHub`, `DataService`, `LoginController`, RBAC). |
 | **Shared Unit Tests** | MSTest | [`Shared.Tests`](file:///Users/samflynn/Documents/zepwire/Tests/Shared.Tests) | Builds cleanly (`Zepwire.Shared.Tests.dll`). |
-| **Windows Desktop Tests** | MSTest | `Desktop.Win.Tests` | Windows-only (`net8.0-windows`). |
+| **Windows Desktop Tests** | MSTest | `Desktop.Win.Tests` | Windows-only (`net10.0-windows`). |
 | **Frontend Unit Tests** | Vitest 4.1 | [`Zepwire.Web`](file:///Users/samflynn/Documents/zepwire/Zepwire.Web) | **5 passed, 2 failed** (investigated below). |
 
 ### Identified Issues & Code Discrepancies
@@ -287,8 +289,8 @@ sequenceDiagram
 
 #### 3. Agent Multi-Targeting on Non-Windows Hosts
 - **Location**: [`Agent/Agent.csproj`](file:///Users/samflynn/Documents/zepwire/Agent/Agent.csproj#L12)
-- **Observation**: `Agent.csproj` defines `<TargetFrameworks>net8.0;net8.0-windows</TargetFrameworks>`. When compiled on Linux or macOS without specifying the runtime identifier (`-r osx-arm64` or `-r linux-x64`), `dotnet build` attempts to evaluate `net8.0-windows` references (`Desktop.Win.csproj`), failing if Windows Desktop targeting packs are absent.
-- **Remediation**: Build scripts correctly supply `-f net8.0 -r osx-x64` / `-r osx-arm64` (as in [`build-macos-pkg.sh`](file:///Users/samflynn/Documents/zepwire/build-macos-pkg.sh#L88)); developers working directly with CLI should use `-f net8.0 -r <rid>`.
+- **Observation**: `Agent.csproj` defines `<TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>`. When compiled on Linux or macOS without specifying the runtime identifier (`-r osx-arm64` or `-r linux-x64`), `dotnet build` attempts to evaluate `net10.0-windows` references (`Desktop.Win.csproj`), failing if Windows Desktop targeting packs are absent.
+- **Remediation**: Build scripts correctly supply `-f net10.0 -r osx-x64` / `-r osx-arm64` (as in [`build-macos-pkg.sh`](file:///Users/samflynn/Documents/zepwire/build-macos-pkg.sh#L88)); developers working directly with CLI should use `-f net10.0 -r <rid>`. Windows publishes require `-f net10.0-windows`.
 
 ---
 
@@ -306,7 +308,7 @@ flowchart LR
    - Clean up [`Shared/Shared.csproj`](file:///Users/samflynn/Documents/zepwire/Shared/Shared.csproj): remove `<AssemblyName></AssemblyName>` and inherit version from `Directory.Build.props`.
    - Ensure consistent `<Platforms>` across all test and library projects.
 3. **CI/CD Build Matrix Enhancement**:
-   - Establish a GitHub Actions matrix testing `net8.0` on `ubuntu-latest`, `macos-latest`, and `windows-latest` to catch platform-specific target framework regressions automatically.
+   - Establish a GitHub Actions matrix testing `net10.0` on `ubuntu-latest`, `macos-latest`, and `windows-latest` to catch platform-specific target framework regressions automatically.
 4. **Linux Wayland Modernization**:
    - Expand [`Desktop.Linux`](file:///Users/samflynn/Documents/zepwire/Desktop.Linux) beyond X11 to support Wayland desktop capture via `PipeWire` and `xdg-desktop-portal`, matching modern Ubuntu/Fedora default display servers.
 5. **Session Recording Encryption**:

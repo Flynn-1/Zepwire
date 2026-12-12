@@ -77,4 +77,9 @@ docker compose up -d
 
 ## License
 
-Zepwire is proprietary commercial software. All rights reserved. See the `LICENSE` file for terms.
+Zepwire is proprietary commercial software, offered in two deployment models under a single license with two schedules (see `LICENSE`):
+
+- **Cloud (Schedule A)** — hosted by Zepwire; multi-tenant SaaS billed per device/user. Customers get access only; updates roll out automatically.
+- **On-Premise (Schedule B)** — self-hosted by the customer under a signed license key (edition, expiry, device/user caps) with a 30-day offline grace period; billed annually, updates and support while the subscription is active.
+
+All rights reserved. No copying, modification, derivative works, or third-party hosting without a valid subscription or written agreement.

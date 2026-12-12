@@ -3,13 +3,24 @@ ZEPWIRE PROPRIETARY SOFTWARE LICENSE
 Copyright (c) 2026 Flynn-1. All rights reserved.
 
 This software and associated documentation files (the "Software") are
-proprietary and confidential. No part of the Software may be used,
-copied, modified, distributed, published, sublicensed, sold, or
-otherwise transferred, in whole or in part, except as expressly
-permitted under a written agreement with the copyright holder or
-under a valid Zepwire subscription.
+proprietary and confidential. Zepwire is offered under two deployment
+models, each governed by this Master License and the applicable
+schedule:
 
-Without a valid subscription or written agreement, you may not:
+  * Schedule A - Cloud Subscription: the Software is hosted by the
+    Licensor and accessed by the Customer over a network.
+  * Schedule B - On-Premise License: the Software is installed and
+    operated by the Customer on infrastructure under its control.
+
+1. MASTER TERMS
+
+1.1 No part of the Software may be used, copied, modified,
+distributed, published, sublicensed, sold, or otherwise transferred,
+in whole or in part, except as expressly permitted under this
+License, the applicable schedule, or a written agreement with the
+Licensor.
+
+1.2 Without a valid subscription or written agreement, you may not:
 
   * use the Software to provide a hosted, managed, or SaaS service
     to any third party;
@@ -18,10 +29,67 @@ Without a valid subscription or written agreement, you may not:
     except to the extent such restriction is prohibited by law;
   * remove or alter any copyright, trademark, or proprietary notices.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+1.3 The Software is provided "AS IS", WITHOUT WARRANTY OF ANY KIND,
 EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
 MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
 NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE
 FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN ACTION OF
 CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+2. SCHEDULE A - CLOUD SUBSCRIPTION
+
+2.1 The Licensor hosts and operates the Software. The Customer is
+granted a non-exclusive, non-transferable right to access the
+Software during the subscription term, solely for the Customer's
+internal business operations.
+
+2.2 The Customer receives no right to copy, download (other than
+endpoint agents provided for installation on managed devices),
+modify, or redistribute the Software.
+
+2.3 Access is governed by the Licensor's Terms of Service, Data
+Processing Agreement, and service levels in effect at the time of
+subscription. The Licensor may update, patch, and modify the hosted
+Software at any time.
+
+2.4 Fees are billed per managed device and/or per user, monthly or
+annually, as set out in the applicable order form. Access is
+suspended or terminated upon non-payment or expiry.
+
+3. SCHEDULE B - ON-PREMISE LICENSE
+
+3.1 The Licensor grants the Customer a non-exclusive,
+non-transferable license to install and operate the Software on
+infrastructure under the Customer's control, solely for the
+Customer's internal business operations, subject to the limits in
+the signed license key issued by the Licensor (edition, expiry
+date, maximum managed devices, and maximum users).
+
+3.2 The Customer may make one copy of the Software for backup
+purposes. The Customer may not host the Software for, or provide
+access to, any third party, and may not operate a multi-tenant
+service for third parties under this schedule.
+
+3.3 The license key is cryptographically signed by the Licensor.
+The Software verifies the signature and enforces the stated limits
+at startup, at agent enrollment, and at user sign-in. The Software
+includes an offline grace period of thirty (30) days after key
+expiry, during which it continues to operate without network
+validation; after the grace period, operation is restricted until
+a valid key is installed.
+
+3.4 Fees are billed annually per managed device and/or per user, as
+set out in the applicable order form. Updates, patches, and support
+are provided only while the subscription is active. Upon expiry,
+the Customer must renew or uninstall the Software.
+
+4. GENERAL
+
+4.1 This License does not transfer any ownership rights in the
+Software. All rights not expressly granted are reserved by the
+Licensor.
+
+4.2 Breach of this License terminates the rights granted under the
+applicable schedule immediately, without prejudice to any other
+remedies.

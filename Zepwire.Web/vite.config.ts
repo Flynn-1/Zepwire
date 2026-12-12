@@ -23,7 +23,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, '../Server/wwwroot'),
     emptyOutDir: false,
-    copyPublicDir: false,
+    copyPublicDir: true,
     chunkSizeWarningLimit: 1600,
     rollupOptions: {
       input: {

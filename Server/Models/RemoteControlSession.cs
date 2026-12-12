@@ -87,6 +87,27 @@ public class RemoteControlSession : IDisposable
     public string? StreamOwnerUrl { get; internal set; }
 
     /// <summary>
+    /// Relay assigned to carry this session's media stream, chosen by
+    /// lowest-latency scoring. Null when no relay is in use (direct
+    /// server streaming fallback).
+    /// </summary>
+    public string? RelayId { get; internal set; }
+    public string? RelayUrl { get; internal set; }
+
+    /// <summary>
+    /// Desktop's RSA public key (PEM) for end-to-end media encryption.
+    /// Null until the desktop registers it.
+    /// </summary>
+    public string? DesktopPublicKeyPem { get; internal set; }
+
+    /// <summary>
+    /// Viewer-measured relay round-trip times (relay URL -> milliseconds),
+    /// reported at join time for lowest-latency relay selection. Transient:
+    /// not persisted to the distributed cache.
+    /// </summary>
+    internal Dictionary<string, long> ViewerRelayRtts { get; set; } = new();
+
+    /// <summary>
     /// Invoked after mutations so the session cache can write the updated
     /// snapshot to the distributed cache. Set by the cache; null when the
     /// session is not tracked.
@@ -155,6 +176,9 @@ public class RemoteControlSession : IDisposable
         clone.IsReady = false;
         clone.StreamOwnerInstanceId = null;
         clone.StreamOwnerUrl = null;
+        clone.RelayId = null;
+        clone.RelayUrl = null;
+        clone.DesktopPublicKeyPem = null;
         clone.ChangedCallback = null;
         clone.ReadyPoller = null;
         clone._sessionReadyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -295,6 +319,9 @@ public class RemoteControlSession : IDisposable
         NotifyUserOnStart = NotifyUserOnStart,
         OrganizationId = OrganizationId,
         OrganizationName = OrganizationName,
+        DesktopPublicKeyPem = DesktopPublicKeyPem,
+        RelayId = RelayId,
+        RelayUrl = RelayUrl,
         RequesterName = RequesterName,
         RequesterUserName = RequesterUserName,
         RequireConsent = RequireConsent,
@@ -320,7 +347,10 @@ public class RemoteControlSession : IDisposable
             AttendedSessionId = dto.AttendedSessionId,
             Created = dto.Created,
             DesktopConnectionId = dto.DesktopConnectionId,
+            DesktopPublicKeyPem = dto.DesktopPublicKeyPem,
             DeviceId = dto.DeviceId,
+            RelayId = dto.RelayId,
+            RelayUrl = dto.RelayUrl,
             LastStateChange = dto.LastStateChange,
             MachineName = dto.MachineName,
             Mode = dto.Mode,
@@ -374,7 +404,10 @@ public class RemoteControlSessionDto
     public string AttendedSessionId { get; set; } = string.Empty;
     public DateTimeOffset Created { get; set; }
     public string DesktopConnectionId { get; set; } = string.Empty;
+    public string? DesktopPublicKeyPem { get; set; }
     public string DeviceId { get; set; } = string.Empty;
+    public string? RelayId { get; set; }
+    public string? RelayUrl { get; set; }
     public bool IsReady { get; set; }
     public DateTimeOffset LastStateChange { get; set; }
     public string MachineName { get; set; } = string.Empty;

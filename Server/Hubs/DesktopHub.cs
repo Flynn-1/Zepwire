@@ -233,6 +233,21 @@ public class DesktopHub : Hub<IDesktopHubClient>
         return allowed;
     }
 
+    /// <summary>
+    /// Registers this desktop's RSA public key (PEM) so the viewer can wrap
+    /// the media encryption key for end-to-end encrypted streaming.
+    /// </summary>
+    public void RegisterDesktopPublicKey(string publicKeyPem)
+    {
+        if (string.IsNullOrWhiteSpace(publicKeyPem))
+        {
+            return;
+        }
+
+        SessionInfo.DesktopPublicKeyPem = publicKeyPem;
+        SessionInfo.NotifyChanged();
+    }
+
     public Task NotifyRequesterUnattendedReady()
     {
         using var scope = _logger.BeginScope(nameof(NotifyRequesterUnattendedReady));

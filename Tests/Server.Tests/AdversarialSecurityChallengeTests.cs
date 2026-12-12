@@ -376,7 +376,10 @@ public class AdversarialSecurityChallengeTests
             expiringTokenServiceMock.Object,
             loggerMock.Object,
             new TenantContext(),
-            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>());
+            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelaySelectionService>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelayTokenMinter>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelayRegistryReader>());
 
         var contextMock = new Mock<HubCallerContext>();
         var items = new Dictionary<object, object?>();

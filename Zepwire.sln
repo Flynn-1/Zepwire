@@ -68,6 +68,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Updater", "Updater\Updater.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Desktop.Mac", "Desktop.Mac\Desktop.Mac.csproj", "{B2848381-B347-4B8A-92DE-61CA9DCADEF3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Relay", "Relay\Relay.csproj", "{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -258,6 +260,18 @@ Global
 		{B2848381-B347-4B8A-92DE-61CA9DCADEF3}.Release|x64.Build.0 = Release|x64
 		{B2848381-B347-4B8A-92DE-61CA9DCADEF3}.Release|x86.ActiveCfg = Release|Any CPU
 		{B2848381-B347-4B8A-92DE-61CA9DCADEF3}.Release|x86.Build.0 = Release|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Debug|x64.Build.0 = Debug|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Debug|x86.Build.0 = Debug|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Release|x64.ActiveCfg = Release|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Release|x64.Build.0 = Release|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Release|x86.ActiveCfg = Release|Any CPU
+		{AD16CAD6-3559-48E8-8B89-61DA4FDDEB00}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

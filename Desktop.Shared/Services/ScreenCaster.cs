@@ -88,6 +88,7 @@ internal class ScreenCaster : IScreenCaster
         {
             viewer.Name = screenCastRequest.RequesterName;
             viewer.ViewerConnectionId = screenCastRequest.ViewerId;
+            viewer.SetRelayAssignment(screenCastRequest.RelayUrl, screenCastRequest.RelayToken);
 
             var screenBounds = viewer.Capturer.CurrentScreenBounds;
 

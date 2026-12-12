@@ -714,6 +714,12 @@ services.AddSingleton<ISessionRecordingSink, SessionRecordingSink>();
 builder.Services.Configure<Zepwire.Server.Services.Storage.ObjectStorageOptions>(
     builder.Configuration.GetSection(Zepwire.Server.Services.Storage.ObjectStorageOptions.SectionName));
 services.AddSingleton<Zepwire.Server.Services.Storage.IObjectStorage, Zepwire.Server.Services.Storage.SettingsBackedObjectStorage>();
+services.AddSingleton<Zepwire.Server.Services.Relay.IRelayTokenMinter, Zepwire.Server.Services.Relay.RelayTokenMinter>();
+services.AddSingleton<Zepwire.Server.Services.Relay.IRelayRegistryReader>(sp => new Zepwire.Server.Services.Relay.RelayRegistryReader(
+    sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>(),
+    sp.GetRequiredService<ILogger<Zepwire.Server.Services.Relay.RelayRegistryReader>>(),
+    sp.GetService<StackExchange.Redis.IConnectionMultiplexer>()));
+services.AddSingleton<Zepwire.Server.Services.Relay.IRelaySelectionService, Zepwire.Server.Services.Relay.RelaySelectionService>();
 services.AddSingleton<IDesktopStreamCache, DesktopStreamCache>();
 services.AddSingleton<IRemoteControlSessionCache>(sp => new RemoteControlSessionCache(
     sp.GetRequiredService<ISystemTime>(),

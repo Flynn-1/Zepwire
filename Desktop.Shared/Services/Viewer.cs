@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
 using Zepwire.Desktop.Shared.Abstractions;
 using Zepwire.Shared.Models;
 using Microsoft.Extensions.Logging;
@@ -26,6 +28,12 @@ public interface IViewer : IDisposable
 
     void AppendSentFrame(SentFrame sentFrame);
     Task ApplyAutoQuality();
+
+    /// <summary>Assigns a media relay for this viewer's stream (null = server streaming).</summary>
+    void SetRelayAssignment(string? relayUrl, string? relayToken);
+
+    /// <summary>Delivers the viewer's wrapped media encryption key (Base64) for unwrapping.</summary>
+    void SetMediaKey(string wrappedKeyBase64);
     Task CalculateMetrics();
     void IncrementFpsCount();
     Task SendAudioSample(byte[] audioSample);
@@ -58,6 +66,13 @@ public class Viewer : IViewer
     private DateTimeOffset _lastFrameSent = DateTimeOffset.Now;
     private TaskCompletionSource _frameReceiptTcs = new();
     private int _pingFailures;
+
+    // Media relay + end-to-end encryption state (set via SetRelayAssignment).
+    private string? _relayUrl;
+    private string? _relayToken;
+    private RSA? _mediaRsa;
+    private byte[]? _mediaKey;
+    private readonly TaskCompletionSource _mediaKeyReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Viewer(
         string requesterName,
@@ -164,12 +179,143 @@ public class Viewer : IViewer
         await TrySendToViewer(dto, DtoType.CursorChange, ViewerConnectionId);
     }
 
+    public void SetRelayAssignment(string? relayUrl, string? relayToken)
+    {
+        _relayUrl = relayUrl;
+        _relayToken = relayToken;
+    }
+
+    public void SetMediaKey(string wrappedKeyBase64)
+    {
+        try
+        {
+            if (_mediaRsa is null)
+            {
+                return;
+            }
+
+            var wrapped = Convert.FromBase64String(wrappedKeyBase64);
+            _mediaKey = _mediaRsa.Decrypt(wrapped, RSAEncryptionPadding.OaepSHA256);
+            _mediaKeyReady.TrySetResult();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to unwrap media encryption key.");
+        }
+    }
+
     public async Task SendDesktopStream(IAsyncEnumerable<byte[]> stream, Guid streamId)
     {
+        if (!string.IsNullOrWhiteSpace(_relayUrl) && !string.IsNullOrWhiteSpace(_relayToken))
+        {
+            await SendDesktopStreamViaRelayAsync(stream);
+            return;
+        }
+
         if (_desktopHubConnection.Connection is not null)
         {
             await _desktopHubConnection.Connection.SendAsync("SendDesktopStream", stream, streamId);
         }
+    }
+
+    // Streams media frames to the assigned relay over WebSocket. When the
+    // viewer supplies a wrapped encryption key in time, frames are
+    // AES-256-GCM encrypted (0x01 prefix); otherwise they go out plain
+    // (0x00 prefix) so the relay path still works without E2EE.
+    private async Task SendDesktopStreamViaRelayAsync(IAsyncEnumerable<byte[]> stream)
+    {
+        _mediaRsa = RSA.Create(4096);
+        try
+        {
+            var publicKeyPem = _mediaRsa.ExportSubjectPublicKeyInfoPem();
+            if (_desktopHubConnection.Connection is not null)
+            {
+                await _desktopHubConnection.Connection.SendAsync("RegisterDesktopPublicKey", publicKeyPem);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to register media public key; continuing without end-to-end encryption.");
+            _mediaRsa.Dispose();
+            _mediaRsa = null;
+        }
+
+        using var socket = new ClientWebSocket();
+        try
+        {
+            var wsUrl = $"{_relayUrl!.TrimEnd('/')}/ws/{_relayToken}";
+            await socket.ConnectAsync(new Uri(wsUrl), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to connect to media relay {RelayUrl}; falling back to server streaming is not possible mid-session.", _relayUrl);
+            return;
+        }
+
+        // Give the viewer a short window to deliver the wrapped key.
+        if (_mediaRsa is not null)
+        {
+            try
+            {
+                await _mediaKeyReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException)
+            {
+                _logger.LogInformation("No media encryption key received in time; streaming plain frames to relay.");
+            }
+        }
+
+        try
+        {
+            await foreach (var chunk in stream)
+            {
+                if (socket.State != WebSocketState.Open)
+                {
+                    break;
+                }
+
+                var frame = _mediaKey is not null ? EncryptFrame(chunk) : PlainFrame(chunk);
+                await socket.SendAsync(frame, WebSocketMessageType.Binary, true, CancellationToken.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Media relay stream ended with error.");
+        }
+        finally
+        {
+            _mediaRsa?.Dispose();
+            _mediaRsa = null;
+            if (_mediaKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(_mediaKey);
+                _mediaKey = null;
+            }
+        }
+    }
+
+    private byte[] PlainFrame(byte[] chunk)
+    {
+        var frame = new byte[chunk.Length + 1];
+        frame[0] = 0x00;
+        chunk.CopyTo(frame, 1);
+        return frame;
+    }
+
+    private byte[] EncryptFrame(byte[] chunk)
+    {
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var cipher = new byte[chunk.Length];
+        var tag = new byte[16];
+        using var aes = new AesGcm(_mediaKey!, 16);
+        aes.Encrypt(nonce, chunk, cipher, tag);
+
+        var frame = new byte[1 + 12 + cipher.Length + 16];
+        frame[0] = 0x01;
+        nonce.CopyTo(frame, 1);
+        cipher.CopyTo(frame, 13);
+        tag.CopyTo(frame, 13 + cipher.Length);
+        return frame;
     }
 
     public async Task SendFile(

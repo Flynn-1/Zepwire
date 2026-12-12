@@ -26,4 +26,19 @@ public interface IDesktopHubClient
     Task ViewerDisconnected(string viewerId);
 
     Task LaunchDiagnosticTool(string toolName, bool asSystem = true);
+
+    /// <summary>
+    /// The core assigned a media relay for this session. Connect the media
+    /// stream to the relay WebSocket at <paramref name="relayUrl"/> using
+    /// the single-use <paramref name="token"/> instead of streaming through
+    /// the server.
+    /// </summary>
+    Task RelayAssigned(string relayUrl, string token);
+
+    /// <summary>
+    /// The viewer wrapped its media encryption key for this desktop
+    /// (Base64). Unwrap with the session private key to enable encrypted
+    /// media frames.
+    /// </summary>
+    Task MediaKeyWrapped(string wrappedKeyBase64);
 }

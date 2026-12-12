@@ -30,6 +30,9 @@ public class ViewerHub : Hub<IViewerHubClient>
     private readonly IExpiringTokenService _expiringTokenService;
     private readonly ITenantContext _tenantContext;
     private readonly IServerInstanceInfo _instanceInfo;
+    private readonly Zepwire.Server.Services.Relay.IRelaySelectionService _relaySelection;
+    private readonly Zepwire.Server.Services.Relay.IRelayTokenMinter _relayTokens;
+    private readonly Zepwire.Server.Services.Relay.IRelayRegistryReader _relayRegistry;
 
     public ViewerHub(
         IRemoteControlSessionCache desktopSessionCache,
@@ -42,7 +45,10 @@ public class ViewerHub : Hub<IViewerHubClient>
         IExpiringTokenService expiringTokenService,
         ILogger<ViewerHub> logger,
         ITenantContext tenantContext,
-        IServerInstanceInfo instanceInfo)
+        IServerInstanceInfo instanceInfo,
+        Zepwire.Server.Services.Relay.IRelaySelectionService relaySelection,
+        Zepwire.Server.Services.Relay.IRelayTokenMinter relayTokens,
+        Zepwire.Server.Services.Relay.IRelayRegistryReader relayRegistry)
     {
         _desktopSessionCache = desktopSessionCache;
         _streamCache = streamCache;
@@ -55,6 +61,57 @@ public class ViewerHub : Hub<IViewerHubClient>
         _logger = logger;
         _tenantContext = tenantContext;
         _instanceInfo = instanceInfo;
+        _relaySelection = relaySelection;
+        _relayTokens = relayTokens;
+        _relayRegistry = relayRegistry;
+    }
+
+    /// <summary>
+    /// Returns the base URLs of currently registered media relays so the
+    /// viewer can measure round-trip latency to each before joining.
+    /// Empty when no relays are configured (direct streaming fallback).
+    /// </summary>
+    public async Task<string[]> GetRelayCandidates()
+    {
+        if (!_relayTokens.IsEnabled)
+        {
+            return [];
+        }
+
+        var relays = await _relayRegistry.GetRelaysAsync();
+        return relays.Where(r => !r.Draining).Select(r => r.Url).ToArray();
+    }
+
+    /// <summary>Stores viewer-measured relay latencies for selection at join time.</summary>
+    public void ReportRelayLatencies(string sessionId, Dictionary<string, long> rttByRelayUrl)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId) || rttByRelayUrl is null || rttByRelayUrl.Count == 0)
+        {
+            return;
+        }
+
+        if (_desktopSessionCache.TryGetValue(sessionId, out var session))
+        {
+            session.ViewerRelayRtts = new Dictionary<string, long>(rttByRelayUrl);
+        }
+    }
+
+    /// <summary>
+    /// Forwards the viewer's wrapped media encryption key to the desktop
+    /// endpoint so it can unwrap the session key and encrypt media frames.
+    /// </summary>
+    public async Task SendWrappedMediaKey(string sessionId, string wrappedKeyBase64)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(wrappedKeyBase64))
+        {
+            return;
+        }
+
+        if (_desktopSessionCache.TryGetValue(sessionId, out var session) &&
+            !string.IsNullOrWhiteSpace(session.DesktopConnectionId))
+        {
+            await _desktopHub.Clients.Client(session.DesktopConnectionId).MediaKeyWrapped(wrappedKeyBase64);
+        }
     }
 
     /// <summary>
@@ -952,6 +1009,30 @@ public class ViewerHub : Hub<IViewerHubClient>
 
         _logger.LogInformation("{msg}", logMessage);
 
+        // Media relay assignment: pick the lowest-latency relay from the
+        // viewer's measurements plus live load. When a relay is assigned,
+        // the desktop streams to it directly and the viewer is told where
+        // to connect; otherwise the legacy server-streaming path is used.
+        string? relayUrl = null;
+        string? viewerRelayToken = null;
+        if (_relayTokens.IsEnabled)
+        {
+            var bestRelay = _relaySelection.SelectBest(SessionInfo.ViewerRelayRtts);
+            if (bestRelay is not null)
+            {
+                relayUrl = bestRelay.Url;
+                SessionInfo.RelayId = bestRelay.Id;
+                SessionInfo.RelayUrl = bestRelay.Url;
+                SessionInfo.NotifyChanged();
+
+                var desktopToken = _relayTokens.Mint(sessionId, "desktop", TimeSpan.FromMinutes(5));
+                viewerRelayToken = _relayTokens.Mint(sessionId, "viewer", TimeSpan.FromMinutes(5));
+                await _desktopHub.Clients
+                    .Client(SessionInfo.DesktopConnectionId)
+                    .RelayAssigned(bestRelay.Url, desktopToken);
+            }
+        }
+
         if (SessionInfo.Mode == RemoteControlMode.Unattended)
         {
             if (SessionInfo.RequireConsent)
@@ -993,7 +1074,12 @@ public class ViewerHub : Hub<IViewerHubClient>
                     SessionInfo.StreamId);
         }
 
-        return Result.Ok();
+        return new Result(true)
+        {
+            RelayUrl = relayUrl,
+            RelayToken = viewerRelayToken,
+            MediaPublicKeyPem = SessionInfo.DesktopPublicKeyPem
+        };
     }
 
     public async Task StoreSessionRecording(IAsyncEnumerable<byte[]> webmStream)

@@ -146,7 +146,10 @@ public class AdversarialChallengeTests
             _expiringTokenServiceMock.Object,
             _viewerLoggerMock.Object,
             new TenantContext(),
-            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>());
+            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelaySelectionService>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelayTokenMinter>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelayRegistryReader>());
 
         _viewerContextMock = new Mock<HubCallerContext>();
         _viewerItems = new Dictionary<object, object?>();

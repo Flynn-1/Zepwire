@@ -98,7 +98,10 @@ public class HubTenantScopingTests
             new Mock<IExpiringTokenService>().Object,
             fixture.LoggerMock.Object,
             fixture.TenantContext,
-            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>());
+            Mock.Of<Zepwire.Server.Services.IServerInstanceInfo>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelaySelectionService>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelayTokenMinter>(),
+            Mock.Of<Zepwire.Server.Services.Relay.IRelayRegistryReader>());
 
         var contextMock = new Mock<HubCallerContext>();
         contextMock.Setup(c => c.Items).Returns(fixture.Items);

@@ -576,7 +576,16 @@ public class LoginController : ControllerBase
 
             if (user.TwoFactorEnabled)
             {
-                return BadRequest("Two-factor authentication is already enabled. Disable or reset it before viewing setup secrets.");
+                // Report enabled status without exposing setup secrets. The
+                // settings UI uses this to render the enabled state instead
+                // of treating the already-enabled case as a fetch failure.
+                return Ok(new
+                {
+                    Enabled = true,
+                    SharedKey = string.Empty,
+                    AuthenticatorUri = string.Empty,
+                    QrCodeDataUri = string.Empty
+                });
             }
 
             var unformattedKey = await _signInManager.UserManager.GetAuthenticatorKeyAsync(user);

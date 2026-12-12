@@ -10,6 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('zepwireIcon.ico')">zepwireIcon.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <PlatformTarget>x64</PlatformTarget>
     <Platforms>AnyCPU;x64</Platforms>
@@ -22,13 +23,18 @@
     <Copy SourceFiles="@(DesktopFiles)" DestinationFolder="$(MSBuildProjectDirectory)\..\Agent\bin\$(Configuration)\net10.0-windows\Desktop\%(RecursiveDir)" Condition="Exists('$(MSBuildProjectDirectory)\..\Desktop.Win\bin\$(Configuration)\net10.0-windows')" />
     
     <PropertyGroup>
+      <!-- Prefer self-contained publish output (release.yml / build-msi.ps1 / Utilities\Publish.ps1 layouts) -->
       <AgentPublishDir>$(MSBuildProjectDirectory)\..\Agent\bin\$(Configuration)\net10.0-windows\win-x64\publish</AgentPublishDir>
+      <AgentPublishDirX64>$(MSBuildProjectDirectory)\..\Agent\bin\x64\$(Configuration)\net10.0-windows\win-x64\publish</AgentPublishDirX64>
       <AgentBuildDir>$(MSBuildProjectDirectory)\..\Agent\bin\$(Configuration)\net10.0-windows</AgentBuildDir>
-      <AgentSourceDir Condition="Exists('$(AgentPublishDir)')">$(AgentPublishDir)</AgentSourceDir>
-      <AgentSourceDir Condition="!Exists('$(AgentPublishDir)') AND Exists('$(AgentBuildDir)')">$(AgentBuildDir)</AgentSourceDir>
-      <AgentSourceDir Condition="!Exists('$(AgentPublishDir)') AND !Exists('$(AgentBuildDir)')">$(AgentBuildDir)</AgentSourceDir>
+      <AgentSourceDir Condition="Exists('$(AgentPublishDir)\coreclr.dll')">$(AgentPublishDir)</AgentSourceDir>
+      <AgentSourceDir Condition="'$(AgentSourceDir)' == '' AND Exists('$(AgentPublishDirX64)\coreclr.dll')">$(AgentPublishDirX64)</AgentSourceDir>
+      <AgentSourceDir Condition="'$(AgentSourceDir)' == '' AND Exists('$(AgentPublishDir)')">$(AgentPublishDir)</AgentSourceDir>
+      <AgentSourceDir Condition="'$(AgentSourceDir)' == '' AND Exists('$(AgentBuildDir)')">$(AgentBuildDir)</AgentSourceDir>
+      <AgentSourceDir Condition="'$(AgentSourceDir)' == ''">$(AgentBuildDir)</AgentSourceDir>
     </PropertyGroup>
     <MakeDir Directories="$(AgentSourceDir)" />
+    <Warning Condition="!Exists('$(AgentSourceDir)\coreclr.dll')" Text="Setup payload source '$(AgentSourceDir)' has no coreclr.dll — it is framework-dependent and will require a .NET 10 runtime on target machines. Publish Agent self-contained first (e.g. dotnet publish Agent -r win-x64 --self-contained true)." />
 
     <ZipDirectory SourceDirectory="$(AgentSourceDir)" DestinationFile="$(MSBuildProjectDirectory)\AgentPayload.zip" Overwrite="true" />
   </Target>

@@ -28,6 +28,7 @@ public class ViewerHub : Hub<IViewerHubClient>
     private readonly IDesktopStreamCache _streamCache;
     private readonly IAgentHubSessionCache _agentSessionCache;
     private readonly IExpiringTokenService _expiringTokenService;
+    private readonly ITenantContext _tenantContext;
 
     public ViewerHub(
         IRemoteControlSessionCache desktopSessionCache,
@@ -38,7 +39,8 @@ public class ViewerHub : Hub<IViewerHubClient>
         IDataService dataService,
         IAgentHubSessionCache agentSessionCache,
         IExpiringTokenService expiringTokenService,
-        ILogger<ViewerHub> logger)
+        ILogger<ViewerHub> logger,
+        ITenantContext tenantContext)
     {
         _desktopSessionCache = desktopSessionCache;
         _streamCache = streamCache;
@@ -49,6 +51,77 @@ public class ViewerHub : Hub<IViewerHubClient>
         _agentSessionCache = agentSessionCache;
         _expiringTokenService = expiringTokenService;
         _logger = logger;
+        _tenantContext = tenantContext;
+    }
+
+    // FU4: SignalR hub instances are transient per invocation, so an
+    // AsyncLocal scope set in OnConnectedAsync does not reliably persist to
+    // later invocations on the same connection. Instead the resolved tenant
+    // is cached in Context.Items (the same per-connection store SessionInfo
+    // uses) and re-applied via BeginScope at the start of each hub method.
+    private const string TenantResolutionItemKey = "TenantResolution";
+
+    // Resolves (and caches in Context.Items) the tenant for this connection.
+    // Returns null for unauthenticated callers. On resolution failure or an
+    // unresolvable user the connection is aborted (fail-closed, mirroring
+    // TenantContextMiddleware's 403) and an Unresolvable resolution returned.
+    private async Task<TenantResolution?> ResolveTenantAsync()
+    {
+        if (Context.User?.Identity?.IsAuthenticated != true)
+        {
+            return null;
+        }
+
+        if (Context.Items.TryGetValue(TenantResolutionItemKey, out var cached) && cached is TenantResolution cachedResolution)
+        {
+            return cachedResolution;
+        }
+
+        var httpContext = Context.GetHttpContext();
+        string? orgHeader = null;
+        if (httpContext != null &&
+            httpContext.Request.Headers.TryGetValue("X-OrganizationId", out var header) &&
+            !string.IsNullOrWhiteSpace(header))
+        {
+            orgHeader = header.ToString();
+        }
+
+        TenantResolution resolution;
+        try
+        {
+            resolution = await TenantResolver.ResolveAsync(Context.User, orgHeader, _dataService);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ViewerHub: failed to resolve tenant for user {UserName}; rejecting invocation.", Context.User.Identity?.Name);
+            Context.Abort();
+            return new TenantResolution(TenantResolutionKind.Unresolvable, null);
+        }
+
+        Context.Items[TenantResolutionItemKey] = resolution;
+
+        if (resolution.Kind == TenantResolutionKind.Unresolvable)
+        {
+            _logger.LogWarning("ViewerHub: authenticated user {UserName} could not be resolved to an organization; aborting connection.", Context.User.Identity?.Name);
+            Context.Abort();
+        }
+
+        return resolution;
+    }
+
+    // Applies the resolved tenant scope. This MUST be called synchronously in
+    // the caller's own async flow (not inside an awaited callee): an AsyncLocal
+    // set inside an awaited method does not flow back to the caller's
+    // continuation, whose ExecutionContext was captured at the await point.
+    // Usage per hub method: using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
+    private IDisposable? BeginTenantScope(TenantResolution? resolution)
+    {
+        if (resolution == null || resolution.Value.Kind != TenantResolutionKind.Scoped)
+        {
+            return null;
+        }
+
+        return _tenantContext.BeginScope(resolution.Value.OrganizationId);
     }
 
     private async Task<bool> CallerHasPermissionAsync(string permissionId)
@@ -149,6 +222,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task<Result> ChangeWindowsSession(int targetWindowsSession)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         try
         {
             if (string.IsNullOrWhiteSpace(SessionInfo?.DeviceId) || !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
@@ -193,6 +267,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task ExecuteCommandOnAgent(string deviceId, ScriptingShell shell, string command, bool runAsSystem = true)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         if (string.IsNullOrWhiteSpace(userId) || Context.User?.Identity?.IsAuthenticated != true)
         {
@@ -273,6 +348,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task JoinTerminalSession(string deviceId)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (string.IsNullOrWhiteSpace(deviceId))
         {
             return;
@@ -292,6 +368,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task LeaveTerminalSession(string deviceId)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (string.IsNullOrWhiteSpace(deviceId))
         {
             return;
@@ -305,6 +382,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task StartInteractiveTerminal(string deviceId, string shellMode)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (!await CallerHasAccessToDeviceAsync(deviceId))
         {
             _logger.LogWarning("StartInteractiveTerminal rejected: unauthorized caller for device {deviceId}.", deviceId);
@@ -348,6 +426,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task StopInteractiveTerminal(string deviceId, string sessionId)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (!await CallerHasAccessToDeviceAsync(deviceId)) return;
 
         if (ActiveTerminalSessions.TryGetValue(Context.ConnectionId, out var sessions))
@@ -363,6 +442,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task SendTerminalInput(string deviceId, string sessionId, string base64Data)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (!await CallerHasAccessToDeviceAsync(deviceId) || !await CallerHasPermissionAsync("remote-control:terminal"))
         {
             await Clients.Client(Context.ConnectionId).TerminalDataReceived("ERROR: Access denied.\r\n");
@@ -377,6 +457,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task ResizeTerminal(string deviceId, string sessionId, int cols, int rows)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (!await CallerHasAccessToDeviceAsync(deviceId)) return;
 
         if (_agentSessionCache.TryGetConnectionId(deviceId, out var connectionId))
@@ -385,6 +466,10 @@ public class ViewerHub : Hub<IViewerHubClient>
         }
     }
 
+    // NOTE (FU4): GetDesktopStream is intentionally not tenant-scoped. It is
+    // a streaming iterator over an in-memory stream cache (no EF queries),
+    // and access was already gated by SendScreenCastRequestToDevice's
+    // CallerHasAccessToDeviceAsync check when the session was joined.
     public async IAsyncEnumerable<byte[]> GetDesktopStream()
     {
         var sessionResult = await _streamCache.WaitForStreamSession(
@@ -425,6 +510,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task<RemoteControlViewerOptions> GetViewerOptions()
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (Context.User?.Identity?.IsAuthenticated != true ||
             string.IsNullOrWhiteSpace(SessionInfo.DeviceId) ||
             !SessionInfo.ViewerList.Contains(Context.ConnectionId))
@@ -464,6 +550,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task<Result> LaunchDiagnosticTool(string toolName, bool asSystem = false)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         try
         {
             if (string.IsNullOrWhiteSpace(SessionInfo?.DeviceId) || !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
@@ -557,6 +644,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task<Result> RebootDevice()
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         try
         {
             if (string.IsNullOrWhiteSpace(SessionInfo?.DeviceId) || !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
@@ -603,6 +691,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task InvokeCtrlAltDel()
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         try
         {
             if (string.IsNullOrWhiteSpace(SessionInfo?.DeviceId) || !await CallerHasAccessToDeviceAsync(SessionInfo.DeviceId))
@@ -640,6 +729,22 @@ public class ViewerHub : Hub<IViewerHubClient>
             _logger.LogWarning("Rejecting ViewerHub connection {ConnectionId} with untrusted Origin.", Context.ConnectionId);
             Context.Abort();
             return;
+        }
+
+        // FU4 fail-closed parity with TenantContextMiddleware: an
+        // authenticated user who cannot be resolved to an organization is
+        // aborted at connect time. The resolved tenant is cached in
+        // Context.Items and re-applied per invocation (see ResolveTenantAsync).
+        // DesktopHub/AgentHub intentionally stay unscoped: they are
+        // device-token authenticated (no user) and enforce per-device org
+        // checks (DeviceTokenValidation / CallerHasAccessToDeviceAsync).
+        if (Context.User?.Identity?.IsAuthenticated == true)
+        {
+            var resolution = await ResolveTenantAsync();
+            if (resolution is { Kind: TenantResolutionKind.Unresolvable })
+            {
+                return;
+            }
         }
 
         await base.OnConnectedAsync();
@@ -737,6 +842,8 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public Task SendDtoToClient(byte[] dtoWrapper)
     {
+        // No EF queries on this path (pure relay to the desktop hub), so no
+        // tenant scope is needed; see GetDesktopStream note.
         if (string.IsNullOrWhiteSpace(SessionInfo.DesktopConnectionId) || SessionInfo.ViewOnly)
         {
             return Task.CompletedTask;
@@ -748,6 +855,7 @@ public class ViewerHub : Hub<IViewerHubClient>
     }
     public async Task<Result> SendScreenCastRequestToDevice(string sessionId, string accessKey, string requesterName)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (string.IsNullOrWhiteSpace(sessionId))
         {
             return Result.Fail("Session ID cannot be empty.");
@@ -851,6 +959,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task StoreSessionRecording(IAsyncEnumerable<byte[]> webmStream)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         if (Context.User?.Identity?.IsAuthenticated != true ||
             string.IsNullOrWhiteSpace(SessionInfo.DeviceId) ||
             !SessionInfo.ViewerList.Contains(Context.ConnectionId) ||
@@ -876,6 +985,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task SendChat(string deviceId, string message, bool disconnected)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         if (string.IsNullOrWhiteSpace(userId) || !_dataService.DoesUserHaveAccessToDevice(deviceId, userId))
         {
@@ -905,6 +1015,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task<Result> WakeDevice(string deviceId)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         try
         {
             var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
@@ -965,6 +1076,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task<bool> TransferFileFromBrowserToAgent(string deviceId, string transferId, string[] fileIds, string targetDirectory = "")
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         if (string.IsNullOrWhiteSpace(userId))
         {
@@ -1010,6 +1122,7 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     public async Task UninstallAgents(string[] deviceIds)
     {
+        using var tenantScope = BeginTenantScope(await ResolveTenantAsync());
         var userId = Context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         if (string.IsNullOrWhiteSpace(userId) || !await CallerHasPermissionAsync("inventory:uninstall-agent"))
         {

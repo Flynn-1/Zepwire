@@ -34,6 +34,8 @@ export interface RecordingItem {
   technician: string;
   streamUrl: string;
   downloadUrl: string;
+  isLegacy?: boolean;
+  playable?: boolean;
 }
 
 interface RecordingsModalProps {
@@ -133,6 +135,7 @@ export default function RecordingsModal({
   });
 
   const handlePlayVideo = (rec: RecordingItem) => {
+    if (rec.isLegacy || rec.playable === false) return;
     setActiveRecording(rec);
     setIsPlaying(true);
   };
@@ -446,26 +449,37 @@ export default function RecordingsModal({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        onClick={() => handlePlayVideo(rec)}
-                        className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs ${
-                          isCurrentlyPlaying
-                            ? 'bg-violet-600 hover:bg-violet-500 text-white'
-                            : 'bg-violet-500/15 hover:bg-violet-500/25 text-violet-400 border border-violet-500/30'
-                        }`}
-                      >
-                        <Play size={13} className="fill-current" />
-                        <span>{isCurrentlyPlaying ? 'Playing' : 'Play'}</span>
-                      </button>
+                      {rec.isLegacy || rec.playable === false ? (
+                        <span
+                          title="Legacy recording format — playback is no longer supported"
+                          className="px-3 py-1.5 rounded-md text-xs font-medium text-zinc-500 border border-[var(--border)] bg-[var(--bg-surface)] cursor-not-allowed"
+                        >
+                          Legacy
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => handlePlayVideo(rec)}
+                            className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs ${
+                              isCurrentlyPlaying
+                                ? 'bg-violet-600 hover:bg-violet-500 text-white'
+                                : 'bg-violet-500/15 hover:bg-violet-500/25 text-violet-400 border border-violet-500/30'
+                            }`}
+                          >
+                            <Play size={13} className="fill-current" />
+                            <span>{isCurrentlyPlaying ? 'Playing' : 'Play'}</span>
+                          </button>
 
-                      <a
-                        href={rec.downloadUrl}
-                        download
-                        title="Download Decrypted WebM"
-                        className="p-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                      >
-                        <Download size={14} />
-                      </a>
+                          <a
+                            href={rec.downloadUrl}
+                            download
+                            title="Download Decrypted WebM"
+                            className="p-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                          >
+                            <Download size={14} />
+                          </a>
+                        </>
+                      )}
                     </div>
                   </div>
                 );

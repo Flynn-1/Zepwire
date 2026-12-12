@@ -332,6 +332,100 @@ public class LoginController : ControllerBase
         return Ok(new { Message = "Email confirmed successfully. You may now sign in." });
     }
 
+    public class ResendConfirmationRequest
+    {
+        [StringLength(256)]
+        public string Email { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// FU5: resends the confirmation email for an unconfirmed account.
+    /// Always returns the same generic success response (whether the user
+    /// exists, is already confirmed, or the email is blank) so the endpoint
+    /// cannot be used for account enumeration. The email is only sent when
+    /// the user exists and EmailConfirmed is false.
+    /// </summary>
+    [HttpPost("ResendConfirmation")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> ResendConfirmation([FromBody] ResendConfirmationRequest request)
+    {
+        var generic = new { Message = "If an unconfirmed account exists for that email address, a confirmation email has been sent." };
+
+        if (string.IsNullOrWhiteSpace(request?.Email))
+        {
+            return Ok(generic);
+        }
+
+        try
+        {
+            var user = await _signInManager.UserManager.FindByEmailAsync(request.Email.Trim());
+            if (user != null && !user.EmailConfirmed)
+            {
+                await SendEmailConfirmationAsync(user);
+            }
+            else
+            {
+                // Log without leaking existence in the response. Strip CR/LF
+                // from the user-supplied value to prevent log forging.
+                _logger.LogInformation("ResendConfirmation requested for {Email}: no unconfirmed account to email.", request.Email.Trim().Replace("\r", "").Replace("\n", ""));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ResendConfirmation failed for {Email}.", request.Email.Trim().Replace("\r", "").Replace("\n", ""));
+        }
+
+        return Ok(generic);
+    }
+
+    public class AdminConfirmEmailRequest
+    {
+        [StringLength(256)]
+        public string Email { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// FU5: server-admin-only manual email confirmation (same authorization
+    /// pattern as ServerConfigController: GetUserByName + IsServerAdmin).
+    /// Confirms via a freshly generated token, mirroring the invite flow.
+    /// Admin context, so unknown users return 404 (enumeration acceptable).
+    /// </summary>
+    [HttpPost("AdminConfirmEmail")]
+    public async Task<IActionResult> AdminConfirmEmail([FromBody] AdminConfirmEmailRequest request)
+    {
+        var callerResult = await _dataService.GetUserByName($"{HttpContext.User.Identity?.Name}");
+        if (!callerResult.IsSuccess || callerResult.Value == null || !(callerResult.Value.IsServerAdmin || callerResult.Value.IsRootServerAdmin))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "Only a Server Administrator can confirm a user's email address.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request?.Email))
+        {
+            return BadRequest("Email is required.");
+        }
+
+        var user = await _signInManager.UserManager.FindByEmailAsync(request.Email.Trim());
+        if (user == null)
+        {
+            return NotFound("User not found.");
+        }
+
+        if (user.EmailConfirmed)
+        {
+            return Ok(new { Message = "Email is already confirmed." });
+        }
+
+        var token = await _signInManager.UserManager.GenerateEmailConfirmationTokenAsync(user);
+        var result = await _signInManager.UserManager.ConfirmEmailAsync(user, token);
+        if (!result.Succeeded)
+        {
+            return BadRequest("Failed to confirm email address.");
+        }
+
+        _logger.LogInformation("Server admin {Admin} confirmed email for user {Email}.", HttpContext.User.Identity?.Name, user.Email);
+        return Ok(new { Message = "Email confirmed successfully." });
+    }
+
     [HttpGet("ConfirmEmail")]
     [EnableRateLimiting(PolicyNames.Login)]
     public async Task<IActionResult> ConfirmEmailGet(string? email, string? token)

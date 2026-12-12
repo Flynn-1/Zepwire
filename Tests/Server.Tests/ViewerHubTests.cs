@@ -65,7 +65,8 @@ public class ViewerHubTests
             _dataService,
             _agentSessionCacheMock.Object,
             _expiringTokenServiceMock.Object,
-            _loggerMock.Object);
+            _loggerMock.Object,
+            new TenantContext());
 
         _contextMock = new Mock<HubCallerContext>();
         _items = new Dictionary<object, object?>();

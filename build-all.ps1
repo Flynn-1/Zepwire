@@ -14,6 +14,14 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 dotnet build Agent/Agent.csproj -c Release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# Publish Agent self-contained so Setup's payload zip contains the runtime
+# (coreclr.dll); a plain build is framework-dependent and Setup warns/falls back.
+dotnet publish Agent/Agent.csproj -c Release -f net10.0-windows -r win-x64 --self-contained true -p:PublishSingleFile=true
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+dotnet publish Updater/Updater.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 dotnet build Server/Server.csproj -c Release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

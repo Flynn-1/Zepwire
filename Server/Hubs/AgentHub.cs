@@ -186,6 +186,11 @@ public class AgentHub : Hub<IAgentHubClient>
         }
     }
 
+    // FU4: AgentHub is device-token authenticated (no user identity), so no
+    // tenant scope is applied here. Tenancy is enforced per-device: the
+    // ServerVerificationToken check below binds the connection to a device
+    // (and its OrganizationID), and viewer-initiated calls are gated by
+    // ViewerHub.CallerHasAccessToDeviceAsync / IsAuthorizedCircuitConnection.
     public override async Task OnConnectedAsync()
     {
         // AgentHub uses header/query tokens that browsers cannot set cross-origin;

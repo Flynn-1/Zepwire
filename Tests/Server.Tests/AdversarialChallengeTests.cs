@@ -144,7 +144,8 @@ public class AdversarialChallengeTests
             _dataService,
             _agentSessionCacheMock.Object,
             _expiringTokenServiceMock.Object,
-            _viewerLoggerMock.Object);
+            _viewerLoggerMock.Object,
+            new TenantContext());
 
         _viewerContextMock = new Mock<HubCallerContext>();
         _viewerItems = new Dictionary<object, object?>();

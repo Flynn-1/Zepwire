@@ -41,10 +41,64 @@ a.squircle {
 @supports (corner-shape: squircle) {
   button,
   [role="button"],
+  input,
+  select,
+  textarea,
   .btn-primary,
   .btn-secondary,
-  .squircle {
+  .squircle,
+  [class*="rounded-"] {
     corner-shape: squircle;
+  }
+
+  .rounded-full {
+    corner-shape: round;
+  }
+}
+
+/* Concentric corner cascade for nested card-inside-card surfaces:
+   innerRadius = max(0px, outerRadius - outerPad) */
+.concentric-outer {
+  --outer-radius: var(--radius-card);
+  --outer-pad: 8px;
+  border-radius: var(--outer-radius);
+}
+
+.concentric-inner {
+  border-radius: max(0px, calc(var(--outer-radius, var(--radius-card)) - var(--outer-pad, 8px)));
+}
+
+/* ── Diagonal Skeleton Shimmer (Top-Left → Bottom-Right, GPU-composited) ── */
+.skeleton-block {
+  position: relative;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+.skeleton-block::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    color-mix(in srgb, var(--text-primary) 9%, transparent) 50%,
+    transparent 65%
+  );
+  transform: translate3d(-100%, -25%, 0);
+  animation: zepwire-skeleton-sweep 1.45s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes zepwire-skeleton-sweep {
+  0%   { transform: translate3d(-100%, -25%, 0); }
+  100% { transform: translate3d(100%, 25%, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block::after {
+    animation: none;
+    display: none;
   }
 }
 
@@ -80,12 +134,17 @@ a.squircle {
   --color-primary: var(--text-primary);
   --color-muted: var(--text-muted);
 
-  /* Semantic radii conforming to enterprise design system */
+  /* Semantic radii conforming to enterprise design system & concentric squircles */
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
-  --radius-2xl: 1rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 1.125rem;
+  --radius-2xl: 1.5rem;
+
+  --radius-sheet: 24px;
+  --radius-card: 18px;
+  --radius-inner: 10px;
+  --radius-control: 10px;
 
   /* Legacy Zepwire palette retained for backward compatibility */
   --color-zep-bg: #111217;
@@ -391,20 +450,71 @@ body::-webkit-scrollbar,
   height: 0;
 }
 
-/* ── Apple Liquid Glass Floating Chrome ─────────────────────────── */
-.apple-glass-chrome {
-  background-color: color-mix(in srgb, var(--bg-surface) 74%, transparent) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(145%);
-  backdrop-filter: blur(24px) saturate(145%);
-  border-color: color-mix(in srgb, var(--border) 65%, transparent) !important;
+/* ── Liquid Glass Chrome (Functional Layer: Sidebar + Topbar) ─────── */
+/* Note: CSS backdrop-filter cannot reproduce native refraction (--glass-scale)
+   or chromatic aberration (--glass-aberration); these tokens cap blur/saturate
+   and preserve opaque-first legibility per /liquid-glass-design web rules. */
+:root {
+  --glass-frost: 16px;
+  --glass-saturate: 150%;
+  --glass-tint: color-mix(in srgb, var(--accent) 4%, transparent);
+  --glass-tint-fill: color-mix(in srgb, var(--bg-surface) 85%, var(--glass-tint));
+  --glass-bevel: inset 0 1px 0 color-mix(in srgb, #ffffff 42%, transparent);
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+.apple-glass-chrome {
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  box-shadow: var(--glass-bevel), 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .apple-glass-chrome {
+    background-color: var(--glass-tint-fill) !important;
+    -webkit-backdrop-filter: blur(var(--glass-frost)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--glass-frost)) saturate(var(--glass-saturate));
+    border-color: color-mix(in srgb, var(--border) 85%, transparent) !important;
+  }
+}
+
+.apple-glass-chrome button:focus-visible,
+.apple-glass-chrome [role="button"]:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+.portal-ambient-canvas {
+  background-color: var(--bg-app);
+  background-image:
+    radial-gradient(at 10% 14%, color-mix(in srgb, var(--accent) 11%, transparent) 0px, transparent 46%),
+    radial-gradient(at 88% 10%, color-mix(in srgb, var(--ring) 9%, transparent) 0px, transparent 44%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
   .apple-glass-chrome {
     background-color: var(--bg-surface) !important;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     border-color: var(--border) !important;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .apple-glass-chrome {
+    background-color: var(--bg-surface) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-width: 2px !important;
+    border-color: var(--border) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-glass-chrome,
+  .apple-glass-chrome button {
+    transition: none !important;
+    transform: none !important;
   }
 }
 
@@ -563,8 +673,8 @@ body::-webkit-scrollbar,
   background-color: var(--bg-app);
   color: var(--text-primary);
   background-image: 
-    linear-gradient(to right, rgba(128, 128, 128, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(128, 128, 128, 0.05) 1px, transparent 1px);
+    linear-gradient(to right, rgba(128, 128, 128, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(128, 128, 128, 0.12) 1px, transparent 1px);
   background-size: 40px 40px, 40px 40px;
 }
 
@@ -671,11 +781,30 @@ select:focus-visible {
   animation: zep-popover-in-down 150ms var(--ease-out) both;
 }
 
+@keyframes zep-auth-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-auth-step {
+  animation: zep-auth-step-in 180ms var(--ease-out) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .popover-origin-top,
   .popover-origin-bottom,
   .popover-origin-top-right,
   .popover-origin-top-left {
+    animation: zep-popover-fade 100ms ease-out both;
+  }
+
+  .animate-auth-step {
     animation: zep-popover-fade 100ms ease-out both;
   }
 }

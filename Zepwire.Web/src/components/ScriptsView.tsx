@@ -895,13 +895,6 @@ export default function ScriptsView() {
         </div>
 
         <div className="flex items-center gap-3 pb-2">
-          <div className="flex items-center gap-2 px-2.5 h-8 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)]">
-            <span
-              className={`w-2 h-2 rounded-full ${viewerConnectionId ? 'bg-emerald-500' : 'bg-slate-400'}`}
-            />
-            <span>{viewerConnectionId ? 'Relay connected' : 'Relay offline'}</span>
-          </div>
-
           {activeTab === 'saved-scripts' && (
             <Button variant="primary" size="sm" icon={Plus} onClick={handleNewScript} {...createProps}>
               New Script

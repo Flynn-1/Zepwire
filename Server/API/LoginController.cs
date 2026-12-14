@@ -15,6 +15,7 @@ using Zepwire.Server.Models;
 using Zepwire.Server.RateLimiting;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
+using Zepwire.Shared.Models;
 
 namespace Zepwire.Server.API;
 
@@ -75,6 +76,15 @@ public class LoginController : ControllerBase
         [StringLength(256)]
         public string Role { get; set; } = string.Empty;
         public bool IsMsp { get; set; }
+    }
+
+    public class CompleteTwoFactorSetupRequest
+    {
+        [Required]
+        public string SetupToken { get; set; } = string.Empty;
+        [Required]
+        public string Code { get; set; } = string.Empty;
+        public bool RememberDevice { get; set; }
     }
 
     /// <summary>
@@ -566,6 +576,142 @@ public class LoginController : ControllerBase
         return Unauthorized();
     }
 
+    private sealed record PendingTwoFactorSetupPayload(string UserId, string Secret);
+
+    private static string GenerateEphemeralBase32Secret()
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var bytes = RandomNumberGenerator.GetBytes(20);
+        var result = new StringBuilder(32);
+        int buffer = bytes[0];
+        int next = 1;
+        int bitsLeft = 8;
+        while (bitsLeft > 0 || next < bytes.Length)
+        {
+            if (bitsLeft < 5)
+            {
+                if (next < bytes.Length)
+                {
+                    buffer <<= 8;
+                    buffer |= bytes[next++] & 0xff;
+                    bitsLeft += 8;
+                }
+                else
+                {
+                    int pad = 5 - bitsLeft;
+                    buffer <<= pad;
+                    bitsLeft += pad;
+                }
+            }
+            int index = (buffer >> (bitsLeft - 5)) & 0x1f;
+            bitsLeft -= 5;
+            result.Append(alphabet[index]);
+        }
+        return result.ToString();
+    }
+
+    private static byte[] Base32Decode(string base32)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var cleaned = base32.Trim().Replace(" ", string.Empty).Replace("-", string.Empty).ToUpperInvariant();
+        var output = new List<byte>((cleaned.Length * 5) / 8);
+        int buffer = 0;
+        int bitsLeft = 0;
+        foreach (char c in cleaned)
+        {
+            int val = alphabet.IndexOf(c);
+            if (val < 0) continue;
+            buffer = (buffer << 5) | val;
+            bitsLeft += 5;
+            if (bitsLeft >= 8)
+            {
+                output.Add((byte)((buffer >> (bitsLeft - 8)) & 0xff));
+                bitsLeft -= 8;
+            }
+        }
+        return output.ToArray();
+    }
+
+    private static bool ValidateTotpCode(string base32Secret, string code)
+    {
+        if (code.Length != 6 || !int.TryParse(code, out _))
+        {
+            return false;
+        }
+
+        var keyBytes = Base32Decode(base32Secret);
+        if (keyBytes.Length == 0)
+        {
+            return false;
+        }
+
+        var currentStep = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+        var codeBytes = Encoding.ASCII.GetBytes(code);
+
+        for (long offset = -1; offset <= 1; offset++)
+        {
+            var stepBytes = BitConverter.GetBytes(currentStep + offset);
+            if (BitConverter.IsLittleEndian)
+            {
+                Array.Reverse(stepBytes);
+            }
+
+            using var hmac = new HMACSHA1(keyBytes);
+            var hash = hmac.ComputeHash(stepBytes);
+            int pos = hash[^1] & 0x0f;
+            int binary = ((hash[pos] & 0x7f) << 24)
+                | ((hash[pos + 1] & 0xff) << 16)
+                | ((hash[pos + 2] & 0xff) << 8)
+                | (hash[pos + 3] & 0xff);
+            int otp = binary % 1_000_000;
+            var candidateBytes = Encoding.ASCII.GetBytes(otp.ToString("D6", System.Globalization.CultureInfo.InvariantCulture));
+            if (CryptographicOperations.FixedTimeEquals(candidateBytes, codeBytes))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private (string SharedKey, string AuthenticatorUri, string QrCodeDataUri) BuildTwoFactorSetupPayloadForSecret(string email, string unformattedKey)
+    {
+        var sharedKey = FormatKey(unformattedKey);
+        var authenticatorUri = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "otpauth://totp/{0}:{1}?secret={2}&issuer={0}&digits=6",
+            System.Web.HttpUtility.UrlEncode("Zepwire"),
+            System.Web.HttpUtility.UrlEncode(email),
+            unformattedKey);
+
+        string qrCodeDataUri = "";
+        try
+        {
+            var qrCodeBytes = QRCoder.PngByteQRCodeHelper.GetQRCode(authenticatorUri, QRCoder.QRCodeGenerator.ECCLevel.Q, 5);
+            var base64QrCode = Convert.ToBase64String(qrCodeBytes);
+            qrCodeDataUri = $"data:image/png;base64,{base64QrCode}";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error generating QR code in LoginController");
+        }
+
+        return (sharedKey, authenticatorUri, qrCodeDataUri);
+    }
+
+    private async Task<(string SharedKey, string AuthenticatorUri, string QrCodeDataUri)> BuildTwoFactorSetupPayloadAsync(ZepwireUser user)
+    {
+        var unformattedKey = await _signInManager.UserManager.GetAuthenticatorKeyAsync(user);
+        if (string.IsNullOrEmpty(unformattedKey))
+        {
+            await _signInManager.UserManager.ResetAuthenticatorKeyAsync(user);
+            unformattedKey = await _signInManager.UserManager.GetAuthenticatorKeyAsync(user);
+        }
+
+        var email = await _signInManager.UserManager.GetEmailAsync(user) ?? user.UserName ?? string.Empty;
+        return BuildTwoFactorSetupPayloadForSecret(email, unformattedKey!);
+    }
+
     [HttpGet("TwoFactorSetup")]
     public async Task<IActionResult> TwoFactorSetup()
     {
@@ -576,9 +722,6 @@ public class LoginController : ControllerBase
 
             if (user.TwoFactorEnabled)
             {
-                // Report enabled status without exposing setup secrets. The
-                // settings UI uses this to render the enabled state instead
-                // of treating the already-enabled case as a fetch failure.
                 return Ok(new
                 {
                     Enabled = true,
@@ -588,33 +731,7 @@ public class LoginController : ControllerBase
                 });
             }
 
-            var unformattedKey = await _signInManager.UserManager.GetAuthenticatorKeyAsync(user);
-            if (string.IsNullOrEmpty(unformattedKey))
-            {
-                await _signInManager.UserManager.ResetAuthenticatorKeyAsync(user);
-                unformattedKey = await _signInManager.UserManager.GetAuthenticatorKeyAsync(user);
-            }
-
-            var sharedKey = FormatKey(unformattedKey!);
-            var email = await _signInManager.UserManager.GetEmailAsync(user);
-            var authenticatorUri = string.Format(
-                System.Globalization.CultureInfo.InvariantCulture,
-                "otpauth://totp/{0}:{1}?secret={2}&issuer={0}&digits=6",
-                System.Web.HttpUtility.UrlEncode("Zepwire"),
-                System.Web.HttpUtility.UrlEncode(email),
-                unformattedKey);
-
-            string qrCodeDataUri = "";
-            try
-            {
-                var qrCodeBytes = QRCoder.PngByteQRCodeHelper.GetQRCode(authenticatorUri, QRCoder.QRCodeGenerator.ECCLevel.Q, 5);
-                var base64QrCode = Convert.ToBase64String(qrCodeBytes);
-                qrCodeDataUri = $"data:image/png;base64,{base64QrCode}";
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error generating QR code in LoginController");
-            }
+            var (sharedKey, authenticatorUri, qrCodeDataUri) = await BuildTwoFactorSetupPayloadAsync(user);
 
             return Ok(new
             {
@@ -625,6 +742,679 @@ public class LoginController : ControllerBase
             });
         }
         return Unauthorized();
+    }
+
+    [HttpPost("CompleteTwoFactorSetup")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> CompleteTwoFactorSetup([FromBody] CompleteTwoFactorSetupRequest request)
+    {
+        var token = (request.SetupToken ?? string.Empty).Trim();
+        var code = (request.Code ?? string.Empty).Replace(" ", string.Empty).Replace("-", string.Empty);
+        if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(code))
+        {
+            return BadRequest("Setup token and verification code are required.");
+        }
+
+        var cacheKey = $"2fa_setup:{token}";
+        var rawPayload = await _cache.GetStringAsync(cacheKey);
+        if (string.IsNullOrWhiteSpace(rawPayload))
+        {
+            return Unauthorized("2FA setup session has expired. Please sign in again.");
+        }
+
+        PendingTwoFactorSetupPayload? pending;
+        try
+        {
+            pending = System.Text.Json.JsonSerializer.Deserialize<PendingTwoFactorSetupPayload>(rawPayload);
+        }
+        catch
+        {
+            await _cache.RemoveAsync(cacheKey);
+            return Unauthorized("2FA setup session has expired. Please sign in again.");
+        }
+
+        if (pending == null || string.IsNullOrWhiteSpace(pending.UserId) || string.IsNullOrWhiteSpace(pending.Secret))
+        {
+            await _cache.RemoveAsync(cacheKey);
+            return Unauthorized("2FA setup session has expired. Please sign in again.");
+        }
+
+        var user = await _signInManager.UserManager.FindByIdAsync(pending.UserId);
+        if (user == null)
+        {
+            await _cache.RemoveAsync(cacheKey);
+            return Unauthorized("Unable to resolve account.");
+        }
+
+        if (await _signInManager.UserManager.IsLockedOutAsync(user))
+        {
+            await _cache.RemoveAsync(cacheKey);
+            return Unauthorized("Account is locked.");
+        }
+
+        var replayKey = $"2fa_replay:{user.Id}:{code}";
+        if (await _cache.GetStringAsync(replayKey) != null)
+        {
+            return BadRequest("Invalid 2FA code.");
+        }
+
+        var isValid = ValidateTotpCode(pending.Secret, code);
+
+        if (!isValid)
+        {
+            await _signInManager.UserManager.AccessFailedAsync(user);
+            await LogAuthActivityAsync(user, "Failed 2FA setup verification attempt.", "Failed");
+
+            var attemptsKey = $"2fa_setup_attempts:{token}";
+            var attempts = int.TryParse(await _cache.GetStringAsync(attemptsKey), out var n) ? n + 1 : 1;
+            if (attempts >= 5)
+            {
+                await _cache.RemoveAsync(cacheKey);
+                await _cache.RemoveAsync(attemptsKey);
+                return Unauthorized("Too many invalid 2FA attempts. Please sign in again.");
+            }
+            await _cache.SetStringAsync(attemptsKey, attempts.ToString(), new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+            });
+            return BadRequest("Invalid verification code. Please check your authenticator app and try again.");
+        }
+
+        await _cache.RemoveAsync(cacheKey);
+        await _cache.RemoveAsync($"2fa_setup_attempts:{token}");
+        await _cache.SetStringAsync(replayKey, "1", new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(3)
+        });
+
+        await _signInManager.UserManager.ResetAccessFailedCountAsync(user);
+        await _signInManager.UserManager.SetAuthenticationTokenAsync(user, "[AspNetUserStore]", "AuthenticatorKey", pending.Secret);
+        await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, true);
+        await _signInManager.SignInAsync(user, isPersistent: false);
+        if (request.RememberDevice)
+        {
+            await _signInManager.RememberTwoFactorClientAsync(user);
+        }
+
+        await LogAuthActivityAsync(user, "Enabled two-factor authentication and signed in.", "Success");
+        await SendTwoFactorSecurityAlertAsync(user, "Two-factor authentication was enabled on your Zepwire account.");
+        return Ok(new { success = true });
+    }
+
+    public class SetupTokenRequest { public string? SetupToken { get; set; } }
+    public class EmailTwoFactorVerifyRequest
+    {
+        public string Code { get; set; } = string.Empty;
+        public string? SetupToken { get; set; }
+        public bool RememberDevice { get; set; }
+        public bool EnableEmail2fa { get; set; }
+    }
+    public class PasskeyRegisterCompleteRequest
+    {
+        public string CredentialId { get; set; } = string.Empty;
+        public string ClientDataJSON { get; set; } = string.Empty;
+        public string AttestationObject { get; set; } = string.Empty;
+        public string? DeviceName { get; set; }
+        public string? SetupToken { get; set; }
+        public bool RememberDevice { get; set; }
+    }
+    public class PasskeyLoginCompleteRequest
+    {
+        public string CredentialId { get; set; } = string.Empty;
+        public string ClientDataJSON { get; set; } = string.Empty;
+        public string AuthenticatorData { get; set; } = string.Empty;
+        public string Signature { get; set; } = string.Empty;
+        public bool RememberDevice { get; set; }
+    }
+
+    private async Task<ZepwireUser?> ResolveTwoFactorOrSetupUserAsync(string? setupToken)
+    {
+        if (!string.IsNullOrWhiteSpace(setupToken))
+        {
+            var raw = await _cache.GetStringAsync($"2fa_setup:{setupToken.Trim()}");
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                try
+                {
+                    var pending = System.Text.Json.JsonSerializer.Deserialize<PendingTwoFactorSetupPayload>(raw);
+                    if (pending != null && !string.IsNullOrWhiteSpace(pending.UserId))
+                    {
+                        return await _signInManager.UserManager.FindByIdAsync(pending.UserId);
+                    }
+                }
+                catch { /* invalid payload */ }
+            }
+            return null;
+        }
+        if (HttpContext?.User?.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(HttpContext.User.Identity.Name))
+        {
+            return await _signInManager.UserManager.FindByNameAsync(HttpContext.User.Identity.Name);
+        }
+        var twoFaUserId = await GetTwoFactorUserIdAsync();
+        if (!string.IsNullOrWhiteSpace(twoFaUserId))
+        {
+            return await _signInManager.UserManager.FindByIdAsync(twoFaUserId);
+        }
+        return null;
+    }
+
+    private async Task<bool> IsAnyTwoFactorRequiredAsync(ZepwireUser user)
+    {
+        var settings = await _dataService.GetSettings();
+        if (settings.Require2FA) return true;
+        if (!string.IsNullOrWhiteSpace(user.OrganizationID))
+        {
+            var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(user.OrganizationID, user.Id);
+            if (effectivePolicy.Require2FA) return true;
+        }
+        return false;
+    }
+
+    [HttpGet("TwoFactorMethods")]
+    public async Task<IActionResult> GetTwoFactorMethods()
+    {
+        if (HttpContext?.User?.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(HttpContext.User.Identity.Name))
+        {
+            return Unauthorized();
+        }
+        var user = await _signInManager.UserManager.FindByNameAsync(HttpContext.User.Identity.Name);
+        if (user == null) return NotFound();
+
+        var hasTotpKey = !string.IsNullOrEmpty(await _signInManager.UserManager.GetAuthenticatorKeyAsync(user));
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(user.OrganizationID ?? string.Empty, user.Id);
+
+        return Ok(new
+        {
+            authenticatorEnabled = user.TwoFactorEnabled && hasTotpKey,
+            emailTwoFactorEnabled = prefs.EmailTwoFactorEnabled,
+            passkeys = prefs.Passkeys.Select(p => new
+            {
+                credentialId = p.CredentialId,
+                name = p.Name,
+                createdAt = p.CreatedAt,
+                lastUsedAt = p.LastUsedAt
+            }),
+            effectivePolicy
+        });
+    }
+
+    [HttpPost("SendEmailTwoFactorCode")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> SendEmailTwoFactorCode([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SetupTokenRequest? req = null)
+    {
+        var user = await ResolveTwoFactorOrSetupUserAsync(req?.SetupToken);
+        if (user == null || string.IsNullOrWhiteSpace(user.Email))
+        {
+            return Unauthorized("Unable to resolve user session for Email 2FA.");
+        }
+
+        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(user.OrganizationID ?? string.Empty, user.Id);
+        if (!effectivePolicy.AllowEmailOtp)
+        {
+            return StatusCode(403, "Email 2FA is disabled by your organization authentication policy.");
+        }
+
+        var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await _cache.SetStringAsync($"email_2fa:{user.Id}", otp, new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+        });
+        await _cache.RemoveAsync($"email_2fa_attempts:{user.Id}");
+
+        var html = $@"
+            <p>Hello,</p>
+            <p>Your Zepwire two-factor verification code is:</p>
+            <p style=""font-size: 24px; font-weight: bold; letter-spacing: 4px; font-family: monospace;"">{otp}</p>
+            <p>This code expires in 5 minutes. If you did not request this, please change your password immediately.</p>";
+
+        var sent = await _emailSender.SendEmailAsync(
+            user.Email,
+            "Zepwire Two-Factor Verification Code",
+            html,
+            user.OrganizationID);
+
+        if (!sent)
+        {
+            return StatusCode(500, "Failed to send verification email. Please verify SMTP configuration.");
+        }
+
+        return Ok(new { success = true, message = $"Verification code sent to {user.Email}." });
+    }
+
+    [HttpPost("VerifyEmailTwoFactor")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> VerifyEmailTwoFactor([FromBody] EmailTwoFactorVerifyRequest req)
+    {
+        var user = await ResolveTwoFactorOrSetupUserAsync(req.SetupToken);
+        if (user == null)
+        {
+            return Unauthorized("2FA verification session expired. Please sign in again.");
+        }
+
+        var code = (req.Code ?? string.Empty).Replace(" ", string.Empty).Trim();
+        var cachedOtp = await _cache.GetStringAsync($"email_2fa:{user.Id}");
+        if (string.IsNullOrEmpty(cachedOtp) || !CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(cachedOtp), Encoding.UTF8.GetBytes(code)))
+        {
+            var attemptsKey = $"email_2fa_attempts:{user.Id}";
+            var attempts = int.TryParse(await _cache.GetStringAsync(attemptsKey), out var n) ? n + 1 : 1;
+            if (attempts >= 5)
+            {
+                await _cache.RemoveAsync($"email_2fa:{user.Id}");
+                await _cache.RemoveAsync(attemptsKey);
+                await _signInManager.UserManager.AccessFailedAsync(user);
+                return Unauthorized("Too many invalid Email 2FA attempts. Please request a new code.");
+            }
+            await _cache.SetStringAsync(attemptsKey, attempts.ToString(), new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+            });
+            await LogAuthActivityAsync(user, "Failed Email 2FA verification attempt.", "Failed");
+            return BadRequest("Invalid or expired Email 2FA code.");
+        }
+
+        await _cache.RemoveAsync($"email_2fa:{user.Id}");
+        await _cache.RemoveAsync($"email_2fa_attempts:{user.Id}");
+        await _signInManager.UserManager.ResetAccessFailedCountAsync(user);
+
+        var isSetupFlow = !string.IsNullOrWhiteSpace(req.SetupToken) || req.EnableEmail2fa;
+        if (isSetupFlow)
+        {
+            var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+            prefs.EmailTwoFactorEnabled = true;
+            await _dataService.SaveUserAuthPreferences(user.Id, prefs);
+            await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, true);
+            if (!string.IsNullOrWhiteSpace(req.SetupToken))
+            {
+                await _cache.RemoveAsync($"2fa_setup:{req.SetupToken.Trim()}");
+            }
+            await LogAuthActivityAsync(user, "Enabled Email 2FA.", "Success");
+            await SendTwoFactorSecurityAlertAsync(user, "Email two-factor authentication was enabled on your Zepwire account.");
+        }
+
+        if (HttpContext?.User?.Identity?.IsAuthenticated != true || !string.IsNullOrWhiteSpace(req.SetupToken))
+        {
+            await _signInManager.SignInAsync(user, isPersistent: false);
+            if (req.RememberDevice)
+            {
+                await _signInManager.RememberTwoFactorClientAsync(user);
+            }
+            if (!isSetupFlow)
+            {
+                await LogAuthActivityAsync(user, "Signed in with Email 2FA.", "Success");
+            }
+        }
+
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("DisableEmailTwoFactor")]
+    public async Task<IActionResult> DisableEmailTwoFactor()
+    {
+        if (HttpContext?.User?.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(HttpContext.User.Identity.Name))
+        {
+            return Unauthorized();
+        }
+        var user = await _signInManager.UserManager.FindByNameAsync(HttpContext.User.Identity.Name);
+        if (user == null) return NotFound();
+
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        var hasTotpKey = !string.IsNullOrEmpty(await _signInManager.UserManager.GetAuthenticatorKeyAsync(user));
+        var hasOtherMethod = hasTotpKey || prefs.Passkeys.Count > 0;
+        if (!hasOtherMethod && await IsAnyTwoFactorRequiredAsync(user))
+        {
+            return BadRequest("Two-factor authentication is required by security policy. Enroll another method before disabling Email 2FA.");
+        }
+
+        prefs.EmailTwoFactorEnabled = false;
+        await _dataService.SaveUserAuthPreferences(user.Id, prefs);
+        if (!hasOtherMethod)
+        {
+            await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, false);
+        }
+
+        await LogAuthActivityAsync(user, "Disabled Email 2FA.", "Success");
+        await SendTwoFactorSecurityAlertAsync(user, "Email two-factor authentication was disabled on your Zepwire account.");
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("PasskeyRegisterOptions")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> PasskeyRegisterOptions([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SetupTokenRequest? req = null)
+    {
+        var user = await ResolveTwoFactorOrSetupUserAsync(req?.SetupToken);
+        if (user == null) return Unauthorized("Unable to resolve user session for passkey registration.");
+
+        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(user.OrganizationID ?? string.Empty, user.Id);
+        if (!effectivePolicy.AllowPasskey)
+        {
+            return StatusCode(403, "Passkeys are disabled by your organization authentication policy.");
+        }
+
+        var challengeB64 = WebAuthnHelper.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        await _cache.SetStringAsync($"webauthn_reg:{user.Id}", challengeB64, new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+        });
+
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        return Ok(new
+        {
+            challenge = challengeB64,
+            rp = new { name = "Zepwire", id = Request.Host.Host },
+            user = new
+            {
+                id = WebAuthnHelper.Base64UrlEncode(Encoding.UTF8.GetBytes(user.Id)),
+                name = user.Email ?? user.UserName ?? user.Id,
+                displayName = user.UserOptions?.DisplayName ?? user.Email ?? "Zepwire User"
+            },
+            pubKeyCredParams = new[]
+            {
+                new { type = "public-key", alg = -7 },
+                new { type = "public-key", alg = -257 }
+            },
+            excludeCredentials = prefs.Passkeys.Select(p => new { type = "public-key", id = p.CredentialId })
+        });
+    }
+
+    [HttpPost("PasskeyRegisterComplete")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> PasskeyRegisterComplete([FromBody] PasskeyRegisterCompleteRequest req)
+    {
+        var user = await ResolveTwoFactorOrSetupUserAsync(req.SetupToken);
+        if (user == null) return Unauthorized("Unable to resolve user session for passkey registration.");
+
+        var expectedChallenge = await _cache.GetStringAsync($"webauthn_reg:{user.Id}");
+        if (string.IsNullOrEmpty(expectedChallenge))
+        {
+            return BadRequest("Passkey registration challenge expired. Please try again.");
+        }
+        await _cache.RemoveAsync($"webauthn_reg:{user.Id}");
+
+        var expectedOrigin = $"{Request.Scheme}://{Request.Host}";
+        var (ok, err, cred) = WebAuthnHelper.ParseAndVerifyRegistration(
+            req.ClientDataJSON,
+            req.AttestationObject,
+            expectedChallenge,
+            Request.Host.Host,
+            expectedOrigin,
+            req.DeviceName ?? "Passkey / Security Key");
+
+        if (!ok || cred == null)
+        {
+            return BadRequest(err);
+        }
+
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        if (!prefs.Passkeys.Any(p => p.CredentialId == cred.CredentialId))
+        {
+            prefs.Passkeys.Add(cred);
+            await _dataService.SaveUserAuthPreferences(user.Id, prefs);
+        }
+        await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, true);
+
+        if (!string.IsNullOrWhiteSpace(req.SetupToken))
+        {
+            await _cache.RemoveAsync($"2fa_setup:{req.SetupToken.Trim()}");
+            await _signInManager.SignInAsync(user, isPersistent: false);
+            if (req.RememberDevice)
+            {
+                await _signInManager.RememberTwoFactorClientAsync(user);
+            }
+        }
+
+        await LogAuthActivityAsync(user, $"Registered FIDO2/WebAuthn passkey ({cred.Name}).", "Success");
+        await SendTwoFactorSecurityAlertAsync(user, $"A new FIDO2/WebAuthn passkey ({cred.Name}) was registered on your Zepwire account.");
+        return Ok(new { success = true, credentialId = cred.CredentialId, name = cred.Name });
+    }
+
+    [HttpPost("PasskeyLoginOptions")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> PasskeyLoginOptions()
+    {
+        var userId = await GetTwoFactorUserIdAsync();
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Unauthorized("2FA session expired. Please sign in again.");
+        }
+        var user = await _signInManager.UserManager.FindByIdAsync(userId);
+        if (user == null) return Unauthorized();
+
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        if (prefs.Passkeys.Count == 0)
+        {
+            return BadRequest("No passkeys are registered on this account.");
+        }
+
+        var challengeB64 = WebAuthnHelper.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        await _cache.SetStringAsync($"webauthn_auth:{user.Id}", challengeB64, new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+        });
+
+        return Ok(new
+        {
+            challenge = challengeB64,
+            rpId = Request.Host.Host,
+            allowCredentials = prefs.Passkeys.Select(p => new { type = "public-key", id = p.CredentialId })
+        });
+    }
+
+    [HttpPost("PasskeyLoginComplete")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> PasskeyLoginComplete([FromBody] PasskeyLoginCompleteRequest req)
+    {
+        var userId = await GetTwoFactorUserIdAsync();
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Unauthorized("2FA session expired. Please sign in again.");
+        }
+        var user = await _signInManager.UserManager.FindByIdAsync(userId);
+        if (user == null) return Unauthorized();
+
+        var expectedChallenge = await _cache.GetStringAsync($"webauthn_auth:{user.Id}");
+        if (string.IsNullOrEmpty(expectedChallenge))
+        {
+            return BadRequest("Passkey challenge expired. Please try again.");
+        }
+        await _cache.RemoveAsync($"webauthn_auth:{user.Id}");
+
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        var cred = prefs.Passkeys.FirstOrDefault(p => p.CredentialId == req.CredentialId);
+        if (cred == null)
+        {
+            return Unauthorized("Unrecognized passkey.");
+        }
+
+        var expectedOrigin = $"{Request.Scheme}://{Request.Host}";
+        var (ok, err, newSignCount) = WebAuthnHelper.VerifyAssertion(
+            req.ClientDataJSON,
+            req.AuthenticatorData,
+            req.Signature,
+            expectedChallenge,
+            Request.Host.Host,
+            expectedOrigin,
+            cred);
+
+        if (!ok)
+        {
+            await _signInManager.UserManager.AccessFailedAsync(user);
+            await LogAuthActivityAsync(user, "Failed FIDO2/WebAuthn passkey verification.", "Failed");
+            return Unauthorized(err);
+        }
+
+        cred.SignCount = newSignCount;
+        cred.LastUsedAt = DateTimeOffset.UtcNow;
+        await _dataService.SaveUserAuthPreferences(user.Id, prefs);
+
+        await _signInManager.UserManager.ResetAccessFailedCountAsync(user);
+        await _signInManager.SignInAsync(user, isPersistent: false);
+        if (req.RememberDevice)
+        {
+            await _signInManager.RememberTwoFactorClientAsync(user);
+        }
+
+        await LogAuthActivityAsync(user, $"Signed in with passkey ({cred.Name}).", "Success");
+        return Ok(new { success = true });
+    }
+
+    [HttpDelete("Passkey/{credentialId}")]
+    public async Task<IActionResult> DeletePasskey(string credentialId)
+    {
+        if (HttpContext?.User?.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(HttpContext.User.Identity.Name))
+        {
+            return Unauthorized();
+        }
+        var user = await _signInManager.UserManager.FindByNameAsync(HttpContext.User.Identity.Name);
+        if (user == null) return NotFound();
+
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        var target = prefs.Passkeys.FirstOrDefault(p => p.CredentialId == credentialId);
+        if (target == null) return NotFound();
+
+        var hasTotpKey = !string.IsNullOrEmpty(await _signInManager.UserManager.GetAuthenticatorKeyAsync(user));
+        var hasOtherMethod = hasTotpKey || prefs.EmailTwoFactorEnabled || prefs.Passkeys.Count > 1;
+        if (!hasOtherMethod && await IsAnyTwoFactorRequiredAsync(user))
+        {
+            return BadRequest("Two-factor authentication is required by security policy. Enroll another method before removing your last passkey.");
+        }
+
+        prefs.Passkeys.Remove(target);
+        await _dataService.SaveUserAuthPreferences(user.Id, prefs);
+        if (!hasOtherMethod)
+        {
+            await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, false);
+        }
+
+        await LogAuthActivityAsync(user, $"Removed FIDO2/WebAuthn passkey ({target.Name}).", "Success");
+        await SendTwoFactorSecurityAlertAsync(user, $"A passkey ({target.Name}) was removed from your Zepwire account.");
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("RequestSelfService2FAReset")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> RequestSelfService2FAReset()
+    {
+        var userId = await GetTwoFactorUserIdAsync();
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Unauthorized("2FA session expired. Please sign in again.");
+        }
+        var user = await _signInManager.UserManager.FindByIdAsync(userId);
+        if (user == null || string.IsNullOrWhiteSpace(user.Email)) return Unauthorized();
+
+        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(user.OrganizationID ?? string.Empty, user.Id);
+        if (!effectivePolicy.AllowSelfService2FAReset)
+        {
+            return StatusCode(403, "Self-service 2FA reset is not permitted by your organization authentication policy.");
+        }
+
+        var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await _cache.SetStringAsync($"self_reset_2fa:{user.Id}", otp, new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+        });
+        await _cache.RemoveAsync($"self_reset_2fa_attempts:{user.Id}");
+
+        var html = $@"
+            <p>Hello,</p>
+            <p>You requested to reset your Zepwire two-factor authentication. Enter this verification code to reset your existing 2FA methods and enroll a new one:</p>
+            <p style=""font-size: 24px; font-weight: bold; letter-spacing: 4px; font-family: monospace;"">{otp}</p>
+            <p>This code expires in 5 minutes. If you did not request this, secure your account immediately.</p>";
+
+        var sent = await _emailSender.SendEmailAsync(
+            user.Email,
+            "Zepwire Self-Service 2FA Reset Code",
+            html,
+            user.OrganizationID);
+
+        if (!sent)
+        {
+            return StatusCode(500, "Failed to send reset verification email. Contact your administrator.");
+        }
+
+        await LogAuthActivityAsync(user, "Requested self-service 2FA reset.", "Pending");
+        return Ok(new { success = true, message = $"Reset verification code sent to {user.Email}." });
+    }
+
+    [HttpPost("VerifySelfService2FAReset")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> VerifySelfService2FAReset([FromBody] TwoFactorCodeDto dto)
+    {
+        var userId = await GetTwoFactorUserIdAsync();
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Unauthorized("2FA session expired. Please sign in again.");
+        }
+        var user = await _signInManager.UserManager.FindByIdAsync(userId);
+        if (user == null) return Unauthorized();
+
+        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(user.OrganizationID ?? string.Empty, user.Id);
+        if (!effectivePolicy.AllowSelfService2FAReset)
+        {
+            return StatusCode(403, "Self-service 2FA reset is not permitted by your organization authentication policy.");
+        }
+
+        var code = (dto.Code ?? string.Empty).Replace(" ", string.Empty).Trim();
+        var cachedOtp = await _cache.GetStringAsync($"self_reset_2fa:{user.Id}");
+        if (string.IsNullOrEmpty(cachedOtp) || !CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(cachedOtp), Encoding.UTF8.GetBytes(code)))
+        {
+            var attemptsKey = $"self_reset_2fa_attempts:{user.Id}";
+            var attempts = int.TryParse(await _cache.GetStringAsync(attemptsKey), out var n) ? n + 1 : 1;
+            if (attempts >= 5)
+            {
+                await _cache.RemoveAsync($"self_reset_2fa:{user.Id}");
+                await _cache.RemoveAsync(attemptsKey);
+                await _signInManager.UserManager.AccessFailedAsync(user);
+                return Unauthorized("Too many invalid reset attempts. Please sign in again.");
+            }
+            await _cache.SetStringAsync(attemptsKey, attempts.ToString(), new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+            });
+            return BadRequest("Invalid or expired reset verification code.");
+        }
+
+        await _cache.RemoveAsync($"self_reset_2fa:{user.Id}");
+        await _cache.RemoveAsync($"self_reset_2fa_attempts:{user.Id}");
+
+        await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, false);
+        await _signInManager.UserManager.ResetAuthenticatorKeyAsync(user);
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        prefs.EmailTwoFactorEnabled = false;
+        prefs.Passkeys.Clear();
+        await _dataService.SaveUserAuthPreferences(user.Id, prefs);
+
+        await _signInManager.SignOutAsync();
+        await LogAuthActivityAsync(user, "Completed self-service 2FA reset from login.", "Success");
+        await SendTwoFactorSecurityAlertAsync(user, "Your two-factor authentication was reset via self-service verification.");
+
+        var ephemeralSecret = GenerateEphemeralBase32Secret();
+        var setupEmail = user.Email ?? user.UserName ?? string.Empty;
+        var (sharedKey, _, qrCodeDataUri) = BuildTwoFactorSetupPayloadForSecret(setupEmail, ephemeralSecret);
+        var setupToken = WebAuthnHelper.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var serializedSetup = System.Text.Json.JsonSerializer.Serialize(new PendingTwoFactorSetupPayload(user.Id, ephemeralSecret));
+        await _cache.SetStringAsync($"2fa_setup:{setupToken}", serializedSetup, new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+        });
+
+        return Ok(new
+        {
+            requiresTwoFactorSetup = true,
+            setupToken,
+            sharedKey,
+            qrCodeDataUri,
+            allowedMethods = new
+            {
+                authenticatorApp = effectivePolicy.AllowAuthenticatorApp,
+                emailOtp = effectivePolicy.AllowEmailOtp,
+                passkey = effectivePolicy.AllowPasskey
+            },
+            message = "Your previous 2FA methods were reset. Choose and configure a new 2FA method to sign in."
+        });
     }
 
     [HttpPost("TwoFactorEnable")]
@@ -646,6 +1436,8 @@ public class LoginController : ControllerBase
 
             await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, true);
             var recoveryCodes = await _signInManager.UserManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10);
+            await LogAuthActivityAsync(user, "Enabled two-factor authentication.", "Success");
+            await SendTwoFactorSecurityAlertAsync(user, "Two-factor authentication was enabled on your Zepwire account.");
             return Ok(new { Success = true, RecoveryCodes = recoveryCodes });
         }
         return Unauthorized();
@@ -699,16 +1491,100 @@ public class LoginController : ControllerBase
             }
 
             await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, false);
+            await _signInManager.UserManager.ResetAuthenticatorKeyAsync(user);
+            await LogAuthActivityAsync(user, "Disabled two-factor authentication.", "Success");
+            await SendTwoFactorSecurityAlertAsync(user, "Two-factor authentication was disabled on your Zepwire account.");
             return Ok(new { Success = true });
         }
         return Unauthorized();
+    }
+
+    [HttpPost("GenerateRecoveryCodes")]
+    public async Task<IActionResult> GenerateRecoveryCodes([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TwoFactorDisableDto? dto = null)
+    {
+        if (HttpContext?.User?.Identity?.IsAuthenticated != true)
+        {
+            return Unauthorized();
+        }
+
+        var user = await _signInManager.UserManager.FindByNameAsync(HttpContext.User.Identity.Name!);
+        if (user == null) return NotFound();
+
+        if (!user.TwoFactorEnabled)
+        {
+            return BadRequest("Two-factor authentication is not enabled for this account.");
+        }
+
+        var verified = false;
+        if (!string.IsNullOrWhiteSpace(dto?.Code))
+        {
+            var verificationCode = dto.Code.Replace(" ", string.Empty).Replace("-", string.Empty);
+            verified = await _signInManager.UserManager.VerifyTwoFactorTokenAsync(
+                user, _signInManager.UserManager.Options.Tokens.AuthenticatorTokenProvider, verificationCode);
+        }
+        if (!verified && !string.IsNullOrWhiteSpace(dto?.Password))
+        {
+            verified = await _signInManager.UserManager.CheckPasswordAsync(user, dto.Password);
+        }
+        if (!verified)
+        {
+            return BadRequest("A valid authenticator code or your current password is required to generate recovery codes.");
+        }
+
+        var recoveryCodes = await _signInManager.UserManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10);
+        await LogAuthActivityAsync(user, "Generated new 2FA recovery codes.", "Success");
+        await SendTwoFactorSecurityAlertAsync(user, "New two-factor authentication recovery codes were generated for your Zepwire account.");
+        return Ok(new { Success = true, RecoveryCodes = recoveryCodes });
     }
 
     [HttpPost("TwoFactorSignIn")]
     [EnableRateLimiting(PolicyNames.Login)]
     public async Task<IActionResult> TwoFactorSignIn([FromBody] TwoFactorCodeDto dto)
     {
-        var code = dto.Code.Replace(" ", string.Empty).Replace("-", string.Empty);
+        var userId = await GetTwoFactorUserIdAsync();
+        if (dto.UseRecoveryCode)
+        {
+            var recoveryCode = (dto.Code ?? string.Empty).Replace(" ", string.Empty).Trim();
+            if (string.IsNullOrEmpty(recoveryCode))
+            {
+                return BadRequest("Recovery code is required.");
+            }
+
+            var recoveryResult = await _signInManager.TwoFactorRecoveryCodeSignInAsync(recoveryCode);
+            if (recoveryResult.Succeeded)
+            {
+                if (!string.IsNullOrEmpty(userId))
+                {
+                    var recoveredUser = await _signInManager.UserManager.FindByIdAsync(userId);
+                    if (recoveredUser != null)
+                    {
+                        if (dto.RememberDevice)
+                        {
+                            await _signInManager.RememberTwoFactorClientAsync(recoveredUser);
+                        }
+                        await LogAuthActivityAsync(recoveredUser, "Signed in using a 2FA recovery code.", "Success");
+                        await SendTwoFactorSecurityAlertAsync(recoveredUser, "A single-use 2FA recovery code was used to sign in to your Zepwire account.");
+                    }
+                }
+                _logger.LogInformation("2FA recovery code sign in successful.");
+                return Ok();
+            }
+            if (recoveryResult.IsLockedOut)
+            {
+                return Unauthorized("Account is locked.");
+            }
+            if (Guid.TryParse(userId, out _) && !string.IsNullOrEmpty(userId))
+            {
+                var failedUser = await _signInManager.UserManager.FindByIdAsync(userId);
+                if (failedUser != null)
+                {
+                    await LogAuthActivityAsync(failedUser, "Failed 2FA recovery code attempt.", "Failed");
+                }
+            }
+            return BadRequest("Invalid recovery code.");
+        }
+
+        var code = (dto.Code ?? string.Empty).Replace(" ", string.Empty).Replace("-", string.Empty);
 
         // P1-1: TOTP replay prevention. Identity's authenticator sign-in
         // accepts the same code for the whole timestep window (and the
@@ -719,7 +1595,6 @@ public class LoginController : ControllerBase
         // both pass the pre-check; the post-success cache write still
         // blocks any later replay. A fully atomic guard would need a
         // distributed lock / DB column (migration) — out of scope here.
-        var userId = await GetTwoFactorUserIdAsync();
         var replayKey = string.IsNullOrEmpty(userId) ? null : TwoFactorReplayCacheKey(userId, code);
         if (replayKey != null && await _cache.GetStringAsync(replayKey) != null)
         {
@@ -727,7 +1602,7 @@ public class LoginController : ControllerBase
             return BadRequest("Invalid 2FA code.");
         }
 
-        var result = await _signInManager.TwoFactorAuthenticatorSignInAsync(code, false, false);
+        var result = await _signInManager.TwoFactorAuthenticatorSignInAsync(code, false, dto.RememberDevice);
         if (result.Succeeded)
         {
             if (replayKey != null)
@@ -744,7 +1619,41 @@ public class LoginController : ControllerBase
         {
             return Unauthorized("Account is locked.");
         }
+        if (Guid.TryParse(userId, out _))
+        {
+            var twoFaUser = await _signInManager.UserManager.FindByIdAsync(userId);
+            if (twoFaUser != null)
+            {
+                await LogAuthActivityAsync(twoFaUser, "Failed 2FA verification attempt.", "Failed");
+            }
+        }
         return BadRequest("Invalid 2FA code.");
+    }
+
+    private async Task SendTwoFactorSecurityAlertAsync(ZepwireUser user, string summary)
+    {
+        if (string.IsNullOrWhiteSpace(user.Email))
+        {
+            return;
+        }
+        try
+        {
+            var timestamp = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'");
+            var html = $@"
+                <p>Hello,</p>
+                <p><strong>Security Notice:</strong> {System.Net.WebUtility.HtmlEncode(summary)}</p>
+                <p><strong>Time:</strong> {timestamp}</p>
+                <p>If you did not authorize this change, please contact your administrator and reset your credentials immediately.</p>";
+            await _emailSender.SendEmailAsync(
+                user.Email,
+                "Zepwire Security Alert: Two-Factor Authentication Update",
+                html,
+                user.OrganizationID);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Non-fatal failure sending 2FA security alert email to {Email}.", user.Email);
+        }
     }
 
     private async Task<string?> GetTwoFactorUserIdAsync()
@@ -785,6 +1694,8 @@ public class LoginController : ControllerBase
     public class TwoFactorCodeDto
     {
         public string Code { get; set; } = "";
+        public bool RememberDevice { get; set; }
+        public bool UseRecoveryCode { get; set; }
     }
 
     public class CompleteAdminPasswordSetupRequest
@@ -834,7 +1745,7 @@ public class LoginController : ControllerBase
             db.Activities.Add(new Activity
             {
                 OrganizationID = user.OrganizationID,
-                Type = "maintenance",
+                Type = Zepwire.Shared.ActivityTypes.Authentication,
                 Text = $"Server Administrator {user.Email} established permanent password.",
                 EntityName = user.Email ?? "Security",
                 StatusLabel = "Active",
@@ -902,7 +1813,7 @@ public class LoginController : ControllerBase
                         db.Activities.Add(new Activity
                         {
                             OrganizationID = targetUser.OrganizationID,
-                            Type = "maintenance",
+                            Type = Zepwire.Shared.ActivityTypes.Authentication,
                             Text = $"Invited Server Administrator {targetUser.Email} verified 1-Time Password and requested access approval.",
                             EntityName = targetUser.Email ?? "Security",
                             StatusLabel = "Pending",
@@ -975,45 +1886,50 @@ public class LoginController : ControllerBase
                 }
 
                 var loginSettings = await _dataService.GetSettings();
-                var require2Fa = loginSettings.Require2FA;
-                if (!require2Fa && !string.IsNullOrWhiteSpace(targetUser.OrganizationID))
+                var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(targetUser.OrganizationID ?? string.Empty, targetUser.Id);
+                var require2Fa = loginSettings.Require2FA || effectivePolicy.Require2FA;
+                var userPrefs = await _dataService.GetUserAuthPreferences(targetUser.Id);
+                var hasTotpKey = !string.IsNullOrEmpty(await _signInManager.UserManager.GetAuthenticatorKeyAsync(targetUser));
+                var hasAny2fa = (targetUser.TwoFactorEnabled && hasTotpKey) || userPrefs.EmailTwoFactorEnabled || userPrefs.Passkeys.Count > 0;
+                if (require2Fa && !hasAny2fa)
                 {
-                    var orgConfig = await _dataService.GetOrganizationConfig(targetUser.OrganizationID);
-                    require2Fa = orgConfig.Require2FA;
-                }
-                if (require2Fa && !targetUser.TwoFactorEnabled)
-                {
+                    await _signInManager.SignOutAsync();
+                    var ephemeralSecret = GenerateEphemeralBase32Secret();
+                    var setupEmail = targetUser.Email ?? targetUser.UserName ?? string.Empty;
+                    var (sharedKey, _, qrCodeDataUri) = BuildTwoFactorSetupPayloadForSecret(setupEmail, ephemeralSecret);
+                    var setupToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+                        .TrimEnd('=')
+                        .Replace('+', '-')
+                        .Replace('/', '_');
+                    var serializedSetup = System.Text.Json.JsonSerializer.Serialize(
+                        new PendingTwoFactorSetupPayload(targetUser.Id, ephemeralSecret));
+                    await _cache.SetStringAsync(
+                        $"2fa_setup:{setupToken}",
+                        serializedSetup,
+                        new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5) });
+                    await LogAuthActivityAsync(targetUser, "2FA setup initiated during login.", "Pending");
+
                     return Ok(new
                     {
                         requiresTwoFactorSetup = true,
-                        message = "Two-factor authentication is required by security policy. Please configure two-factor authentication before accessing the portal."
+                        setupToken,
+                        sharedKey,
+                        qrCodeDataUri,
+                        allowedMethods = new
+                        {
+                            authenticatorApp = effectivePolicy.AllowAuthenticatorApp,
+                            emailOtp = effectivePolicy.AllowEmailOtp,
+                            passkey = effectivePolicy.AllowPasskey
+                        },
+                        message = "Two-factor authentication is required by security policy. Configure a verification method to sign in."
                     });
                 }
             }
 
             // Log Activity
-            try
+            if (targetUser != null)
             {
-                if (targetUser != null)
-                {
-                    using var _dbContext = _appDbFactory.GetContext();
-                    _dbContext.Activities.Add(new Zepwire.Shared.Entities.Activity
-                    {
-                        OrganizationID = targetUser.OrganizationID,
-                        Type = "addition",
-                        Text = $"User successfully logged in.",
-                        EntityName = "Authentication",
-                        StatusLabel = "Success",
-                        TimeAgo = "Just now",
-                        ActorEmail = targetUser.Email,
-                        ActorName = targetUser.UserOptions?.DisplayName ?? targetUser.Email
-                    });
-                    await _dbContext.SaveChangesAsync();
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to log login activity.");
+                await LogAuthActivityAsync(targetUser, "User successfully logged in.", "Success");
             }
 
             return Ok();
@@ -1021,15 +1937,59 @@ public class LoginController : ControllerBase
         else if (result.IsLockedOut)
         {
             _logger.LogInformation("API login unsuccessful due to lockout for {loginEmail}.", login.Email);
+            await LogAuthActivityAsync(targetUser, "Login blocked: account is locked out.", "Locked");
             return Unauthorized("Account is locked.");
         }
         else if (result.RequiresTwoFactor)
         {
-            _logger.LogInformation("API login unsuccessful due to 2FA for {loginEmail}.", login.Email);
-            return Unauthorized("Account requires two-factor authentication.");
+            _logger.LogInformation("API login requires 2FA verification for {loginEmail}.", login.Email);
+            var effectivePolicy = targetUser != null
+                ? await _dataService.GetEffectiveAuthPolicy(targetUser.OrganizationID ?? string.Empty, targetUser.Id)
+                : new AuthenticationPolicy();
+            var userPrefs = targetUser != null
+                ? await _dataService.GetUserAuthPreferences(targetUser.Id)
+                : new UserAuthPreferences();
+            var hasTotpKey = targetUser != null && !string.IsNullOrEmpty(await _signInManager.UserManager.GetAuthenticatorKeyAsync(targetUser));
+            return Ok(new
+            {
+                requires2fa = true,
+                enrolledMethods = new
+                {
+                    authenticatorApp = (targetUser?.TwoFactorEnabled ?? false) && hasTotpKey,
+                    emailOtp = userPrefs.EmailTwoFactorEnabled,
+                    passkey = userPrefs.Passkeys.Count > 0
+                },
+                allowSelfServiceReset = effectivePolicy.AllowSelfService2FAReset
+            });
         }
         _logger.LogInformation("API login unsuccessful due to bad attempt for {loginEmail}.", login.Email);
+        await LogAuthActivityAsync(targetUser, "Failed login attempt (invalid password).", "Failed");
         return BadRequest("Incorrect email or password. Please verify your credentials or contact an administrator.");
+    }
+
+    private async Task LogAuthActivityAsync(ZepwireUser user, string text, string statusLabel)
+    {
+        try
+        {
+            using var db = _appDbFactory.GetContext();
+            db.Activities.Add(new Zepwire.Shared.Entities.Activity
+            {
+                OrganizationID = user.OrganizationID,
+                Type = Zepwire.Shared.ActivityTypes.Authentication,
+                Text = text,
+                EntityName = user.Email ?? "Authentication",
+                StatusLabel = statusLabel,
+                TimeAgo = "Just now",
+                ActorEmail = user.Email,
+                ActorName = user.UserOptions?.DisplayName ?? user.Email,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to log authentication activity for {Email}.", user.Email);
+        }
     }
 
     [HttpGet("VerifyResetEmail")]

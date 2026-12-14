@@ -78,18 +78,57 @@ const NetworkDiagnosticsPanel = lazy(() => import('./components/NetworkDiagnosti
 function TabLoadingFallback() {
   return (
     <div
-      className="flex items-center justify-center min-h-[40vh] gap-3 text-xs"
-      style={{ color: 'var(--text-muted)' }}
+      className="space-y-6"
       role="status"
       aria-live="polite"
       aria-label="Loading page content"
     >
-      <div
-        className="w-5 h-5 border-2 border-t-transparent rounded-full animate-spin"
-        style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}
-        aria-hidden="true"
-      />
-      Loading…
+      {/* Page Header Skeleton */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-7 w-48 rounded-[10px] skeleton-block" />
+          <div className="h-3.5 w-80 max-w-full rounded-[8px] skeleton-block" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-9 w-24 rounded-[10px] skeleton-block" />
+          <div className="h-9 w-28 rounded-[10px] skeleton-block" />
+        </div>
+      </div>
+
+      {/* KPI Cards Skeleton */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-surface)] p-4 space-y-3"
+          >
+            <div className="h-3 w-24 rounded-[6px] skeleton-block" />
+            <div className="h-7 w-16 rounded-[8px] skeleton-block" />
+            <div className="h-3 w-32 rounded-[6px] skeleton-block" />
+          </div>
+        ))}
+      </div>
+
+      {/* Table / Content Card Skeleton */}
+      <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[var(--border)] flex items-center gap-4">
+          <div className="h-3.5 w-32 rounded-[6px] skeleton-block" />
+          <div className="h-3.5 w-24 rounded-[6px] skeleton-block" />
+          <div className="h-3.5 w-20 rounded-[6px] skeleton-block ml-auto" />
+        </div>
+        <div className="divide-y divide-[var(--border)]">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <div key={row} className="px-4 py-3.5 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="w-2.5 h-2.5 rounded-full skeleton-block shrink-0" />
+                <div className="h-3.5 w-44 rounded-[6px] skeleton-block" />
+              </div>
+              <div className="h-3.5 w-28 rounded-[6px] skeleton-block hidden sm:block" />
+              <div className="h-5 w-16 rounded-full skeleton-block shrink-0" />
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -210,13 +249,15 @@ export default function App() {
       const token = localStorage.getItem('at_auth_token');
       if (token) {
         try {
-          const user = await api.getMe();
+          const [user, cfg] = await Promise.all([
+            api.getMe(),
+            api.getRolePermissions().catch(() => null),
+          ]);
           setLoggedInUser(user);
           if (!user.isMspAccount) {
             localStorage.removeItem('activeOrgId');
             setActiveOrgId(user.organizationId);
           }
-          const cfg = await api.getRolePermissions().catch(() => null);
           setPermissionsConfig(cfg);
           const resolvedSet = resolvePermissions(user.role, !!user.isServerAdmin, cfg);
           setAllowedTabs(deriveAllowedTabs(resolvedSet));
@@ -241,6 +282,52 @@ export default function App() {
     loggedInUserRef.current = loggedInUser;
   }, [loggedInUser]);
 
+  // Prevent browser/password-manager autofill on all search & text inputs inside the authenticated portal
+  // (autofill remains enabled on LoginView when loggedInUser is null).
+  useEffect(() => {
+    if (!loggedInUser) return;
+
+    const suppressAutofill = (root: ParentNode) => {
+      root.querySelectorAll('form').forEach((form) => {
+        if (form.getAttribute('autocomplete') !== 'off') {
+          form.setAttribute('autocomplete', 'off');
+        }
+      });
+      root.querySelectorAll('input').forEach((input) => {
+        const type = (input.getAttribute('type') || 'text').toLowerCase();
+        if (type === 'file' || type === 'checkbox' || type === 'radio' || type === 'hidden' || type === 'submit' || type === 'button') {
+          return;
+        }
+        const expectedAc = type === 'password' ? 'new-password' : 'off';
+        const currentAc = input.getAttribute('autocomplete');
+        if (currentAc !== expectedAc && currentAc !== 'one-time-code') {
+          input.setAttribute('autocomplete', expectedAc);
+        }
+        if (!input.hasAttribute('data-lpignore')) input.setAttribute('data-lpignore', 'true');
+        if (!input.hasAttribute('data-1p-ignore')) input.setAttribute('data-1p-ignore', 'true');
+        if (!input.hasAttribute('data-bwignore')) input.setAttribute('data-bwignore', 'true');
+        if (!input.hasAttribute('data-form-type')) input.setAttribute('data-form-type', 'other');
+      });
+    };
+
+    suppressAutofill(document);
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        m.addedNodes.forEach((node) => {
+          if (node instanceof HTMLElement) {
+            if (node.tagName === 'INPUT' || node.tagName === 'FORM') {
+              suppressAutofill(node.parentNode || document);
+            } else if (node.querySelector) {
+              suppressAutofill(node);
+            }
+          }
+        });
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [!!loggedInUser]);
+
   const permissionsConfigRef = useRef<{ roles: string[]; permissions: Record<string, string[]> } | null>(permissionsConfig);
   useEffect(() => {
     permissionsConfigRef.current = permissionsConfig;
@@ -252,11 +339,13 @@ export default function App() {
   const syncUserProfile = useCallback(async () => {
     if (!localStorage.getItem('at_auth_token')) return;
     try {
-      const currentUserInfo = await api.getMe();
+      const [currentUserInfo, cfg] = await Promise.all([
+        api.getMe(),
+        api.getRolePermissions().catch(() => null),
+      ]);
       if (!localStorage.getItem('at_auth_token')) return;
       setLoggedInUser(currentUserInfo);
 
-      const cfg = await api.getRolePermissions().catch(() => null);
       setPermissionsConfig(cfg);
 
       const resolvedSet = resolvePermissions(currentUserInfo.role, !!currentUserInfo.isServerAdmin, cfg);
@@ -402,7 +491,7 @@ export default function App() {
     }
 
     api.addActivity({
-      type: 'addition',
+      type: 'Authentication',
       text: `User signed in to portal`,
       entityName: user.name,
       statusLabel: 'Online',
@@ -415,7 +504,7 @@ export default function App() {
   const handleLogout = async () => {
     try {
       await api.addActivity({
-        type: 'maintenance',
+        type: 'Authentication',
         text: `User signed out of portal`,
         entityName: loggedInUser?.name || 'User',
         statusLabel: 'Offline',
@@ -942,15 +1031,50 @@ export default function App() {
   if (isLoading) {
     return (
       <div
-        className="min-h-dvh flex items-center justify-center font-sans text-xs"
-        style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-muted)' }}
+        className="font-sans min-h-dvh antialiased flex flex-col md:flex-row portal-layout-container portal-ambient-canvas"
+        style={{ color: 'var(--text-primary)' }}
+        role="status"
+        aria-live="polite"
+        aria-label="Verifying session"
       >
-        <div className="flex flex-col items-center gap-3">
-          <div
-            className="w-6 h-6 border-2 border-t-transparent rounded-full animate-spin"
-            style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}
-          />
-          <span>Verifying session...</span>
+        {/* Sidebar Skeleton */}
+        <aside
+          className="hidden md:flex fixed left-2.5 top-2.5 bottom-2.5 w-[200px] z-30 rounded-[20px] border flex-col apple-glass-chrome overflow-hidden"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          <div className="h-14 px-4 flex items-center gap-2.5 border-b border-[var(--border)]">
+            <div className="w-6 h-6 rounded-[8px] skeleton-block shrink-0" />
+            <div className="h-4 w-24 rounded-[6px] skeleton-block" />
+          </div>
+          <div className="p-2.5 space-y-4">
+            {[0, 1, 2].map((sec) => (
+              <div key={sec} className="space-y-1.5">
+                <div className="h-3 w-16 mx-2 rounded-[6px] skeleton-block" />
+                {[0, 1, 2, 3].map((item) => (
+                  <div key={item} className="h-8 w-full rounded-[12px] skeleton-block" />
+                ))}
+              </div>
+            ))}
+          </div>
+        </aside>
+
+        {/* Main Column Skeleton */}
+        <div className="flex-1 flex flex-col relative md:ml-[210px] w-full md:w-[calc(100%-210px)] h-dvh overflow-hidden">
+          {/* Topbar Skeleton */}
+          <div className="hidden md:flex items-center justify-between h-14 px-2.5 w-[calc(100%-2rem)] mx-4 mt-2.5 rounded-[20px] border shrink-0 apple-glass-chrome">
+            <div className="h-9 w-full max-w-lg rounded-[10px] skeleton-block" />
+            <div className="flex items-center gap-2.5 ml-4">
+              <div className="h-9 w-9 rounded-[10px] skeleton-block" />
+              <div className="h-9 w-28 rounded-[10px] skeleton-block" />
+            </div>
+          </div>
+
+          {/* Content Skeleton */}
+          <main className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:pt-6">
+            <div className="max-w-[1600px] mx-auto w-full">
+              <TabLoadingFallback />
+            </div>
+          </main>
         </div>
       </div>
     );
@@ -977,7 +1101,7 @@ export default function App() {
   return (
     <PermissionProvider user={loggedInUser} permissionsConfig={permissionsConfig}>
     <ToastProvider>
-    <div className="font-sans min-h-dvh antialiased flex flex-col md:flex-row portal-layout-container" style={{ backgroundColor: 'var(--bg-app)', color: 'var(--text-primary)' }}>
+    <div className="font-sans min-h-dvh antialiased flex flex-col md:flex-row portal-layout-container portal-ambient-canvas" style={{ color: 'var(--text-primary)' }}>
       
       {/* Sidebar navigation viewport */}
       <Sidebar 
@@ -1000,35 +1124,39 @@ export default function App() {
 
       {/* Primary Layout Block */}
       <div
-        className="flex-1 flex flex-col md:ml-[200px] w-full md:w-[calc(100%-200px)] h-dvh overflow-hidden"
-        style={{ backgroundColor: 'var(--bg-app)' }}
+        className="flex-1 flex flex-col relative md:ml-[210px] w-full md:w-[calc(100%-210px)] h-dvh overflow-hidden"
       >
         
-        {/* Topbar Context Search Header */}
-        <Topbar 
-          searchQuery={searchQuery} 
-          onSearchChange={setSearchQuery} 
-          onTabChange={setCurrentTab}
-          assets={assets}
-          currentTab={currentTab}
-          selectedAssetId={selectedAssetId}
-          onSelectAsset={(assetId, tab) => handleSelectAssetAndTab(assetId, tab)}
-          loggedInUser={loggedInUser}
-          onRefreshAllData={refreshData}
-          activeThemeId={activeThemeId}
-          onThemeChange={(id) => { applyTheme(id); setActiveThemeId(id); }}
-          onLogout={handleLogout}
-        />
+        {/* Topbar Context Search Header (floats over scrolling main content on desktop) */}
+        <div className="md:absolute md:top-0 md:left-0 md:right-0 z-40 pointer-events-none">
+          <div className="pointer-events-auto">
+            <Topbar 
+              searchQuery={searchQuery} 
+              onSearchChange={setSearchQuery} 
+              onTabChange={setCurrentTab}
+              assets={assets}
+              currentTab={currentTab}
+              selectedAssetId={selectedAssetId}
+              onSelectAsset={(assetId, tab) => handleSelectAssetAndTab(assetId, tab)}
+              loggedInUser={loggedInUser}
+              onRefreshAllData={refreshData}
+              activeThemeId={activeThemeId}
+              onThemeChange={(id) => { applyTheme(id); setActiveThemeId(id); }}
+              onLogout={handleLogout}
+            />
+          </div>
 
-        {/* Global Broadcast Announcement Banner (Message of the Day) */}
-        {loggedInUser?.messageOfTheDay && (
-          <AnnouncementBanner message={loggedInUser.messageOfTheDay} />
-        )}
+          {/* Global Broadcast Announcement Banner (Message of the Day) */}
+          {loggedInUser?.messageOfTheDay && (
+            <div className="pointer-events-auto">
+              <AnnouncementBanner message={loggedInUser.messageOfTheDay} />
+            </div>
+          )}
+        </div>
 
         {/* Dynamic Context Canvas — ME-9: Suspense enables lazy chunk loading */}
         <main
-          className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:py-6 scroll-edge-y"
-          style={{ backgroundColor: 'var(--bg-app)' }}
+          className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:pt-[78px] md:pb-6 md:scroll-pt-[78px] scroll-edge-y"
         >
           <div className="max-w-[1600px] mx-auto w-full">
             <ErrorBoundary section="Main View">

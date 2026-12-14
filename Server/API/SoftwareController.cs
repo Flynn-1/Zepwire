@@ -290,7 +290,7 @@ public class SoftwareController : ControllerBase
                             {
                                 OrganizationID = orgId,
                                 EntityName = deviceLabel,
-                                Type = "software",
+                                Type = Zepwire.Shared.ActivityTypes.AppRemoved,
                                 Text = $"Uninstalled application '{removed.Name}'{verSuffix} on {deviceLabel}",
                                 StatusLabel = "Removed",
                                 ActorName = "Zepwire Agent",
@@ -316,7 +316,7 @@ public class SoftwareController : ControllerBase
                                     {
                                         OrganizationID = orgId,
                                         EntityName = deviceLabel,
-                                        Type = "software",
+                                        Type = Zepwire.Shared.ActivityTypes.AppUpdate,
                                         Text = $"Upgraded application '{item.Name.Trim()}' from v{fromVer} to v{newVer} on {deviceLabel}",
                                         StatusLabel = "Upgraded",
                                         ActorName = "Zepwire Agent",
@@ -332,7 +332,7 @@ public class SoftwareController : ControllerBase
                                 {
                                     OrganizationID = orgId,
                                     EntityName = deviceLabel,
-                                    Type = "software",
+                                    Type = Zepwire.Shared.ActivityTypes.AppAdded,
                                     Text = $"Installed application '{item.Name.Trim()}'{verSuffix} on {deviceLabel}",
                                     StatusLabel = "Installed",
                                     ActorName = "Zepwire Agent",
@@ -435,7 +435,7 @@ public class SoftwareController : ControllerBase
                             {
                                 OrganizationID = orgId,
                                 EntityName = deviceLabel,
-                                Type = "software",
+                                Type = Zepwire.Shared.ActivityTypes.AppRemoved,
                                 Text = $"Uninstalled application '{request.Name}'{verSuffix} on {deviceLabel}",
                                 StatusLabel = "Removed",
                                 ActorName = User.Identity?.Name ?? "IT Admin",

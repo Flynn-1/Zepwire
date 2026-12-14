@@ -39,7 +39,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
 
   const { addToast } = useToast();
 
-  // Group patches by unique device
+  // Group patches by unique device, seeding all registered assets so up-to-date devices still appear
   const devicesWithPatches = React.useMemo(() => {
     const map = new Map<string, {
       deviceId: string;
@@ -47,6 +47,17 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
       asset?: Asset;
       patches: DevicePatch[];
     }>();
+
+    assets.forEach(asset => {
+      if (asset.id && !map.has(asset.id)) {
+        map.set(asset.id, {
+          deviceId: asset.id,
+          serialNumber: asset.serial || asset.id,
+          asset,
+          patches: []
+        });
+      }
+    });
 
     patches.forEach(patch => {
       if (!map.has(patch.deviceId)) {
@@ -525,51 +536,56 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
       {/* High-Density Metrics Row */}
  <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* Pending Updates */}
- <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <div className="p-3 rounded-[var(--radius-card)] flex flex-col justify-between min-h-[80px]" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
  <div className="flex justify-between items-center mb-1">
  <span className="text-xs font-label-mono font-medium" style={{ color: 'var(--text-muted)' }}>Pending Updates</span>
  <span className="text-[14px] font-medium" style={{ color: 'var(--accent)' }}>•</span>
           </div>
  <div className="flex items-baseline gap-2">
- <div className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{totalPendingCount}</div>
- <div className="text-xs font-label-mono font-medium" style={{ color: 'var(--accent)' }}>+12 (24h)</div>
+ <div className="text-xl font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{totalPendingCount}</div>
+ <div className="text-xs font-label-mono font-medium" style={{ color: totalPendingCount > 0 ? 'var(--accent)' : 'var(--text-muted)' }}>
+              {totalPendingCount > 0 ? `${totalPendingCount} PENDING` : 'ALL CLEAR'}
+            </div>
           </div>
         </div>
 
         {/* Critical Patches */}
- <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'rgba(239,68,68,0.05)', border: '1px solid var(--border)' }}>
+ <div className="p-3 rounded-[var(--radius-card)] flex flex-col justify-between min-h-[80px]" style={{ background: criticalPatchesCount > 0 ? 'rgba(239,68,68,0.05)' : 'var(--bg-surface)', border: '1px solid var(--border)' }}>
  <div className="flex justify-between items-center mb-1">
  <span className="text-xs font-label-mono font-medium text-rose-400">Critical Patches</span>
  <AlertTriangle size={14} className="text-rose-400" />
           </div>
  <div className="flex items-baseline gap-2">
- <div className="text-xl font-semibold text-rose-400">{criticalPatchesCount}</div>
- <div className="text-xs bg-rose-500/10 text-rose-400 px-1.5 py-0.5 rounded font-label-mono font-medium">ACTION REQ</div>
+ <div className="text-xl font-semibold tabular-nums text-rose-400">{criticalPatchesCount}</div>
+ <div className="text-xs bg-rose-500/10 text-rose-400 px-1.5 py-0.5 rounded font-label-mono font-medium">
+              {criticalPatchesCount > 0 ? 'ACTION REQ' : 'NONE'}
+            </div>
           </div>
         </div>
 
         {/* Deploying */}
- <div className="p-3 rounded flex flex-col justify-between min-h-[80px]" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <div className="p-3 rounded-[var(--radius-card)] flex flex-col justify-between min-h-[80px]" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
  <div className="flex justify-between items-center mb-1">
  <span className="text-xs font-label-mono font-medium" style={{ color: 'var(--text-muted)' }}>Deploying</span>
  <RefreshCw size={14} className={upgrading ? 'animate-spin' : ''} style={{ color: 'var(--accent)' }} />
           </div>
  <div className="flex items-baseline gap-2">
- <div className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{activeDeploymentsCount < 10 ? `0${activeDeploymentsCount}` : activeDeploymentsCount}</div>
+ <div className="text-xl font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>{activeDeploymentsCount < 10 ? `0${activeDeploymentsCount}` : activeDeploymentsCount}</div>
  <div className="text-xs font-label-mono font-medium" style={{ color: 'var(--text-muted)' }}>NODES ACTIVE</div>
           </div>
         </div>
       </section>
 
       {/* Advanced Filter Bar */}
- <section className="p-2 rounded flex flex-col md:flex-row items-center gap-3 w-full" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <section className="p-2.5 rounded-[var(--radius-card)] flex flex-col md:flex-row items-center gap-3 w-full" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
  <div className="relative flex-1 w-full">
- <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--text-muted)' }} />
+ <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--text-muted)' }} />
           <input 
- className="w-full rounded py-1 pl-8 pr-3 text-xs focus:outline-none"
+ className="w-full h-9 rounded-[var(--radius-control)] pl-9 pr-3 text-xs focus:outline-none"
             style={{ background: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
             placeholder="Filter by name, ID, or IP..." 
-            type="text"
+            type="search"
+            autoComplete="off"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -598,16 +614,16 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
         </div>
           <button 
             onClick={() => loadPatches()} 
- className="p-1 rounded transition-colors"
-            style={{ color: 'var(--text-muted)' }}
+ className="h-9 w-9 inline-flex items-center justify-center rounded-[var(--radius-control)] transition-colors border cursor-pointer shrink-0"
+            style={{ color: 'var(--text-muted)', borderColor: 'var(--border)', background: 'var(--bg-app)' }}
             title="Refresh"
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
       </section>
 
       {/* Fleet Table Display */}
- <div className="rounded overflow-hidden shadow-xs" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+ <div className="rounded-[var(--radius-card)] overflow-hidden shadow-xs" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
  <div className="overflow-x-auto">
  <table className="w-full text-left border-collapse text-xs">
             <thead>

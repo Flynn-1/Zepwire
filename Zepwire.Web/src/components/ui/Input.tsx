@@ -66,12 +66,16 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             id={id}
             disabled={disabled}
             value={value}
+            autoComplete={props.autoComplete ?? (props.type === 'password' ? 'new-password' : 'off')}
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-form-type="other"
             aria-invalid={Boolean(error)}
             aria-describedby={
               error ? `${id}-error` : helperText ? `${id}-helper` : undefined
             }
             className={cn(
-              'w-full h-9 rounded-lg text-xs bg-[var(--input-bg)] text-[var(--text-primary)]',
+              'w-full h-9 rounded-[var(--radius-control)] text-xs bg-[var(--input-bg)] text-[var(--text-primary)]',
               'border border-[var(--border)] transition-colors placeholder:text-[var(--text-muted)]',
               'focus:outline-none focus:border-[var(--input-focus-border)] focus:ring-2 focus:ring-[var(--input-focus-ring)]',
               'disabled:opacity-50 disabled:cursor-not-allowed',

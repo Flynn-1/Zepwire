@@ -307,77 +307,44 @@ export default function ServerConfigView({
 
   return (
  <div className="w-full space-y-6 pb-16 font-sans">
-      {/* Top Header */}
- <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
- <div className="flex items-start gap-3">
- <div className="p-2.5 rounded-xl bg-[var(--accent)]/10 border border-[var(--accent)]/20 text-[var(--accent)] shrink-0 mt-0.5">
-            <Server size={22} />
-          </div>
-          <div>
- <div className="flex items-center gap-2.5 flex-wrap">
- <h2 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-                Server Configuration
-              </h2>
-              <Badge variant="accent">Global Infrastructure</Badge>
-            </div>
- <p className="text-xs mt-1 text-[var(--text-muted)]">
-              Manage core server parameters, global security &amp; network policies, server administrators, SMTP relays, and agent distribution packages.
-            </p>
-          </div>
-        </div>
-
- <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="md"
-            icon={RefreshCw}
-            loading={statsLoading || adminsLoading}
-            onClick={() => {
-              loadConfig();
-              loadServerStats();
-              loadServerAdmins();
-            }}
-            title="Reload configuration from server"
-          >
- <span className="hidden sm:inline">Reload</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            icon={Save}
-            loading={saving}
-            data-testid="server-config-save-btn"
-            onClick={() => handleSubmit()}
-          >
-            <span>{saving ? 'Saving Changes...' : 'Save Configuration'}</span>
-          </Button>
-        </div>
-      </div>
-
       {/* Live Telemetry Summary Strip (Always visible at top for instant situational awareness) */}
  <Card className="p-4 sm:p-5">
- <div className="flex items-center justify-between pb-3 mb-3.5 border-b border-[var(--border)]">
+ <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-3.5 border-b border-[var(--border)]">
  <div className="flex items-center gap-2">
  <Activity size={16} className="text-[var(--accent)]" />
  <h3 className="font-medium text-xs sm:text-sm tracking-tight text-[var(--text-primary)]">
               Server Overview &amp; Live Fleet Telemetry
             </h3>
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            icon={RefreshCw}
-            loading={statsLoading}
-            onClick={loadServerStats}
-            title="Refresh live metrics"
- className="text-[11px] h-7 px-2.5 text-[var(--text-muted)]"
-          >
-            <span>Refresh Metrics</span>
-          </Button>
+ <div className="flex items-center gap-2.5 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              icon={RefreshCw}
+              loading={statsLoading || adminsLoading}
+              onClick={() => {
+                loadConfig();
+                loadServerStats();
+                loadServerAdmins();
+              }}
+              title="Reload configuration from server"
+            >
+ <span className="hidden sm:inline">Reload</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              icon={Save}
+              loading={saving}
+              data-testid="server-config-save-btn"
+              onClick={() => handleSubmit()}
+            >
+              <span>{saving ? 'Saving Changes...' : 'Save Configuration'}</span>
+            </Button>
+          </div>
         </div>
 
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">

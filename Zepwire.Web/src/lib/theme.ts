@@ -48,23 +48,6 @@ export const THEMES: ThemeDefinition[] = [
       '--ring':         '#14b8a6',
     }
   },
-  {
-    id: 'mono',
-    label: 'Mono',
-    group: 'Basics',
-    preview: ['#f4f4f4', '#ffffff', '#111111', '#333333'],
-    vars: {
-      '--bg-app':       '#f0f0f0',
-      '--bg-surface':   '#ffffff',
-      '--bg-sidebar':   '#f0f0f0',
-      '--border':       '#d0d0d0',
-      '--text-primary': '#111111',
-      '--text-muted':   '#666666',
-      '--accent':       '#111111',
-      '--accent-fg':    '#ffffff',
-      '--ring':         '#111111',
-    }
-  },
 
   // ── Paper / Carbon / Terminal ────────────────────────────────────────────────
   {
@@ -119,98 +102,11 @@ export const THEMES: ThemeDefinition[] = [
     }
   },
 
-  // ── Vanilla / Matrix / Hacker ────────────────────────────────────────────────
-  {
-    id: 'vanilla',
-    label: 'Vanilla',
-    group: 'Vanilla / Matrix / Hacker',
-    preview: ['#fffbeb', '#fffff0', '#92400e', '#78350f'],
-    vars: {
-      '--bg-app':       '#fffbeb',
-      '--bg-surface':   '#fffff5',
-      '--bg-sidebar':   '#fef3c7',
-      '--border':       '#fde68a',
-      '--text-primary': '#78350f',
-      '--text-muted':   '#a16207',
-      '--accent':       '#d97706',
-      '--accent-fg':    '#ffffff',
-      '--ring':         '#d97706',
-    }
-  },
-  {
-    id: 'matrix',
-    label: 'Matrix',
-    group: 'Vanilla / Matrix / Hacker',
-    preview: ['#000500', '#010d01', '#00ff41', '#00cc33'],
-    vars: {
-      '--bg-app':       '#000500',
-      '--bg-surface':   '#010d01',
-      '--bg-sidebar':   '#000300',
-      '--border':       '#003300',
-      '--text-primary': '#00ff41',
-      '--text-muted':   '#00aa22',
-      '--accent':       '#00ff41',
-      '--accent-fg':    '#000500',
-      '--ring':         '#00ff41',
-    }
-  },
-  {
-    id: 'hacker',
-    label: 'Hacker',
-    group: 'Vanilla / Matrix / Hacker',
-    preview: ['#0a0a0a', '#121212', '#ff3300', '#cc2200'],
-    vars: {
-      '--bg-app':       '#0a0a0a',
-      '--bg-surface':   '#121212',
-      '--bg-sidebar':   '#080808',
-      '--border':       '#2a0000',
-      '--text-primary': '#ff3300',
-      '--text-muted':   '#aa2200',
-      '--accent':       '#ff3300',
-      '--accent-fg':    '#0a0a0a',
-      '--ring':         '#ff3300',
-    }
-  },
-
-  // ── Classic / Dim / Lights Out ───────────────────────────────────────────────
-  {
-    id: 'classic',
-    label: 'Classic',
-    group: 'Classic / Dim / Lights Out',
-    preview: ['#eef2f7', '#ffffff', '#1a3a6b', '#1e3a8a'],
-    vars: {
-      '--bg-app':       '#eef2f7',
-      '--bg-surface':   '#ffffff',
-      '--bg-sidebar':   '#1a3a6b',
-      '--border':       '#cbd5e1',
-      '--text-primary': '#1e293b',
-      '--text-muted':   '#64748b',
-      '--accent':       '#1a3a6b',
-      '--accent-fg':    '#ffffff',
-      '--ring':         '#1a3a6b',
-    }
-  },
-  {
-    id: 'dim',
-    label: 'Dim',
-    group: 'Classic / Dim / Lights Out',
-    preview: ['#1e2433', '#242c3d', '#7dd3fc', '#93c5fd'],
-    vars: {
-      '--bg-app':       '#1e2433',
-      '--bg-surface':   '#242c3d',
-      '--bg-sidebar':   '#1a1f2e',
-      '--border':       '#2e3a52',
-      '--text-primary': '#dde6f4',
-      '--text-muted':   '#7890a8',
-      '--accent':       '#7dd3fc',
-      '--accent-fg':    '#1e2433',
-      '--ring':         '#7dd3fc',
-    }
-  },
+  // ── Lights Out ───────────────────────────────────────────────────────────────
   {
     id: 'lights-out',
     label: 'Lights Out',
-    group: 'Classic / Dim / Lights Out',
+    group: 'Lights Out',
     preview: ['#000000', '#0a0a0a', '#ffffff', '#aaaaaa'],
     vars: {
       '--bg-app':       '#000000',
@@ -225,100 +121,11 @@ export const THEMES: ThemeDefinition[] = [
     }
   },
 
-  // ── Sun / Moon ───────────────────────────────────────────────────────────────
-  {
-    id: 'sun',
-    label: 'Sun',
-    group: 'Sun / Moon',
-    preview: ['#fffbf0', '#ffffff', '#f59e0b', '#d97706'],
-    vars: {
-      '--bg-app':       '#fffbf0',
-      '--bg-surface':   '#ffffff',
-      '--bg-sidebar':   '#fef3c7',
-      '--border':       '#fde68a',
-      '--text-primary': '#1c1917',
-      '--text-muted':   '#78716c',
-      '--accent':       '#f59e0b',
-      '--accent-fg':    '#ffffff',
-      '--ring':         '#f59e0b',
-    }
-  },
-  {
-    id: 'moon',
-    label: 'Moon',
-    group: 'Sun / Moon',
-    preview: ['#1a1b2e', '#252741', '#a78bfa', '#8b5cf6'],
-    vars: {
-      '--bg-app':       '#1a1b2e',
-      '--bg-surface':   '#252741',
-      '--bg-sidebar':   '#16172a',
-      '--border':       '#2e3058',
-      '--text-primary': '#e8e9ff',
-      '--text-muted':   '#7c7fac',
-      '--accent':       '#a78bfa',
-      '--accent-fg':    '#1a1b2e',
-      '--ring':         '#a78bfa',
-    }
-  },
-
-  // ── Dawn / Dusk / Midnight ───────────────────────────────────────────────────
-  {
-    id: 'dawn',
-    label: 'Dawn',
-    group: 'Dawn / Dusk / Midnight',
-    preview: ['#fff1f0', '#ffffff', '#fb923c', '#ea580c'],
-    vars: {
-      '--bg-app':       '#fff1f0',
-      '--bg-surface':   '#ffffff',
-      '--bg-sidebar':   '#ffe4e1',
-      '--border':       '#fecaca',
-      '--text-primary': '#1c1917',
-      '--text-muted':   '#a8745b',
-      '--accent':       '#fb923c',
-      '--accent-fg':    '#ffffff',
-      '--ring':         '#fb923c',
-    }
-  },
-  {
-    id: 'dusk',
-    label: 'Dusk',
-    group: 'Dawn / Dusk / Midnight',
-    preview: ['#2d1b4e', '#3d2563', '#c084fc', '#a855f7'],
-    vars: {
-      '--bg-app':       '#2d1b4e',
-      '--bg-surface':   '#3d2563',
-      '--bg-sidebar':   '#261543',
-      '--border':       '#4c2f76',
-      '--text-primary': '#f5e6ff',
-      '--text-muted':   '#a878c8',
-      '--accent':       '#c084fc',
-      '--accent-fg':    '#2d1b4e',
-      '--ring':         '#c084fc',
-    }
-  },
-  {
-    id: 'midnight',
-    label: 'Midnight',
-    group: 'Dawn / Dusk / Midnight',
-    preview: ['#0a0a1a', '#10102a', '#818cf8', '#6366f1'],
-    vars: {
-      '--bg-app':       '#0a0a1a',
-      '--bg-surface':   '#10102a',
-      '--bg-sidebar':   '#080818',
-      '--border':       '#1e1e40',
-      '--text-primary': '#e0e7ff',
-      '--text-muted':   '#6366f1',
-      '--accent':       '#818cf8',
-      '--accent-fg':    '#0a0a1a',
-      '--ring':         '#818cf8',
-    }
-  },
-
-  // ── Sunrise / Sunset / Eclipse ───────────────────────────────────────────────
+  // ── Sunrise / Eclipse ────────────────────────────────────────────────────────
   {
     id: 'sunrise',
     label: 'Sunrise',
-    group: 'Sunrise / Sunset / Eclipse',
+    group: 'Sunrise / Eclipse',
     preview: ['#fff7ed', '#ffffff', '#f97316', '#ea580c'],
     vars: {
       '--bg-app':       '#fff7ed',
@@ -333,26 +140,9 @@ export const THEMES: ThemeDefinition[] = [
     }
   },
   {
-    id: 'sunset',
-    label: 'Sunset',
-    group: 'Sunrise / Sunset / Eclipse',
-    preview: ['#4a0d2a', '#6b1442', '#fb7185', '#f43f5e'],
-    vars: {
-      '--bg-app':       '#4a0d2a',
-      '--bg-surface':   '#6b1442',
-      '--bg-sidebar':   '#3d0b22',
-      '--border':       '#831843',
-      '--text-primary': '#ffe4e6',
-      '--text-muted':   '#fda4af',
-      '--accent':       '#fb7185',
-      '--accent-fg':    '#4a0d2a',
-      '--ring':         '#fb7185',
-    }
-  },
-  {
     id: 'eclipse',
     label: 'Eclipse',
-    group: 'Sunrise / Sunset / Eclipse',
+    group: 'Sunrise / Eclipse',
     preview: ['#18181b', '#27272a', '#facc15', '#eab308'],
     vars: {
       '--bg-app':       '#18181b',
@@ -403,28 +193,11 @@ export const THEMES: ThemeDefinition[] = [
     }
   },
 
-  // ── Alabaster / Obsidian / Neon ──────────────────────────────────────────────
-  {
-    id: 'alabaster',
-    label: 'Alabaster',
-    group: 'Alabaster / Obsidian / Neon',
-    preview: ['#fafaf8', '#ffffff', '#44403c', '#292524'],
-    vars: {
-      '--bg-app':       '#fafaf8',
-      '--bg-surface':   '#ffffff',
-      '--bg-sidebar':   '#f5f4f1',
-      '--border':       '#e7e5e4',
-      '--text-primary': '#292524',
-      '--text-muted':   '#78716c',
-      '--accent':       '#44403c',
-      '--accent-fg':    '#ffffff',
-      '--ring':         '#44403c',
-    }
-  },
+  // ── Obsidian / Neon ──────────────────────────────────────────────────────────
   {
     id: 'obsidian',
     label: 'Obsidian',
-    group: 'Alabaster / Obsidian / Neon',
+    group: 'Obsidian / Neon',
     preview: ['#0c0c0e', '#16161a', '#7f5af0', '#6b46e0'],
     vars: {
       '--bg-app':       '#0c0c0e',
@@ -441,7 +214,7 @@ export const THEMES: ThemeDefinition[] = [
   {
     id: 'neon',
     label: 'Neon',
-    group: 'Alabaster / Obsidian / Neon',
+    group: 'Obsidian / Neon',
     preview: ['#050012', '#0d0023', '#ff00ff', '#00ffff'],
     vars: {
       '--bg-app':       '#050012',

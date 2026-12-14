@@ -64,7 +64,7 @@ namespace Zepwire.Server.Services
                             {
                                 OrganizationID = device.OrganizationID,
                                 EntityName = device.DeviceName ?? device.ID,
-                                Type = "maintenance",
+                                Type = Zepwire.Shared.ActivityTypes.CommandExecution,
                                 Text = $"Terminal execution completed on {device.DeviceName}",
                                 StatusLabel = "Completed",
                                 CreatedAt = DateTime.UtcNow

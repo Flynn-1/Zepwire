@@ -441,7 +441,7 @@ export default function InventoryView({
           await api.joinTerminalSession(signalRConnection, asset.id);
           await api.executeCommandSignalR(signalRConnection, asset.id, shellMode, cmd);
           api.addActivity({
-            type: 'maintenance',
+            type: 'CommandExecution',
             text: `Executed terminal command '${cmd}' via ${shellMode}`,
             entityName: asset.brandModel || asset.id,
             statusLabel: 'Command Executed'
@@ -568,7 +568,7 @@ export default function InventoryView({
       }
 
       api.addActivity({
-        type: 'maintenance',
+        type: 'Session Active',
         text: `Started ${viewOnly ? 'view-only ' : ''}remote control session`,
         entityName: asset.brandModel || asset.id,
         statusLabel: 'Session Active'

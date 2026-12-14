@@ -7,7 +7,7 @@
 import { useState, useEffect } from 'react';
 import { api } from '../lib/api';
 import { AdminUser } from '../types';
-import { Briefcase, Users, Link as LinkIcon, Save, Plus, Shield, Globe, X, Check, Search, Trash2, KeyRound, Building, LayoutDashboard, ExternalLink, AlertTriangle, Loader2, CheckCircle2, RefreshCw, Paintbrush, Key } from 'lucide-react';
+import { Briefcase, Users, Link as LinkIcon, Save, Plus, Shield, Globe, X, Check, Search, Trash2, KeyRound, Building, LayoutDashboard, ExternalLink, AlertTriangle, AlertCircle, Loader2, CheckCircle2, RefreshCw, Paintbrush, Key } from 'lucide-react';
 import { usePermission } from '../hooks/usePermission';
 import { isSafeHttpUrl } from '../lib/urlSecurity';
 import { PERMISSIONS, isOrganizationAdmin } from '../lib/permissions';
@@ -533,22 +533,13 @@ export default function OrganizationView({
 
   return (
  <div className="w-full space-y-6 pb-12 font-sans">
-      {/* Top Header */}
-      <div>
- <h2 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-          Manage Organization
-        </h2>
- <p className="text-xs mt-1 text-[var(--text-muted)]">
-          Manage organization settings, device groups, user invitations, branding, and API keys.
-        </p>
-      </div>
-
       {/* Organization Sub-Navigation Bar */}
-      <div
- className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3"
-        role="tablist"
-        aria-label="Organization sections"
-      >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          role="tablist"
+          aria-label="Organization sections"
+        >
         <button
           type="button"
           role="tab"
@@ -620,17 +611,21 @@ export default function OrganizationView({
             <span>API Keys</span>
           </button>
         )}
-      </div>
-
-      {message && (
- <div className={`p-4 rounded-xl text-sm transition-colors border ${
-          message.type === 'success'
-            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-            : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-        }`}>
-          {message.text}
         </div>
-      )}
+
+        {message && (
+          <div
+            className={`px-3 py-1.5 rounded-[10px] text-xs font-medium flex items-center gap-2 border shrink-0 transition-colors ${
+              message.type === 'success'
+                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+            }`}
+          >
+            {message.type === 'success' ? <Check size={14} className="shrink-0" /> : <AlertCircle size={14} className="shrink-0" />}
+            <span>{message.text}</span>
+          </div>
+        )}
+      </div>
 
       {/* Centralized MSP Client Workspaces Command Center */}
       {adminUser.isMspAccount && multiOrgData?.isMultiOrgEnabled && multiOrgData?.organizations && (
@@ -861,12 +856,14 @@ export default function OrganizationView({
                       <Button
                         variant="primary"
                         size="sm"
+                        icon={Save}
                         onClick={saveOrgDetails}
                         disabled={saving}
- className="shrink-0 whitespace-nowrap"
+                        loading={saving}
+                        loadingText="Saving..."
+                        className="shrink-0 whitespace-nowrap h-9 px-3.5 rounded-[10px]"
                       >
- <Save size={14} className="mr-1.5" />
-                        <span>{saving ? 'Saving...' : 'Save Changes'}</span>
+                        Save Changes
                       </Button>
                     </div>
                   </div>
@@ -887,7 +884,7 @@ export default function OrganizationView({
                         Refresh
                       </button>
                     </div>
- <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--input-bg)] flex flex-col gap-2.5">
+ <div className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--input-bg)] flex flex-col gap-2.5">
  <div className="flex items-center justify-between gap-3">
  <div className="flex items-center gap-4 text-xs">
                           <div>
@@ -906,16 +903,19 @@ export default function OrganizationView({
                           <Button
                             variant="primary"
                             size="sm"
+                            icon={updatingAgents ? Loader2 : undefined}
                             onClick={handleUpdateOrgAgents}
                             disabled={updatingAgents}
- className="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 shrink-0"
+                            className="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 shrink-0 whitespace-nowrap rounded-[10px]"
                           >
- {updatingAgents && <Loader2 size={12} className="animate-spin text-amber-300 mr-1.5" />}
-                            <span>{updatingAgents ? 'Updating Fleet...' : `Update ${agentStats?.outdatedDevices} Agent${(agentStats?.outdatedDevices || 0) > 1 ? 's' : ''}`}</span>
+                            {updatingAgents ? 'Updating Fleet...' : `Update ${agentStats?.outdatedDevices} Agent${(agentStats?.outdatedDevices || 0) > 1 ? 's' : ''}`}
                           </Button>
                         ) : (
- <Badge variant="success" className="text-[11px] font-medium">
- <Check size={13} className="mr-1" /> Up to date
+                          <Badge variant="success" className="text-[11px] font-medium whitespace-nowrap shrink-0 rounded-[10px] px-2.5 py-1">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                              <Check size={12} className="shrink-0" />
+                              <span>Up to date</span>
+                            </span>
                           </Badge>
                         )}
                       </div>
@@ -960,135 +960,127 @@ export default function OrganizationView({
             </Card>
 
             {/* Org Security & Agent Config Card */}
- <Card className="p-6 flex flex-col justify-between">
-              <div>
- <div className="flex items-center gap-2.5 pb-3 mb-4 border-b border-[var(--border)]">
- <Shield size={18} className="text-[var(--accent)]" />
- <h3 className="font-medium text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
-                    Org Security &amp; Agent Config
-                  </h3>
-                </div>
+            <Card className="p-6 flex flex-col">
+              <div className="flex items-center gap-2.5 pb-3 mb-4 border-b border-[var(--border)]">
+                <Shield size={18} className="text-[var(--accent)]" />
+                <h3 className="font-medium text-sm sm:text-base tracking-tight text-[var(--text-primary)]">
+                  Org Security &amp; Agent Config
+                </h3>
+              </div>
 
- <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 pt-1 text-xs">
-                  {/* Column 1 */}
- <div className="space-y-4">
- <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={orgConfig.allowApiLogin}
-                        onChange={() => handleConfigCheckboxChange('allowApiLogin')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
-                      />
-                      <div>
- <span className="font-medium block leading-tight text-[var(--text-primary)]">Allow API Login</span>
- <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
-                          Allow API token authentication and remote session initiation.
-                        </span>
-                      </div>
-                    </label>
-
- <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={orgConfig.enforceAttendedAccess}
-                        onChange={() => handleConfigCheckboxChange('enforceAttendedAccess')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
-                      />
-                      <div>
- <span className="font-medium block leading-tight text-[var(--text-primary)]">Enforce Attended Access</span>
- <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
-                          Prompt endpoint user for consent before remote control begins.
-                        </span>
-                      </div>
-                    </label>
-
- <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={orgConfig.remoteControlNotifyUser}
-                        onChange={() => handleConfigCheckboxChange('remoteControlNotifyUser')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
-                      />
-                      <div>
- <span className="font-medium block leading-tight text-[var(--text-primary)]">Notify User on RC</span>
- <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
-                          Show &quot;Remote Control Active&quot; popup window on endpoint screen.
-                        </span>
-                      </div>
-                    </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-app)]/40 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={orgConfig.allowApiLogin}
+                    onChange={() => handleConfigCheckboxChange('allowApiLogin')}
+                    className="rounded-[4px] border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5 shrink-0"
+                  />
+                  <div>
+                    <span className="font-medium block leading-tight text-[var(--text-primary)]">Allow API Login</span>
+                    <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+                      Allow API token authentication and remote session initiation.
+                    </span>
                   </div>
+                </label>
 
-                  {/* Column 2 */}
- <div className="space-y-4">
- <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={orgConfig.remoteControlRequiresAuthentication}
-                        onChange={() => handleConfigCheckboxChange('remoteControlRequiresAuthentication')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
-                      />
-                      <div>
- <span className="font-medium block leading-tight text-[var(--text-primary)]">Require Auth on RC Page</span>
- <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
-                          Enforce authenticated login to open and view remote sessions.
-                        </span>
-                      </div>
-                    </label>
-
- <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={orgConfig.enableRemoteControlRecording}
-                        onChange={() => handleConfigCheckboxChange('enableRemoteControlRecording')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
-                      />
-                      <div>
- <span className="font-medium block leading-tight text-[var(--text-primary)]">Enable RC Recording</span>
- <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
-                          Automatically record all remote control sessions for this org.
-                        </span>
-                      </div>
-                    </label>
-
-                    {orgConfig.enableRemoteControlRecording && (
- <div className="ml-7 p-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface-2,var(--bg-card))] space-y-1.5 animate-in fade-in duration-150">
- <label className="text-xs font-semibold block text-[var(--text-primary)]">
-                          Recording Retention Period
-                        </label>
- <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            value={orgConfig.recordingRetentionDays || 60}
-                            onChange={(e) => handleRetentionDaysChange(parseInt(e.target.value) || 60)}
- className="text-xs rounded border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-[var(--ring)] cursor-pointer font-medium"
-                          >
-                            <option value={30}>30 Days</option>
-                            <option value={60}>60 Days (Default)</option>
-                            <option value={90}>90 Days</option>
-                            <option value={180}>180 Days</option>
-                          </select>
- <span className="text-[11px] text-[var(--text-muted)]">
-                            Expired encrypted recordings are automatically purged by daily cleanup.
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
- <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={orgConfig.require2FA}
-                        onChange={() => handleConfigCheckboxChange('require2FA')}
- className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5"
-                      />
-                      <div>
- <span className="font-medium block leading-tight text-[var(--text-primary)]">Require 2FA</span>
- <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
-                          Require Two-Factor Authentication for all members in this org.
-                        </span>
-                      </div>
-                    </label>
+                <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-app)]/40 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={orgConfig.remoteControlRequiresAuthentication}
+                    onChange={() => handleConfigCheckboxChange('remoteControlRequiresAuthentication')}
+                    className="rounded-[4px] border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5 shrink-0"
+                  />
+                  <div>
+                    <span className="font-medium block leading-tight text-[var(--text-primary)]">Require Auth on RC Page</span>
+                    <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+                      Enforce authenticated login to open and view remote sessions.
+                    </span>
                   </div>
-                </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-app)]/40 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={orgConfig.enforceAttendedAccess}
+                    onChange={() => handleConfigCheckboxChange('enforceAttendedAccess')}
+                    className="rounded-[4px] border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5 shrink-0"
+                  />
+                  <div>
+                    <span className="font-medium block leading-tight text-[var(--text-primary)]">Enforce Attended Access</span>
+                    <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+                      Prompt endpoint user for consent before remote control begins.
+                    </span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-app)]/40 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={orgConfig.require2FA}
+                    onChange={() => handleConfigCheckboxChange('require2FA')}
+                    className="rounded-[4px] border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5 shrink-0"
+                  />
+                  <div>
+                    <span className="font-medium block leading-tight text-[var(--text-primary)]">Require 2FA</span>
+                    <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+                      Require Two-Factor Authentication for all members in this org.
+                    </span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-app)]/40 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={orgConfig.remoteControlNotifyUser}
+                    onChange={() => handleConfigCheckboxChange('remoteControlNotifyUser')}
+                    className="rounded-[4px] border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5 shrink-0"
+                  />
+                  <div>
+                    <span className="font-medium block leading-tight text-[var(--text-primary)]">Notify User on RC</span>
+                    <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+                      Show &quot;Remote Control Active&quot; popup window on endpoint screen.
+                    </span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg-app)]/40 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={orgConfig.enableRemoteControlRecording}
+                    onChange={() => handleConfigCheckboxChange('enableRemoteControlRecording')}
+                    className="rounded-[4px] border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4 cursor-pointer mt-0.5 shrink-0"
+                  />
+                  <div>
+                    <span className="font-medium block leading-tight text-[var(--text-primary)]">Enable RC Recording</span>
+                    <span className="text-[11px] block mt-0.5 leading-snug text-[var(--text-muted)]">
+                      Automatically record all remote control sessions for this org.
+                    </span>
+                  </div>
+                </label>
+
+                {orgConfig.enableRemoteControlRecording && (
+                  <div className="sm:col-span-2 p-3.5 rounded-[10px] border border-[var(--border)] bg-[var(--input-bg)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <label className="text-xs font-semibold block text-[var(--text-primary)]">
+                        Recording Retention Period
+                      </label>
+                      <span className="text-[11px] text-[var(--text-muted)] block mt-0.5">
+                        Expired encrypted recordings are automatically purged by daily cleanup.
+                      </span>
+                    </div>
+                    <select
+                      value={orgConfig.recordingRetentionDays || 60}
+                      onChange={(e) => handleRetentionDaysChange(parseInt(e.target.value) || 60)}
+                      className="text-xs rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-[var(--ring)] cursor-pointer font-medium shrink-0"
+                    >
+                      <option value={30}>30 Days</option>
+                      <option value={60}>60 Days (Default)</option>
+                      <option value={90}>90 Days</option>
+                      <option value={180}>180 Days</option>
+                    </select>
+                  </div>
+                )}
               </div>
             </Card>
           </div>

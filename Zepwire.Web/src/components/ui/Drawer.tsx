@@ -97,8 +97,8 @@ export function Drawer({
         className={cn(
           'fixed inset-y-0 z-50 w-full bg-[var(--bg-surface)] shadow-2xl flex flex-col overflow-hidden',
           'animate-in duration-200 ease-out',
-          side === 'right' && 'right-0 border-l border-[var(--border)] slide-in-from-right',
-          side === 'left' && 'left-0 border-r border-[var(--border)] slide-in-from-left',
+          side === 'right' && 'right-0 md:rounded-l-[20px] border-l border-[var(--border)] slide-in-from-right',
+          side === 'left' && 'left-0 md:rounded-r-[20px] border-r border-[var(--border)] slide-in-from-left',
           sizeStyles[size],
           className
         )}
@@ -113,7 +113,7 @@ export function Drawer({
         >
           <div className="flex items-center gap-3 min-w-0 pr-2">
             {Icon && (
-              <div className="w-7 h-7 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-[10px] bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
                 <Icon size={14} />
               </div>
             )}
@@ -136,7 +136,7 @@ export function Drawer({
             <button
               type="button"
               onClick={onClose}
-              className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1 rounded-[9px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.95] cursor-pointer transition-[color,background-color,transform] duration-100 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1 rounded-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.95] cursor-pointer transition-[color,background-color,transform] duration-100 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               aria-label="Close drawer"
             >
               <X size={16} />

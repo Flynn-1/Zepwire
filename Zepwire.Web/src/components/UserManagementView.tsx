@@ -49,9 +49,11 @@ import {
   AlertTriangle,
   RotateCcw,
   SlidersHorizontal,
-  ChevronDown
+  ChevronDown,
+  Activity,
+  Clock
 } from 'lucide-react';
-import { Asset, AdminUser } from '../types';
+import { Asset, AdminUser, RecentActivity } from '../types';
 import { usePermissionProps, usePermission } from '../hooks/usePermission';
 
 interface UserManagementViewProps {
@@ -266,13 +268,31 @@ export default function UserManagementView({
   loggedInUser,
   onPermissionsChanged
 }: UserManagementViewProps) {
-  const [activeTab, setActiveTab] = useState<'members' | 'rbac'>('members');
+  const [activeTab, setActiveTab] = useState<'members' | 'rbac' | 'policies' | 'events'>('members');
+  const [eventsSearch, setEventsSearch] = useState('');
+  const [eventsStatusFilter, setEventsStatusFilter] = useState<'ALL' | 'FAILED' | 'SUCCESS' | 'PENDING'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [twoFactorFilter, setTwoFactorFilter] = useState('ALL');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
-  const [userDetailSection, setUserDetailSection] = useState<'info' | 'authentication' | 'privileges' | 'devices'>('info');
+  const [userDetailSection, setUserDetailSection] = useState<'info' | 'authentication' | 'privileges' | 'devices' | 'activity' | 'policy'>('info');
+  const [authPolicies, setAuthPolicies] = useState<any[]>([]);
+  const [loadingPolicies, setLoadingPolicies] = useState(false);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [editingPolicy, setEditingPolicy] = useState<any | null>(null);
+  const [userAuthPolicyInfo, setUserAuthPolicyInfo] = useState<{
+    assignedPolicyId: string | null;
+    effectivePolicy: any;
+    authenticatorEnabled?: boolean;
+    emailTwoFactorEnabled: boolean;
+    passkeyCount: number;
+    passkeys?: Array<{ credentialId: string; name: string; createdAt: string; lastUsedAt?: string }>;
+  } | null>(null);
+  const [loadingUserPolicy, setLoadingUserPolicy] = useState(false);
+  const [savingUserPolicy, setSavingUserPolicy] = useState(false);
+  const [userActivities, setUserActivities] = useState<RecentActivity[]>([]);
+  const [loadingUserActivities, setLoadingUserActivities] = useState(false);
   const [userProfileOverrides, setUserProfileOverrides] = useState<Record<string, { firstName: string; lastName: string; email: string }>>({});
   const [userProfileDraft, setUserProfileDraft] = useState<{ firstName: string; lastName: string; email: string } | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -297,7 +317,14 @@ export default function UserManagementView({
   const [copiedEmail, setCopiedEmail] = useState(false);
 
   // 2FA Reset Confirmation Modal
-  const [twoFactorUserToReset, setTwoFactorUserToReset] = useState<{ id?: string; email: string; name: string } | null>(null);
+  const [twoFactorUserToReset, setTwoFactorUserToReset] = useState<{
+    id?: string;
+    email: string;
+    name: string;
+    method?: 'all' | 'totp' | 'email' | 'passkeys' | 'passkey';
+    credentialId?: string;
+    methodLabel?: string;
+  } | null>(null);
   const [isResetting2FA, setIsResetting2FA] = useState(false);
 
   // Reset Password Modal State
@@ -445,6 +472,18 @@ export default function UserManagementView({
     }
   };
 
+  const loadUserActivities = async () => {
+    setLoadingUserActivities(true);
+    try {
+      const data = await api.getActivities();
+      setUserActivities(data || []);
+    } catch (e) {
+      console.warn("Failed to load user activity logs:", e);
+    } finally {
+      setLoadingUserActivities(false);
+    }
+  };
+
   // 2FA Reset Handler
   const handleConfirmReset2FA = async () => {
     if (!twoFactorUserToReset) return;
@@ -452,13 +491,27 @@ export default function UserManagementView({
     setErrorMessage(null);
 
     try {
+      const resetMethod = twoFactorUserToReset.method || 'all';
+      const label = twoFactorUserToReset.methodLabel || 'All Two-Factor Authentication methods';
       if ((api as any).resetUserTwoFactor) {
-        await (api as any).resetUserTwoFactor(twoFactorUserToReset.id || twoFactorUserToReset.email);
+        await (api as any).resetUserTwoFactor(
+          twoFactorUserToReset.id || twoFactorUserToReset.email,
+          resetMethod,
+          twoFactorUserToReset.credentialId
+        );
       }
+
+      const refreshedInfo = await api.getUserAuthPolicy(twoFactorUserToReset.id || twoFactorUserToReset.email).catch(() => null);
+      if (refreshedInfo) {
+        setUserAuthPolicyInfo(refreshedInfo);
+      }
+      const stillHas2FA = refreshedInfo
+        ? (!!refreshedInfo.authenticatorEnabled || !!refreshedInfo.emailTwoFactorEnabled || (refreshedInfo.passkeyCount ?? 0) > 0)
+        : false;
 
       await safeLogActivity({
         type: 'maintenance',
-        text: `Reset Two-Factor Authentication (2FA) for technician account: ${twoFactorUserToReset.email}`,
+        text: `Reset ${label} for technician account: ${twoFactorUserToReset.email}`,
         entityName: twoFactorUserToReset.email,
         statusLabel: '2FA Reset',
         timeAgo: 'Just now'
@@ -466,10 +519,10 @@ export default function UserManagementView({
 
       setTwoFactorOverrides(prev => ({
         ...prev,
-        [twoFactorUserToReset.email.toLowerCase()]: false
+        [twoFactorUserToReset.email.toLowerCase()]: stillHas2FA
       }));
 
-      setSuccessMessage(`Two-Factor Authentication (2FA) successfully reset for ${twoFactorUserToReset.email}. They can now sign in with their password.`);
+      setSuccessMessage(`${label} reset and active sessions revoked for ${twoFactorUserToReset.email}.`);
       setTimeout(() => setSuccessMessage(null), 5000);
       setTwoFactorUserToReset(null);
     } catch (err: any) {
@@ -677,7 +730,7 @@ export default function UserManagementView({
       if (isCurrentlyEnabled) {
         updatedPerms = updatedPerms.filter(p => !allCategoryIds.includes(p));
       } else {
-        allCategoryIds.forEach(id => {
+        [permId, ...categoryPermIds].forEach(id => {
           if (!updatedPerms.includes(id)) {
             updatedPerms.push(id);
           }
@@ -697,7 +750,7 @@ export default function UserManagementView({
 
       const isCurrentlyEnabled = updatedPerms.includes(permId);
       if (isCurrentlyEnabled) {
-        updatedPerms = updatedPerms.filter(p => !permId);
+        updatedPerms = updatedPerms.filter(p => p !== permId);
       } else {
         if (cat) {
           if (!updatedPerms.includes(cat.mainId)) {
@@ -725,6 +778,7 @@ export default function UserManagementView({
       if (onPermissionsChanged) onPermissionsChanged();
     }).catch(err => {
       console.warn("Failed to auto-sync role permission toggle:", err);
+      setErrorMessage(err?.message || "Failed to save role permission toggle.");
     });
   };
 
@@ -822,9 +876,69 @@ export default function UserManagementView({
               <span>Roles &amp; Permissions</span>
             </button>
           )}
+
+          {canManagePermissions && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('policies');
+                if (authPolicies.length === 0) {
+                  setLoadingPolicies(true);
+                  api.getAuthPolicies()
+                    .then((list: any[]) => setAuthPolicies(Array.isArray(list) ? list : []))
+                    .catch((e: any) => setErrorMessage(e.message || 'Failed to load policies'))
+                    .finally(() => setLoadingPolicies(false));
+                }
+              }}
+              className={`pb-2.5 text-xs flex items-center gap-2 border-b-2 -mb-px transition-colors cursor-pointer ${
+                activeTab === 'policies'
+                  ? 'border-[var(--ring)] text-[var(--text-primary)] font-semibold'
+                  : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium'
+              }`}
+            >
+              <ShieldCheck size={13} />
+              <span>Policies</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('events');
+              loadUserActivities();
+            }}
+            className={`pb-2.5 text-xs flex items-center gap-2 border-b-2 -mb-px transition-colors cursor-pointer ${
+              activeTab === 'events'
+                ? 'border-[var(--ring)] text-[var(--text-primary)] font-semibold'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium'
+            }`}
+          >
+            <Activity size={13} />
+            <span>Events</span>
+          </button>
         </div>
 
-        <div className="pb-2">
+        <div className="pb-2 flex items-center gap-3 flex-wrap justify-end">
+          {errorMessage && (
+            <div className="bg-rose-500/10 border border-rose-500/20 text-rose-500 px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs">
+              <ShieldAlert size={14} className="shrink-0" />
+              <span className="max-w-md truncate">{errorMessage}</span>
+              <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-500 hover:opacity-80 p-0.5 cursor-pointer shrink-0">
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
+          {activeTab !== 'rbac' && successMessage && (
+            <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs">
+              <Check size={14} className="shrink-0" />
+              <span className="font-medium max-w-md truncate">{successMessage}</span>
+              <button type="button" onClick={() => setSuccessMessage(null)} className="text-emerald-500 hover:opacity-80 p-0.5 cursor-pointer shrink-0">
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
           <Button
             variant="primary"
             size="sm"
@@ -836,31 +950,6 @@ export default function UserManagementView({
           </Button>
         </div>
       </div>
-
-      {/* Banner Feedback */}
-      {errorMessage && (
-        <div className="bg-rose-500/10 border border-rose-500/20 text-rose-500 px-4 py-3 rounded-xl flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2.5">
-            <ShieldAlert size={16} className="shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-          <button type="button" onClick={() => setErrorMessage(null)} className="text-rose-500 hover:opacity-80 p-0.5 cursor-pointer">
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
-      {successMessage && (
-        <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 px-4 py-3 rounded-xl flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2.5">
-            <Check size={16} className="shrink-0" />
-            <span className="font-medium">{successMessage}</span>
-          </div>
-          <button type="button" onClick={() => setSuccessMessage(null)} className="text-emerald-500 hover:opacity-80 p-0.5 cursor-pointer">
-            <X size={14} />
-          </button>
-        </div>
-      )}
 
       {/* Tab 1: Members Directory & Inspector */}
       {activeTab === 'members' && (
@@ -899,6 +988,8 @@ export default function UserManagementView({
                 { id: 'authentication' as const, label: 'Authentication', icon: Shield },
                 { id: 'privileges' as const, label: 'Privileges & Role', icon: Key },
                 { id: 'devices' as const, label: 'Assigned Devices', icon: Laptop, count: userAssignedAssets.length },
+                { id: 'activity' as const, label: 'Activity', icon: Activity },
+                { id: 'policy' as const, label: 'Policy', icon: ShieldCheck },
               ];
 
               const rawDisplayName =
@@ -991,7 +1082,25 @@ export default function UserManagementView({
                           <button
                             key={tab.id}
                             type="button"
-                            onClick={() => setUserDetailSection(tab.id)}
+                            onClick={() => {
+                            setUserDetailSection(tab.id);
+                            if (tab.id === 'activity') {
+                              loadUserActivities();
+                            }
+                            if (tab.id === 'policy' || tab.id === 'authentication') {
+                              setLoadingUserPolicy(true);
+                              Promise.all([
+                                api.getAuthPolicies(),
+                                api.getUserAuthPolicy(selectedUser.id || selectedUser.email)
+                              ])
+                                .then(([policies, info]) => {
+                                  setAuthPolicies(Array.isArray(policies) ? policies : []);
+                                  setUserAuthPolicyInfo(info);
+                                })
+                                .catch((e: any) => setErrorMessage(e.message || 'Failed to load user authentication details'))
+                                .finally(() => setLoadingUserPolicy(false));
+                            }
+                          }}
                             className={`w-full h-10 px-5 text-xs flex items-center justify-between transition-colors cursor-pointer border-l-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${
                               active
                                 ? 'border-[var(--ring)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold'
@@ -1161,35 +1270,126 @@ export default function UserManagementView({
 
                       {userDetailSection === 'authentication' && (
                         <div className="space-y-5">
-                          <div className="pb-3.5 border-b border-[var(--border)]">
-                            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Authentication &amp; Security</h3>
-                            <p className="text-xs text-[var(--text-muted)] mt-0.5">Manage multi-factor authentication and password credentials.</p>
-                          </div>
 
-                          <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-app)]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
-                                <Smartphone size={15} className="text-[var(--text-muted)]" />
-                                <span className="text-xs font-semibold text-[var(--text-primary)]">Two-Factor Authentication (TOTP)</span>
-                                {is2FA ? (
-                                  <Badge variant="success" dot pill>Active</Badge>
-                                ) : (
-                                  <Badge variant="neutral" dot pill>Not configured</Badge>
-                                )}
-                              </div>
-                              <p className="text-xs text-[var(--text-muted)] max-w-xl">
-                                Resetting the 2FA secret immediately revokes the current authenticator key so the user can enroll a new device on next sign-in.
-                              </p>
+                          <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-app)]/50 space-y-2.5">
+                            <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+                              Enrolled Authentication Methods
                             </div>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              icon={RotateCcw}
-                              onClick={() => setTwoFactorUserToReset({ id: selectedUser.id, email: selectedUser.email, name: selectedUser.name })}
-                              className="shrink-0 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10"
-                            >
-                              Reset 2FA Secret
-                            </Button>
+                              {loadingUserPolicy && !userAuthPolicyInfo ? (
+                                <div className="text-xs text-[var(--text-muted)] py-2">Loading enrolled 2FA methods...</div>
+                              ) : (
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                                  <div className="p-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] flex flex-col justify-between gap-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[var(--text-primary)] font-medium">Authenticator App (TOTP)</span>
+                                      <Badge variant={(userAuthPolicyInfo?.authenticatorEnabled ?? false) ? 'success' : 'neutral'}>
+                                        {(userAuthPolicyInfo?.authenticatorEnabled ?? false) ? 'Configured' : 'Not set'}
+                                      </Badge>
+                                    </div>
+                                    {(userAuthPolicyInfo?.authenticatorEnabled ?? false) && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        icon={RotateCcw}
+                                        onClick={() => setTwoFactorUserToReset({
+                                          id: selectedUser.id,
+                                          email: selectedUser.email,
+                                          name: selectedUser.name,
+                                          method: 'totp',
+                                          methodLabel: 'Authenticator App (TOTP)'
+                                        })}
+                                        className="w-full justify-center text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10"
+                                      >
+                                        Reset TOTP
+                                      </Button>
+                                    )}
+                                  </div>
+
+                                  <div className="p-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] flex flex-col justify-between gap-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[var(--text-primary)] font-medium">Email 2FA (OTP)</span>
+                                      <Badge variant={userAuthPolicyInfo?.emailTwoFactorEnabled ? 'success' : 'neutral'}>
+                                        {userAuthPolicyInfo?.emailTwoFactorEnabled ? 'Enabled' : 'Not set'}
+                                      </Badge>
+                                    </div>
+                                    {userAuthPolicyInfo?.emailTwoFactorEnabled && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        icon={RotateCcw}
+                                        onClick={() => setTwoFactorUserToReset({
+                                          id: selectedUser.id,
+                                          email: selectedUser.email,
+                                          name: selectedUser.name,
+                                          method: 'email',
+                                          methodLabel: 'Email 2FA (OTP)'
+                                        })}
+                                        className="w-full justify-center text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10"
+                                      >
+                                        Reset Email 2FA
+                                      </Button>
+                                    )}
+                                  </div>
+
+                                  <div className="p-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] flex flex-col justify-between gap-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-[var(--text-primary)] font-medium">FIDO2 / Passkeys</span>
+                                      <Badge variant={(userAuthPolicyInfo?.passkeyCount ?? 0) > 0 ? 'success' : 'neutral'}>
+                                        {(userAuthPolicyInfo?.passkeyCount ?? 0) > 0
+                                          ? `${userAuthPolicyInfo?.passkeyCount} registered`
+                                          : 'None'}
+                                      </Badge>
+                                    </div>
+                                    {(userAuthPolicyInfo?.passkeyCount ?? 0) > 0 && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        icon={RotateCcw}
+                                        onClick={() => setTwoFactorUserToReset({
+                                          id: selectedUser.id,
+                                          email: selectedUser.email,
+                                          name: selectedUser.name,
+                                          method: 'passkeys',
+                                          methodLabel: 'All FIDO2 / WebAuthn Passkeys'
+                                        })}
+                                        className="w-full justify-center text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10"
+                                      >
+                                        Reset Passkeys
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+
+                              {userAuthPolicyInfo?.passkeys && userAuthPolicyInfo.passkeys.length > 0 && (
+                                <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] divide-y divide-[var(--border)]">
+                                  {userAuthPolicyInfo.passkeys.map((pk) => (
+                                    <div key={pk.credentialId} className="px-3 py-2 flex items-center justify-between gap-3 text-xs">
+                                      <div>
+                                        <span className="font-medium text-[var(--text-primary)]">{pk.name}</span>
+                                        <span className="ml-2 text-[11px] text-[var(--text-muted)]">
+                                          Added {new Date(pk.createdAt).toLocaleDateString()}
+                                          {pk.lastUsedAt ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleDateString()}` : ''}
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => setTwoFactorUserToReset({
+                                          id: selectedUser.id,
+                                          email: selectedUser.email,
+                                          name: selectedUser.name,
+                                          method: 'passkey',
+                                          credentialId: pk.credentialId,
+                                          methodLabel: `Passkey "${pk.name}"`
+                                        })}
+                                        className="text-xs font-medium text-rose-500 hover:underline cursor-pointer shrink-0"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                           </div>
 
                           <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-app)]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1224,10 +1424,6 @@ export default function UserManagementView({
 
                       {userDetailSection === 'privileges' && (
                         <div className="space-y-5">
-                          <div className="pb-3.5 border-b border-[var(--border)]">
-                            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Privileges &amp; Role Assignment</h3>
-                            <p className="text-xs text-[var(--text-muted)] mt-0.5">Assign the RBAC role that governs this user&apos;s console permissions.</p>
-                          </div>
 
                           <div className="max-w-md space-y-2">
                             <label className="block text-xs font-medium text-[var(--text-primary)]">
@@ -1258,12 +1454,6 @@ export default function UserManagementView({
 
                       {userDetailSection === 'devices' && (
                         <div className="space-y-5">
-                          <div className="pb-3.5 border-b border-[var(--border)]">
-                            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                              Assigned Endpoints ({userAssignedAssets.length})
-                            </h3>
-                            <p className="text-xs text-[var(--text-muted)] mt-0.5">Hardware assets currently assigned to {selectedUser.name}.</p>
-                          </div>
 
                           {userAssignedAssets.length === 0 ? (
                             <div className="py-10 text-center border border-dashed border-[var(--border)] rounded-xl text-xs text-[var(--text-muted)]">
@@ -1288,6 +1478,196 @@ export default function UserManagementView({
                                   <ExternalLink size={14} className="text-[var(--text-muted)] group-hover:text-[var(--text-primary)] shrink-0" />
                                 </div>
                               ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {userDetailSection === 'activity' && (
+                        <div className="space-y-4">
+
+                          {(() => {
+                            const targetEmail = (selectedUser.email || '').trim().toLowerCase();
+                            const targetName = (selectedUser.name || '').trim().toLowerCase();
+                            const scopedLogs = userActivities.filter(a => {
+                              const actor = (a.actorEmail || '').trim().toLowerCase();
+                              const entity = (a.entityName || '').trim().toLowerCase();
+                              const text = (a.text || '').toLowerCase();
+                              return (
+                                (targetEmail && (actor === targetEmail || entity === targetEmail || text.includes(targetEmail))) ||
+                                (targetName && targetName !== targetEmail && entity === targetName)
+                              );
+                            });
+
+                            if (loadingUserActivities && userActivities.length === 0) {
+                              return (
+                                <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+                                  Loading user activity logs...
+                                </div>
+                              );
+                            }
+
+                            if (scopedLogs.length === 0) {
+                              return (
+                                <div className="py-10 text-center border border-dashed border-[var(--border)] rounded-xl text-xs text-[var(--text-muted)]">
+                                  No login or security activity recorded for this user yet.
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div className="border border-[var(--border)] rounded-xl overflow-hidden bg-[var(--bg-app)]/30">
+                                <table className="w-full text-left border-collapse text-xs">
+                                  <thead>
+                                    <tr className="bg-[var(--bg-hover)] text-[var(--text-muted)] border-b border-[var(--border)]">
+                                      <th className="px-4 py-2.5 font-medium whitespace-nowrap">Type</th>
+                                      <th className="px-4 py-2.5 font-medium">Activity</th>
+                                      <th className="px-4 py-2.5 font-medium whitespace-nowrap">Actor</th>
+                                      <th className="px-4 py-2.5 font-medium whitespace-nowrap">Status</th>
+                                      <th className="px-4 py-2.5 font-medium whitespace-nowrap">
+                                        <div className="flex items-center justify-between gap-3">
+                                          <span>Time</span>
+                                          <button
+                                            type="button"
+                                            onClick={loadUserActivities}
+                                            disabled={loadingUserActivities}
+                                            title="Refresh activity logs"
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                                          >
+                                            <RefreshCw size={12} className={loadingUserActivities ? 'animate-spin' : ''} />
+                                            <span>Refresh</span>
+                                          </button>
+                                        </div>
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
+                                    {scopedLogs.slice(0, 10).map(log => {
+                                      const statusLower = (log.statusLabel || '').toLowerCase();
+                                      const isFail = statusLower === 'failed' || statusLower === 'locked' || (log.type || '').toLowerCase() === 'error';
+                                      return (
+                                        <tr key={log.id} className="hover:bg-[var(--bg-hover)] transition-colors">
+                                          <td className="px-4 py-2 whitespace-nowrap font-medium text-[var(--text-secondary)]">
+                                            {log.type}
+                                          </td>
+                                          <td className="px-4 py-2 whitespace-normal break-words max-w-md">
+                                            {log.text}
+                                          </td>
+                                          <td className="px-4 py-2 whitespace-nowrap text-[var(--text-muted)]">
+                                            {log.actorEmail || log.actorName || 'System'}
+                                          </td>
+                                          <td className="px-4 py-2 whitespace-nowrap">
+                                            {log.statusLabel && (
+                                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${
+                                                isFail
+                                                  ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                                                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border)]'
+                                              }`}>
+                                                {log.statusLabel}
+                                              </span>
+                                            )}
+                                          </td>
+                                          <td className="px-4 py-2 whitespace-nowrap text-[var(--text-muted)] tabular-nums">
+                                            <span className="inline-flex items-center gap-1">
+                                              <Clock size={12} />
+                                              {new Date(log.createdAt).toLocaleString()}
+                                            </span>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      )}
+
+                      {userDetailSection === 'policy' && (
+                        <div className="space-y-5">
+
+                          {loadingUserPolicy ? (
+                            <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+                              Loading user authentication policy...
+                            </div>
+                          ) : (
+                            <div className="space-y-4">
+                              <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-app)]/40 space-y-3">
+                                <label className="block text-xs font-medium text-[var(--text-primary)]">
+                                  Assigned Authentication Policy
+                                </label>
+                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                                  <div className="flex-1">
+                                    <CustomSelect
+                                      value={userAuthPolicyInfo?.assignedPolicyId || ''}
+                                      onChange={async (val) => {
+                                        setSavingUserPolicy(true);
+                                        setErrorMessage(null);
+                                        try {
+                                          const res = await api.assignUserAuthPolicy(selectedUser.id || selectedUser.email, val || null);
+                                          setUserAuthPolicyInfo((prev) => prev ? { ...prev, assignedPolicyId: res.assignedPolicyId, effectivePolicy: res.effectivePolicy } : res);
+                                          setSuccessMessage(`Authentication policy updated for ${selectedUser.email}.`);
+                                        } catch (e: any) {
+                                          setErrorMessage(e.message || 'Failed to assign authentication policy');
+                                        } finally {
+                                          setSavingUserPolicy(false);
+                                        }
+                                      }}
+                                      disabled={!canManagePermissions || savingUserPolicy}
+                                      options={[
+                                        { value: '', label: 'Inherit Organization Default' },
+                                        ...authPolicies.map((p: any) => ({
+                                          value: p.id,
+                                          label: `${p.name}${p.isDefault ? ' (Default)' : ''}`
+                                        }))
+                                      ]}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              {userAuthPolicyInfo?.effectivePolicy && (
+                                <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] space-y-3">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                                      Effective Policy: {userAuthPolicyInfo.effectivePolicy.name}
+                                    </span>
+                                    <Badge variant={userAuthPolicyInfo.effectivePolicy.require2FA ? 'success' : 'neutral'}>
+                                      {userAuthPolicyInfo.effectivePolicy.require2FA ? '2FA Required' : '2FA Optional'}
+                                    </Badge>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                                    <div className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-app)]/30 flex items-center justify-between">
+                                      <span className="text-[var(--text-muted)]">Authenticator App (TOTP)</span>
+                                      <Badge variant={userAuthPolicyInfo.effectivePolicy.allowAuthenticatorApp ? 'success' : 'neutral'}>
+                                        {userAuthPolicyInfo.effectivePolicy.allowAuthenticatorApp ? 'Allowed' : 'Disabled'}
+                                      </Badge>
+                                    </div>
+                                    <div className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-app)]/30 flex items-center justify-between">
+                                      <span className="text-[var(--text-muted)]">Email 2FA (OTP)</span>
+                                      <Badge variant={userAuthPolicyInfo.effectivePolicy.allowEmailOtp ? 'success' : 'neutral'}>
+                                        {userAuthPolicyInfo.effectivePolicy.allowEmailOtp ? 'Allowed' : 'Disabled'}
+                                      </Badge>
+                                    </div>
+                                    <div className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-app)]/30 flex items-center justify-between">
+                                      <span className="text-[var(--text-muted)]">FIDO2 / WebAuthn Passkey</span>
+                                      <Badge variant={userAuthPolicyInfo.effectivePolicy.allowPasskey ? 'success' : 'neutral'}>
+                                        {userAuthPolicyInfo.effectivePolicy.allowPasskey ? 'Allowed' : 'Disabled'}
+                                      </Badge>
+                                    </div>
+                                    <div className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-app)]/30 flex items-center justify-between">
+                                      <span className="text-[var(--text-muted)]">Self-Service 2FA Reset</span>
+                                      <Badge variant={userAuthPolicyInfo.effectivePolicy.allowSelfService2FAReset ? 'success' : 'neutral'}>
+                                        {userAuthPolicyInfo.effectivePolicy.allowSelfService2FAReset ? 'Allowed' : 'Admin Only'}
+                                      </Badge>
+                                    </div>
+                                  </div>
+                                  <div className="text-[11px] text-[var(--text-muted)] pt-1">
+                                    Enrolled extras: Email 2FA ({userAuthPolicyInfo.emailTwoFactorEnabled ? 'Enabled' : 'Not set'}) · Passkeys ({userAuthPolicyInfo.passkeyCount})
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1583,7 +1963,17 @@ export default function UserManagementView({
                 <p className="text-xs text-[var(--text-muted)] mt-0.5">Configure module access and granular administrative privileges.</p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap justify-end shrink-0">
+                {successMessage && (
+                  <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs">
+                    <Check size={14} className="shrink-0" />
+                    <span className="font-medium whitespace-nowrap">{successMessage}</span>
+                    <button type="button" onClick={() => setSuccessMessage(null)} className="text-emerald-500 hover:opacity-80 p-0.5 cursor-pointer shrink-0">
+                      <X size={12} />
+                    </button>
+                  </div>
+                )}
+
                 <Button
                   variant={isDirty ? 'primary' : 'secondary'}
                   size="sm"
@@ -1676,6 +2066,336 @@ export default function UserManagementView({
         </div>
       )}
 
+      {/* Tab 3: Organization Authentication Policies */}
+      {activeTab === 'policies' && canManagePermissions && (
+        <div className="space-y-4">
+          <div className="border border-[var(--border)] rounded-xl bg-[var(--bg-surface)] overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Organization Authentication Policies
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Configure 2FA requirements, allowed MFA methods (Authenticator App, Email 2FA, Passkey), and self-service 2FA reset rules.
+                </p>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Plus}
+                onClick={() =>
+                  setEditingPolicy({
+                    id: '',
+                    name: '',
+                    description: '',
+                    isDefault: false,
+                    require2FA: true,
+                    allowAuthenticatorApp: true,
+                    allowEmailOtp: true,
+                    allowPasskey: true,
+                    allowSelfService2FAReset: false,
+                    rememberDeviceDays: 30
+                  })
+                }
+              >
+                New Policy
+              </Button>
+            </div>
+
+            {editingPolicy && (
+              <div className="p-5 border-b border-[var(--border)] bg-[var(--bg-app)]/40 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                    {editingPolicy.id ? `Edit Policy: ${editingPolicy.name}` : 'Create Authentication Policy'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPolicy(null)}
+                    className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">Policy Name</label>
+                    <Input
+                      placeholder="e.g. Strict Admins / Standard Staff"
+                      value={editingPolicy.name}
+                      onChange={(e) => setEditingPolicy({ ...editingPolicy, name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">Description</label>
+                    <Input
+                      placeholder="Optional description"
+                      value={editingPolicy.description || ''}
+                      onChange={(e) => setEditingPolicy({ ...editingPolicy, description: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                  {[
+                    { key: 'require2FA', label: 'Require 2FA at Sign-In' },
+                    { key: 'allowAuthenticatorApp', label: 'Allow Authenticator App (TOTP)' },
+                    { key: 'allowEmailOtp', label: 'Allow Email 2FA (OTP)' },
+                    { key: 'allowPasskey', label: 'Allow FIDO2 / WebAuthn Passkey' },
+                    { key: 'allowSelfService2FAReset', label: 'Allow Self-Service 2FA Reset' },
+                    { key: 'isDefault', label: 'Set as Organization Default' }
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]"
+                    >
+                      <span className="text-[var(--text-primary)] font-medium">{item.label}</span>
+                      <ToggleSwitch
+                        isOn={!!editingPolicy[item.key]}
+                        onToggle={() => setEditingPolicy({ ...editingPolicy, [item.key]: !editingPolicy[item.key] })}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button variant="secondary" size="sm" onClick={() => setEditingPolicy(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={savingPolicy}
+                    onClick={async () => {
+                      if (!editingPolicy.name?.trim()) {
+                        setErrorMessage('Policy name is required.');
+                        return;
+                      }
+                      setSavingPolicy(true);
+                      setErrorMessage(null);
+                      try {
+                        await api.saveAuthPolicy(editingPolicy);
+                        const list = await api.getAuthPolicies();
+                        setAuthPolicies(Array.isArray(list) ? list : []);
+                        setEditingPolicy(null);
+                        setSuccessMessage('Authentication policy saved.');
+                      } catch (e: any) {
+                        setErrorMessage(e.message || 'Failed to save policy');
+                      } finally {
+                        setSavingPolicy(false);
+                      }
+                    }}
+                  >
+                    Save Policy
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="divide-y divide-[var(--border)]">
+              {loadingPolicies ? (
+                <div className="p-8 text-center text-xs text-[var(--text-muted)]">Loading policies...</div>
+              ) : authPolicies.length === 0 ? (
+                <div className="p-8 text-center text-xs text-[var(--text-muted)]">No authentication policies found.</div>
+              ) : (
+                authPolicies.map((pol: any) => (
+                  <div key={pol.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[var(--bg-hover)]/30">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text-primary)]">{pol.name}</span>
+                        {pol.isDefault && <Badge variant="info">Org Default</Badge>}
+                        <Badge variant={pol.require2FA ? 'success' : 'neutral'}>
+                          {pol.require2FA ? '2FA Required' : '2FA Optional'}
+                        </Badge>
+                        {pol.allowSelfService2FAReset && <Badge variant="warning">Self-Service Reset</Badge>}
+                      </div>
+                      {pol.description && (
+                        <p className="text-xs text-[var(--text-muted)]">{pol.description}</p>
+                      )}
+                      <div className="flex flex-wrap gap-2 text-[11px] text-[var(--text-muted)] pt-0.5">
+                        {pol.allowAuthenticatorApp && <span>• Authenticator App</span>}
+                        {pol.allowEmailOtp && <span>• Email 2FA</span>}
+                        {pol.allowPasskey && <span>• FIDO2 Passkey</span>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button variant="secondary" size="sm" onClick={() => setEditingPolicy({ ...pol })}>
+                        Edit
+                      </Button>
+                      {!pol.isDefault && authPolicies.length > 1 && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          icon={Trash2}
+                          onClick={async () => {
+                            try {
+                              await api.deleteAuthPolicy(pol.id);
+                              setAuthPolicies((prev) => prev.filter((p) => p.id !== pol.id));
+                              setSuccessMessage(`Deleted policy "${pol.name}".`);
+                            } catch (e: any) {
+                              setErrorMessage(e.message || 'Failed to delete policy');
+                            }
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 4: Organization User Security & Authentication Events */}
+      {activeTab === 'events' && (
+        <div className="space-y-4">
+          <div className="border border-[var(--border)] rounded-xl bg-[var(--bg-surface)] overflow-hidden shadow-xs">
+            <div className="px-4 py-3 border-b border-[var(--border)] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+              <div className="flex-1 max-w-md">
+                <Input
+                  leftIcon={Search}
+                  placeholder="Search events by user email, activity, or status..."
+                  value={eventsSearch}
+                  onChange={(e) => setEventsSearch(e.target.value)}
+                  onClear={() => setEventsSearch('')}
+                />
+              </div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="w-40">
+                  <CustomSelect
+                    value={eventsStatusFilter}
+                    onChange={(val) => setEventsStatusFilter(val as any)}
+                    options={[
+                      { value: 'ALL', label: 'All Events' },
+                      { value: 'FAILED', label: 'Failed / Lockouts' },
+                      { value: 'SUCCESS', label: 'Sign-Ins / Success' },
+                      { value: 'PENDING', label: 'Pending / Resets' }
+                    ]}
+                  />
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={RefreshCw}
+                  loading={loadingUserActivities}
+                  onClick={loadUserActivities}
+                >
+                  Refresh
+                </Button>
+              </div>
+            </div>
+
+            {(() => {
+              const q = eventsSearch.trim().toLowerCase();
+              const orgAuthEvents = userActivities.filter((a) => {
+                const typeLower = (a.type || '').toLowerCase();
+                const textLower = (a.text || '').toLowerCase();
+                const statusLower = (a.statusLabel || '').toLowerCase();
+                const isUserSecurityEvent =
+                  typeLower === 'authentication' ||
+                  typeLower === 'assignment' ||
+                  textLower.includes('login') ||
+                  textLower.includes('logged in') ||
+                  textLower.includes('signed in') ||
+                  textLower.includes('signed out') ||
+                  textLower.includes('2fa') ||
+                  textLower.includes('passkey') ||
+                  textLower.includes('password') ||
+                  textLower.includes('locked') ||
+                  textLower.includes('rbac') ||
+                  textLower.includes('user');
+                if (!isUserSecurityEvent) return false;
+
+                if (eventsStatusFilter === 'FAILED') {
+                  const isFail = statusLower === 'failed' || statusLower === 'locked' || typeLower === 'error';
+                  if (!isFail) return false;
+                } else if (eventsStatusFilter === 'SUCCESS') {
+                  const isSuccess = statusLower === 'success' || statusLower === 'online' || statusLower === 'offline' || statusLower === 'published';
+                  if (!isSuccess) return false;
+                } else if (eventsStatusFilter === 'PENDING') {
+                  const isPending = statusLower === 'pending' || statusLower === '2fa reset';
+                  if (!isPending) return false;
+                }
+
+                if (!q) return true;
+                return (
+                  (a.actorEmail || '').toLowerCase().includes(q) ||
+                  (a.entityName || '').toLowerCase().includes(q) ||
+                  textLower.includes(q) ||
+                  statusLower.includes(q) ||
+                  typeLower.includes(q)
+                );
+              });
+
+              if (loadingUserActivities && userActivities.length === 0) {
+                return (
+                  <div className="p-10 text-center text-xs text-[var(--text-muted)]">
+                    Loading organization authentication events...
+                  </div>
+                );
+              }
+
+              if (orgAuthEvents.length === 0) {
+                return (
+                  <div className="p-10 text-center text-xs text-[var(--text-muted)]">
+                    No matching authentication or security events found.
+                  </div>
+                );
+              }
+
+              return (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[var(--bg-hover)] text-[var(--text-muted)] border-b border-[var(--border)]">
+                        <th className="px-4 py-2.5 font-medium whitespace-nowrap">Type</th>
+                        <th className="px-4 py-2.5 font-medium">Activity</th>
+                        <th className="px-4 py-2.5 font-medium whitespace-nowrap">User / Actor</th>
+                        <th className="px-4 py-2.5 font-medium whitespace-nowrap">Status</th>
+                        <th className="px-4 py-2.5 font-medium whitespace-nowrap">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)] text-[var(--text-primary)]">
+                      {orgAuthEvents.map((log) => {
+                        const statusLower = (log.statusLabel || '').toLowerCase();
+                        const isFail = statusLower === 'failed' || statusLower === 'locked' || (log.type || '').toLowerCase() === 'error';
+                        return (
+                          <tr key={log.id} className="hover:bg-[var(--bg-hover)]/40 transition-colors">
+                            <td className="px-4 py-2 whitespace-nowrap font-medium text-[var(--text-secondary)]">
+                              {log.type}
+                            </td>
+                            <td className="px-4 py-2 whitespace-normal break-words max-w-lg">
+                              {log.text}
+                            </td>
+                            <td className="px-4 py-2 whitespace-nowrap text-[var(--text-muted)]">
+                              {log.actorEmail || log.entityName || 'System'}
+                            </td>
+                            <td className="px-4 py-2 whitespace-nowrap">
+                              <Badge variant={isFail ? 'danger' : statusLower === 'pending' ? 'warning' : 'success'}>
+                                {log.statusLabel || 'Logged'}
+                              </Badge>
+                            </td>
+                            <td className="px-4 py-2 whitespace-nowrap text-[var(--text-muted)]">
+                              <span className="inline-flex items-center gap-1">
+                                <Clock size={12} />
+                                {new Date(log.createdAt).toLocaleString()}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {/* 2FA Reset Confirmation Dialog */}
       {twoFactorUserToReset && (
         <Modal
@@ -1710,16 +2430,20 @@ export default function UserManagementView({
         >
           <div className="space-y-3.5">
             <p className="text-xs text-[var(--text-muted)]">
-              You are about to reset 2FA for{' '}
+              You are about to reset{' '}
+              <strong className="text-[var(--text-primary)]">
+                {twoFactorUserToReset.methodLabel || 'All Two-Factor Authentication methods'}
+              </strong>{' '}
+              for{' '}
               <strong className="text-[var(--text-primary)]">
                 {twoFactorUserToReset.name} ({twoFactorUserToReset.email})
               </strong>
               .
             </p>
             <div className="p-3 rounded-lg bg-[var(--input-bg)] border border-[var(--border)] text-[11px] text-[var(--text-muted)] space-y-1">
-              <p>• Their existing TOTP authenticator key will be revoked immediately.</p>
-              <p>• They can log in with their email and password without being prompted for a verification code.</p>
-              <p>• Once signed in, they can re-enable 2FA in their account settings.</p>
+              <p>• The selected authentication method will be revoked immediately.</p>
+              <p>• Any active portal sessions for this user will be revoked.</p>
+              <p>• If no other 2FA method remains and policy requires 2FA, they will be prompted to re-enroll on next sign-in.</p>
             </div>
           </div>
         </Modal>

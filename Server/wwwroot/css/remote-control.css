@@ -65,13 +65,6 @@ body {
         width: 100%;
     }
 
-.status-message {
-    font-size: 1.25em;
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    white-space: nowrap;
-}
 
 input, select {
     font-style: normal;
@@ -487,7 +480,7 @@ button {
 #workAreaGrid.sidebar-open #screenViewerWrapper,
 #workAreaGrid:has(#viewerRightSidebar.open) #screenViewerWrapper,
 body:has(#viewerRightSidebar.open) #screenViewerWrapper {
-    right: 240px !important;
+    right: 320px !important;
 }
 
 @media (max-width: 768px) {
@@ -659,4 +652,47 @@ footer {
   #menuFrame {
     grid-template-columns: 0 2fr 1fr;
   }
+}
+
+/* === Status Box UI === */
+.status-box-container {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 1000;
+}
+.status-box {
+    text-align: center;
+    width: 440px;
+    padding: 36px;
+    background: #131b2e;
+    border: 1px solid #1e293b;
+    border-radius: 14px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+}
+.status-spinner {
+    width: 44px;
+    height: 44px;
+    border: 4px solid rgba(255,255,255,0.08);
+    border-top-color: #38bdf8;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 20px;
+}
+@keyframes spin { 
+    to { transform: rotate(360deg); } 
+}
+.status-box h2 {
+    margin: 0 0 10px;
+    font-size: 18px;
+    font-weight: 600;
+    color: #f8fafc;
+    letter-spacing: -0.01em;
+}
+.status-box p {
+    margin: 0;
+    color: #94a3b8;
+    font-size: 14px;
+    line-height: 1.5;
 }

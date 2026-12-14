@@ -671,73 +671,87 @@ export default function MdmView({ adminUser }: { adminUser?: AdminUser }) {
 
   return (
     <div className="w-full flex flex-col lg:flex-row lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden -my-5 md:-my-6 -mx-2 sm:-mx-4">
-      {/* MDM Secondary Side Panel ("Ladder" Global Configuration Rail) */}
-      <nav
-        aria-label="Apple MDM Global Configuration"
-        className="w-full lg:w-60 shrink-0 lg:h-full lg:overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden lg:border-r border-b lg:border-b-0 border-[var(--border)] p-4 pb-10 flex flex-col gap-3"
-      >
-        <div className="px-2 pt-0.5 pb-2.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
-          <div>
-            <div className="text-xs font-semibold text-[var(--text-primary)]">Apple MDM</div>
-            <div className="text-[11px] text-[var(--text-muted)]">Global Configuration</div>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-medium ${config?.hasPushCert
-                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                : 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400'
-              }`}
-          >
+      {/* MDM Secondary Side Panel (Matches Sidebar & Topbar Liquid Glass UI) */}
+      <div className="w-full lg:w-60 shrink-0 lg:h-full p-3 pt-6 lg:pt-6 pb-6 lg:pr-0">
+        <nav
+          aria-label="Apple MDM Global Configuration"
+          className="w-full lg:h-full lg:overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-[20px] border apple-glass-chrome p-3 flex flex-col gap-3"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          <div className="px-2 pt-1 pb-2.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-[var(--text-primary)]">Apple MDM</div>
+              <div className="text-[11px] text-[var(--text-muted)]">Global Configuration</div>
+            </div>
             <span
-              className={`w-1.5 h-1.5 rounded-full ${config?.hasPushCert ? 'bg-emerald-500' : 'bg-amber-500'}`}
-              aria-hidden="true"
-            />
-            <span>APNs</span>
-          </span>
-        </div>
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-medium ${config?.hasPushCert
+                  ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400'
+                }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${config?.hasPushCert ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                aria-hidden="true"
+              />
+              <span>APNs</span>
+            </span>
+          </div>
 
-        {/* Stacked Ladder Navigation Container */}
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] divide-y divide-[var(--border)] overflow-hidden shadow-xs">
-          {railItems.map(item => {
-            const Icon = item.icon;
-            const active = railSection === item.id && !activeDevice;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => {
-                  setRailSection(item.id);
-                  setSelectedUdid(null);
-                }}
-                className={`w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${active
-                    ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/60'
-                  }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon
-                    size={15}
-                    className={`shrink-0 ${active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}
-                  />
-                  <span className="text-xs font-medium truncate">{item.label}</span>
-                </span>
-                {item.badge !== undefined ? (
-                  <span
-                    className={`font-mono text-[11px] px-1.5 py-0.5 rounded tabular-nums ${item.badgeTone === 'amber'
-                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                        : 'bg-[var(--input-bg)] text-[var(--text-primary)]'
-                      }`}
-                  >
-                    {item.badge}
+          <div className="space-y-1">
+            {railItems.map(item => {
+              const Icon = item.icon;
+              const active = railSection === item.id && !activeDevice;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    setRailSection(item.id);
+                    setSelectedUdid(null);
+                  }}
+                  className={`w-full h-9 px-2.5 rounded-[12px] flex items-center justify-between gap-2 text-left text-[13px] transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${active
+                      ? 'font-medium'
+                      : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                    }`}
+                  style={{
+                    backgroundColor: active ? 'var(--sidebar-active-bg)' : 'transparent',
+                    color: active ? 'var(--sidebar-active-txt)' : undefined,
+                    boxShadow: active ? 'inset 0 1px 0 rgba(255, 255, 255, 0.06)' : undefined,
+                  }}
+                >
+                  {active && (
+                    <span
+                      className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full"
+                      style={{ backgroundColor: 'var(--sidebar-active-ind)' }}
+                    />
+                  )}
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      size={15}
+                      strokeWidth={1.6}
+                      style={{ color: active ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)', flexShrink: 0 }}
+                    />
+                    <span className="truncate">{item.label}</span>
                   </span>
-                ) : (
-                  <ChevronRight size={14} className="text-[var(--text-muted)]/70 shrink-0" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+                  {item.badge !== undefined ? (
+                    <span
+                      className={`font-mono text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${item.badgeTone === 'amber'
+                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                          : 'bg-white/10 text-[var(--text-primary)]'
+                        }`}
+                    >
+                      {item.badge}
+                    </span>
+                  ) : (
+                    <ChevronRight size={14} style={{ color: active ? 'var(--sidebar-active-txt)' : 'var(--sidebar-icon)', opacity: 0.7 }} className="shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
 
       {/* Right Workspace */}
       <main

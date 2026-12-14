@@ -90,6 +90,9 @@ export default function WebhooksView() {
             <input 
               type="url" 
               required
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
               value={newUrl}
               onChange={e => setNewUrl(e.target.value)}
  className="w-full text-sm p-2 bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] rounded focus:border-[var(--input-focus-border)] outline-none" 
@@ -100,6 +103,9 @@ export default function WebhooksView() {
  <label className="text-xs font-medium text-[var(--text-muted)]">Secret Token (Optional)</label>
             <input 
               type="password"
+              autoComplete="new-password"
+              data-lpignore="true"
+              data-1p-ignore="true"
               value={newSecret}
               onChange={e => setNewSecret(e.target.value)}
  className="w-full text-sm p-2 bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] rounded focus:border-[var(--input-focus-border)] outline-none" 

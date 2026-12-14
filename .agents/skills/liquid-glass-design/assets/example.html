@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Liquid Glass — example screen</title>
+<!--
+  Self-contained example for the Liquid Glass Design skill.
+  Glass appears only on the functional layer: the floating toolbar,
+  the grouped action capsule, and the prominent action. The list
+  itself is plain content with no glass. Paste assets/liquid-glass.css
+  into the <style> tag below, or link it when building a real page.
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --canvas: #f2f3f7;
+  --surface: #ffffff;
+  --surface-2: #eceef3;
+  --text-primary: #111827;
+  --text-secondary: #374151;
+  --text-muted: #4b5563;
+  --accent: #0071e3;
+  --accent-fill: #0067d6;
+  --accent-text: #0067d6;
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-bg-solid: #f5f6f8;
+  --glass-border: rgba(15, 23, 42, 0.09);
+  --glass-highlight: rgba(255, 255, 255, 0.9);
+  --glass-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --scroll-edge: rgba(242, 243, 247, 0.96);
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 28px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --text-body: 1.0625rem;
+  --text-subhead: 0.9375rem;
+  --text-footnote: 0.8125rem;
+  --ease-press: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-press: 0.2s;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #0b0d12;
+    --surface: #161a24;
+    --surface-2: #1e2431;
+    --text-primary: #f5f5f7;
+    --text-secondary: #d1d5db;
+    --text-muted: #a1a1aa;
+    --accent: #0a84ff;
+    --accent-fill: #0066cc;
+    --accent-text: #409cff;
+    --glass-bg: rgba(22, 26, 36, 0.85);
+    --glass-bg-solid: #161a24;
+    --glass-border: rgba(255, 255, 255, 0.11);
+    --glass-highlight: rgba(255, 255, 255, 0.14);
+    --glass-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    --scroll-edge: rgba(11, 13, 18, 0.96);
+  }
+}
+:root[data-theme="dark"] {
+  --canvas: #0b0d12;
+  --surface: #161a24;
+  --surface-2: #1e2431;
+  --text-primary: #f5f5f7;
+  --text-secondary: #d1d5db;
+  --text-muted: #a1a1aa;
+  --accent: #0a84ff;
+  --accent-fill: #0066cc;
+  --accent-text: #409cff;
+  --glass-bg: rgba(22, 26, 36, 0.85);
+  --glass-bg-solid: #161a24;
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-highlight: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --scroll-edge: rgba(11, 13, 18, 0.96);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--text-body);
+  color: var(--text-primary);
+  background-color: var(--canvas);
+  background-image: radial-gradient(at 15% 10%, rgba(0, 113, 227, 0.06), transparent 50%);
+  min-height: 100dvh;
+}
+.page { max-width: 720px; margin: 0 auto; padding: var(--space-6) var(--space-4) 120px; }
+h1 { font-size: 1.75rem; letter-spacing: -0.025em; margin: 0 0 var(--space-2); }
+.lede { color: var(--text-secondary); margin: 0 0 var(--space-6); max-width: 52ch; }
+h2 { font-size: var(--text-subhead); margin: var(--space-6) 0 var(--space-3); }
+.rows { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius-lg); overflow: hidden; }
+.rows li { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-4); }
+.rows li + li { border-top: 1px solid var(--surface-2); }
+.rows .meta { color: var(--text-muted); font-size: var(--text-footnote); font-variant-numeric: tabular-nums; }
+.glass {
+  background: var(--glass-bg-solid);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(16px) saturate(150%);
+    backdrop-filter: blur(16px) saturate(150%);
+  }
+}
+.toolbar {
+  position: fixed;
+  left: 50%; transform: translateX(-50%);
+  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2);
+  border-radius: var(--radius-pill);
+  max-width: calc(100vw - 2 * var(--space-4));
+}
+.toolbar button {
+  font: inherit; color: var(--text-primary);
+  background: transparent; border: 0; cursor: pointer;
+  min-width: 44px; min-height: 44px; padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+}
+.glass-capsule {
+  border-radius: var(--radius-pill);
+  transition: transform var(--dur-press) var(--ease-press);
+}
+.glass-capsule:active { transform: scale(0.97); }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass-capsule {
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+    backdrop-filter: blur(12px) saturate(150%);
+  }
+}
+.glass-prominent {
+  background: var(--accent-fill);
+  color: #ffffff;
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 14px rgba(0, 113, 227, 0.32);
+}
+.scroll-edge {
+  background: linear-gradient(to bottom, var(--scroll-edge), transparent);
+  pointer-events: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .glass-capsule { background: var(--glass-bg-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  .glass, .glass-capsule { background: var(--glass-bg-solid); border-width: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-capsule { transition: none; }
+  .glass-capsule:active { transform: none; }
+}
+.glass:focus-visible, .glass-capsule:focus-visible, .glass-prominent:focus-visible {
+  outline: 2px solid var(--text-primary); outline-offset: 2px;
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <h1>Today</h1>
+  <p class="lede">Content stays plain. Only the floating toolbar at the bottom uses glass, so the list underneath stays readable while it scrolls.</p>
+
+  <h2>Up next</h2>
+  <ul class="rows">
+    <li><span>Design review — onboarding flow</span><span class="meta">09:30</span></li>
+    <li><span>Ship the glass toolbar prototype</span><span class="meta">11:00</span></li>
+    <li><span>Call with the native team</span><span class="meta">13:15</span></li>
+    <li><span>Review contrast on the busiest backdrop</span><span class="meta">15:40</span></li>
+  </ul>
+
+  <h2>Notes</h2>
+  <ul class="rows">
+    <li><span>Reduce Transparency must fall back to a solid surface</span><span class="meta">On</span></li>
+    <li><span>Keep blurred area under 20% of the viewport</span><span class="meta">Budget</span></li>
+  </ul>
+</main>
+
+<nav class="toolbar glass" aria-label="Primary">
+  <button type="button" class="glass-capsule" aria-label="Search">Search</button>
+  <button type="button" class="glass-capsule" aria-label="Filter">Filter</button>
+  <button type="button" class="glass-prominent" style="border-radius: var(--radius-pill); min-height: 44px; padding: 0 var(--space-4); font: inherit; cursor: pointer;">New</button>
+</nav>
+</body>
+</html>

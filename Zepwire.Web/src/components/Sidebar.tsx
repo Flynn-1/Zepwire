@@ -185,10 +185,11 @@ export default function Sidebar({
         id="sidebar-nav"
         className={`
           fixed left-0 top-0 h-full w-[200px] z-30
-          transition-transform duration-300 md:translate-x-0 flex flex-col apple-glass-chrome
+          md:top-2.5 md:bottom-2.5 md:left-2.5 md:h-auto md:rounded-[20px] md:border
+          transition-transform duration-300 md:translate-x-0 flex flex-col apple-glass-chrome overflow-hidden
           ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
         `}
-        style={{ borderRight: '1px solid var(--border)' }}
+        style={{ borderColor: 'var(--border)' }}
         aria-label="Main navigation"
       >
         {/* Brand */}
@@ -228,7 +229,7 @@ export default function Sidebar({
                               onTabChange('inventory');
                             }
                           }}
-                          className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] transition-colors duration-150 relative text-left group cursor-pointer ${
+                          className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-[12px] text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.98] relative text-left group cursor-pointer ${
                             isActive
                               ? 'font-medium'
                               : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
@@ -336,7 +337,7 @@ export default function Sidebar({
                       key={item.id}
                       type="button"
                       onClick={() => { onTabChange(item.id); setMobileMenuOpen(false); }}
-                      className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-lg text-[13px] transition-colors duration-150 relative text-left group cursor-pointer ${
+                      className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-[12px] text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.98] relative text-left group cursor-pointer ${
                         isActive
                           ? 'font-medium'
                           : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'

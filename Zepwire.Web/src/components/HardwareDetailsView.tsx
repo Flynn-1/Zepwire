@@ -440,7 +440,7 @@ export default function HardwareDetailsView({
     try {
       await api.executeCommandSignalR(conn, asset.id, shellMode, cmd);
       api.addActivity({
-        type: 'maintenance',
+        type: 'CommandExecution',
         text: `Executed terminal command '${cmd}' via ${shellMode} on ${asset.hostname || asset.brandModel || asset.id}`,
         entityName: asset.hostname || asset.brandModel || asset.id,
         statusLabel: 'Command Executed'
@@ -568,7 +568,7 @@ export default function HardwareDetailsView({
         ]);
       }
       api.addActivity({
-        type: 'maintenance',
+        type: 'Script Dispatched',
         text: `Executed saved script '${script.name}' (${shellBadge}) on ${asset.hostname || asset.brandModel || asset.id}`,
         entityName: asset.hostname || asset.brandModel || asset.id,
         statusLabel: onlineCount > 0 ? 'Script Dispatched' : 'Script Queued'
@@ -790,7 +790,7 @@ export default function HardwareDetailsView({
       }
       const sessionUrl = moveSecretParamsToFragment(rawUrl);
       api.addActivity({
-        type: 'maintenance',
+        type: 'Session Active',
         text: `Started remote control session on ${asset.hostname || asset.brandModel || asset.id}`,
         entityName: asset.hostname || asset.brandModel || asset.id,
         statusLabel: 'Session Active'

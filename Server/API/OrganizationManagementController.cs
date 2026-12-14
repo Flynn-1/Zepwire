@@ -9,6 +9,7 @@ using Zepwire.Server.Hubs;
 using Zepwire.Server.Services;
 using Zepwire.Shared.Entities;
 using Zepwire.Shared.Interfaces;
+using Zepwire.Shared.Models;
 using Zepwire.Shared.ViewModels;
 using System.Security.Cryptography;
 using System.Text;
@@ -743,25 +744,22 @@ public class OrganizationManagementController : ControllerBase
 
 
 
-    [HttpPost("ResetUserTwoFactor/{userId}")]
-    [ServiceFilter(typeof(ApiAuthorizationFilter))]
-    [RequiresPermission("users:change-role")]
-    public async Task<IActionResult> ResetUserTwoFactor(string userId)
+    private async Task<(ZepwireUser? User, IActionResult? ErrorResult)> ResolveUserForTwoFactorResetAsync(string userId)
     {
         if (!Request.Headers.TryGetOrganizationId(out var orgId))
         {
-            return Unauthorized();
+            return (null, Unauthorized());
         }
 
         if (User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(User.Identity.Name))
         {
-            return Unauthorized();
+            return (null, Unauthorized());
         }
 
         var caller = await _userManager.FindByNameAsync(User.Identity.Name);
         if (caller == null)
         {
-            return Unauthorized();
+            return (null, Unauthorized());
         }
 
         var isCallerServerAdmin = caller.IsServerAdmin || caller.IsRootServerAdmin;
@@ -772,24 +770,283 @@ public class OrganizationManagementController : ControllerBase
             user = await _userManager.FindByEmailAsync(userId);
             if (user == null || (!isCallerServerAdmin && user.OrganizationID != orgId))
             {
-                return NotFound("User not found in organization.");
+                return (null, NotFound("User not found in organization."));
             }
         }
 
         if ((user.IsServerAdmin || user.IsRootServerAdmin) && !caller.IsRootServerAdmin)
         {
-            return StatusCode(403, "Only the Root Server Administrator can reset 2FA for Server Administrators.");
+            return (null, StatusCode(403, "Only the Root Server Administrator can reset 2FA for Server Administrators."));
         }
 
-        await _userManager.SetTwoFactorEnabledAsync(user, false);
-        await _userManager.ResetAuthenticatorKeyAsync(user);
+        return (user, null);
+    }
+
+    private async Task<IActionResult> FinalizeTwoFactorResetAsync(ZepwireUser user, UserAuthPreferences userPrefs, string resetLabel)
+    {
+        var hasTotpKey = !string.IsNullOrEmpty(await _userManager.GetAuthenticatorKeyAsync(user));
+        var hasAnyRemaining = hasTotpKey || userPrefs.EmailTwoFactorEnabled || userPrefs.Passkeys.Count > 0;
+        await _userManager.SetTwoFactorEnabledAsync(user, hasAnyRemaining);
+
         if (_sessionRevocation != null)
         {
             await _sessionRevocation.RevokeUserSessionsAsync(user.Id);
         }
-        _logger.LogInformation("Two-factor authentication reset for user {Email} by admin {Admin}.", user.Email, User.Identity?.Name);
+        _logger.LogInformation("{ResetLabel} reset for user {Email} by admin {Admin}.", resetLabel, user.Email, User.Identity?.Name);
 
-        return Ok(new { Success = true, Message = $"Two-factor authentication has been successfully reset for {user.Email}." });
+        if (!string.IsNullOrWhiteSpace(user.Email))
+        {
+            try
+            {
+                var html = $@"
+                    <p>Hello,</p>
+                    <p><strong>Security Notice:</strong> An administrator ({System.Net.WebUtility.HtmlEncode(User.Identity?.Name ?? "Admin")}) reset your {System.Net.WebUtility.HtmlEncode(resetLabel)} and revoked your active sessions.</p>
+                    <p><strong>Time:</strong> {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss 'UTC'}</p>";
+                await _emailSender.SendEmailAsync(
+                    user.Email,
+                    $"Zepwire Security Alert: {resetLabel} Reset",
+                    html,
+                    user.OrganizationID);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Non-fatal failure sending 2FA reset alert email to {Email}.", user.Email);
+            }
+        }
+
+        return Ok(new { Success = true, Message = $"{resetLabel} reset and active sessions revoked for {user.Email}." });
+    }
+
+    [HttpPost("ResetUserTwoFactor/{userId}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:change-role")]
+    public async Task<IActionResult> ResetUserTwoFactor(string userId)
+    {
+        var (user, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null) return error!;
+
+        var userPrefs = await _dataService.GetUserAuthPreferences(user.Id);
+        await _userManager.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "AuthenticatorKey");
+        userPrefs.EmailTwoFactorEnabled = false;
+        userPrefs.Passkeys.Clear();
+        await _dataService.SaveUserAuthPreferences(user.Id, userPrefs);
+
+        return await FinalizeTwoFactorResetAsync(user, userPrefs, "All Two-Factor Authentication methods");
+    }
+
+    [HttpPost("ResetUserTwoFactorTotp/{userId}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:change-role")]
+    public async Task<IActionResult> ResetUserTwoFactorTotp(string userId)
+    {
+        var (user, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null) return error!;
+
+        var userPrefs = await _dataService.GetUserAuthPreferences(user.Id);
+        await _userManager.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "AuthenticatorKey");
+
+        return await FinalizeTwoFactorResetAsync(user, userPrefs, "Authenticator App (TOTP)");
+    }
+
+    [HttpPost("ResetUserTwoFactorEmail/{userId}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:change-role")]
+    public async Task<IActionResult> ResetUserTwoFactorEmail(string userId)
+    {
+        var (user, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null) return error!;
+
+        var userPrefs = await _dataService.GetUserAuthPreferences(user.Id);
+        userPrefs.EmailTwoFactorEnabled = false;
+        await _dataService.SaveUserAuthPreferences(user.Id, userPrefs);
+
+        return await FinalizeTwoFactorResetAsync(user, userPrefs, "Email 2FA (OTP)");
+    }
+
+    [HttpPost("ResetUserTwoFactorPasskeys/{userId}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:change-role")]
+    public async Task<IActionResult> ResetUserTwoFactorPasskeys(string userId, [FromQuery] string? credentialId = null)
+    {
+        var (user, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null) return error!;
+
+        var userPrefs = await _dataService.GetUserAuthPreferences(user.Id);
+        string resetLabel;
+        if (!string.IsNullOrWhiteSpace(credentialId))
+        {
+            userPrefs.Passkeys.RemoveAll(p => p.CredentialId == credentialId);
+            resetLabel = "Passkey";
+        }
+        else
+        {
+            userPrefs.Passkeys.Clear();
+            resetLabel = "All FIDO2 / WebAuthn Passkeys";
+        }
+        await _dataService.SaveUserAuthPreferences(user.Id, userPrefs);
+
+        return await FinalizeTwoFactorResetAsync(user, userPrefs, resetLabel);
+    }
+
+    public class AssignUserAuthPolicyDto
+    {
+        public string? AuthPolicyId { get; set; }
+    }
+
+    [HttpGet("AuthPolicies")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    public async Task<IActionResult> GetAuthPolicies()
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+        var policies = await _dataService.GetOrgAuthPolicies(orgId);
+        return Ok(policies);
+    }
+
+    [HttpPost("AuthPolicies")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:change-role")]
+    public async Task<IActionResult> SaveAuthPolicy([FromBody] AuthenticationPolicy dto)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+        if (string.IsNullOrWhiteSpace(dto.Name))
+        {
+            return BadRequest("Policy name is required.");
+        }
+        if (!dto.AllowAuthenticatorApp && !dto.AllowEmailOtp && !dto.AllowPasskey)
+        {
+            return BadRequest("At least one 2FA method (Authenticator App, Email 2FA, or Passkey) must be allowed.");
+        }
+
+        var policies = await _dataService.GetOrgAuthPolicies(orgId);
+        var id = string.IsNullOrWhiteSpace(dto.Id) ? Guid.NewGuid().ToString() : dto.Id.Trim();
+        var existingIdx = policies.FindIndex(p => p.Id == id);
+
+        var updated = new AuthenticationPolicy
+        {
+            Id = id,
+            OrganizationID = orgId,
+            Name = dto.Name.Trim(),
+            Description = (dto.Description ?? string.Empty).Trim(),
+            IsDefault = dto.IsDefault || policies.Count == 0,
+            Require2FA = dto.Require2FA,
+            AllowAuthenticatorApp = dto.AllowAuthenticatorApp,
+            AllowEmailOtp = dto.AllowEmailOtp,
+            AllowPasskey = dto.AllowPasskey,
+            AllowSelfService2FAReset = dto.AllowSelfService2FAReset,
+            RememberDeviceDays = Math.Clamp(dto.RememberDeviceDays, 0, 90),
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+
+        if (updated.IsDefault)
+        {
+            foreach (var p in policies) p.IsDefault = false;
+        }
+
+        if (existingIdx >= 0)
+        {
+            policies[existingIdx] = updated;
+        }
+        else
+        {
+            policies.Add(updated);
+        }
+
+        if (!policies.Any(p => p.IsDefault))
+        {
+            policies[0].IsDefault = true;
+        }
+
+        await _dataService.SaveOrgAuthPolicies(orgId, policies);
+        return Ok(updated);
+    }
+
+    [HttpDelete("AuthPolicies/{policyId}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:change-role")]
+    public async Task<IActionResult> DeleteAuthPolicy(string policyId)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+        var policies = await _dataService.GetOrgAuthPolicies(orgId);
+        var target = policies.FirstOrDefault(p => p.Id == policyId);
+        if (target == null)
+        {
+            return NotFound("Authentication policy not found.");
+        }
+        if (target.IsDefault || policies.Count <= 1)
+        {
+            return BadRequest("The default organization authentication policy cannot be deleted.");
+        }
+
+        policies.Remove(target);
+        await _dataService.SaveOrgAuthPolicies(orgId, policies);
+        return Ok(new { Success = true });
+    }
+
+    [HttpGet("UserAuthPolicy/{userId}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    public async Task<IActionResult> GetUserAuthPolicy(string userId)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+        var user = await _userManager.FindByIdAsync(userId) ?? await _userManager.FindByEmailAsync(userId);
+        if (user == null)
+        {
+            return NotFound("User not found.");
+        }
+        var targetOrgId = !string.IsNullOrWhiteSpace(user.OrganizationID) ? user.OrganizationID : orgId;
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(targetOrgId, user.Id);
+        var hasTotpKey = !string.IsNullOrEmpty(await _userManager.GetAuthenticatorKeyAsync(user));
+        return Ok(new
+        {
+            assignedPolicyId = prefs.AuthPolicyId,
+            effectivePolicy,
+            authenticatorEnabled = user.TwoFactorEnabled && hasTotpKey,
+            emailTwoFactorEnabled = prefs.EmailTwoFactorEnabled,
+            passkeyCount = prefs.Passkeys.Count,
+            passkeys = prefs.Passkeys.Select(p => new
+            {
+                credentialId = p.CredentialId,
+                name = p.Name,
+                createdAt = p.CreatedAt,
+                lastUsedAt = p.LastUsedAt
+            })
+        });
+    }
+
+    [HttpPost("UserAuthPolicy/{userId}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:change-role")]
+    public async Task<IActionResult> AssignUserAuthPolicy(string userId, [FromBody] AssignUserAuthPolicyDto dto)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId))
+        {
+            return Unauthorized();
+        }
+        var user = await _userManager.FindByIdAsync(userId) ?? await _userManager.FindByEmailAsync(userId);
+        if (user == null)
+        {
+            return NotFound("User not found.");
+        }
+
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        prefs.AuthPolicyId = string.IsNullOrWhiteSpace(dto.AuthPolicyId) ? null : dto.AuthPolicyId.Trim();
+        await _dataService.SaveUserAuthPreferences(user.Id, prefs);
+
+        var targetOrgId = !string.IsNullOrWhiteSpace(user.OrganizationID) ? user.OrganizationID : orgId;
+        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(targetOrgId, user.Id);
+        return Ok(new { Success = true, assignedPolicyId = prefs.AuthPolicyId, effectivePolicy });
     }
 
     [HttpGet("GenerateResetUrl/{userId}")]

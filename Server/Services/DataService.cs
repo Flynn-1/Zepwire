@@ -37,6 +37,11 @@ public interface IDataService :
     Task CleanupOldRecords();
     Task<SettingsModel> GetSettings();
     Task SaveSettings(SettingsModel settings);
+    Task<List<AuthenticationPolicy>> GetOrgAuthPolicies(string orgId);
+    Task SaveOrgAuthPolicies(string orgId, List<AuthenticationPolicy> policies);
+    Task<UserAuthPreferences> GetUserAuthPreferences(string userId);
+    Task SaveUserAuthPreferences(string userId, UserAuthPreferences prefs);
+    Task<AuthenticationPolicy> GetEffectiveAuthPolicy(string orgId, string? userId);
 }
 
 public class DataService : IDataService
@@ -185,7 +190,7 @@ public class DataService : IDataService
                 !string.IsNullOrWhiteSpace(deviceDto.OSDescription) &&
                 !string.Equals(device.OSDescription.Trim(), deviceDto.OSDescription.Trim(), StringComparison.OrdinalIgnoreCase))
             {
-                pendingSpecChanges.Add(("hardware", $"OS version changed from '{device.OSDescription}' to '{deviceDto.OSDescription}' on {deviceLabel}", "Upgraded"));
+                pendingSpecChanges.Add((Zepwire.Shared.ActivityTypes.OsUpdate, $"OS version changed from '{device.OSDescription}' to '{deviceDto.OSDescription}' on {deviceLabel}", "Upgraded"));
             }
             if (!string.IsNullOrWhiteSpace(device.ProcessorName) &&
                 !string.IsNullOrWhiteSpace(deviceDto.ProcessorName) &&
@@ -220,7 +225,7 @@ public class DataService : IDataService
                 !string.IsNullOrWhiteSpace(deviceDto.AgentVersion) &&
                 !string.Equals(device.AgentVersion.Trim(), deviceDto.AgentVersion.Trim(), StringComparison.OrdinalIgnoreCase))
             {
-                pendingSpecChanges.Add(("software", $"Zepwire Agent upgraded from v{device.AgentVersion} to v{deviceDto.AgentVersion} on {deviceLabel}", "Upgraded"));
+                pendingSpecChanges.Add((Zepwire.Shared.ActivityTypes.AppUpdate, $"Zepwire Agent upgraded from v{device.AgentVersion} to v{deviceDto.AgentVersion} on {deviceLabel}", "Upgraded"));
             }
         }
 
@@ -336,7 +341,7 @@ public class DataService : IDataService
                 {
                     OrganizationID = device.OrganizationID,
                     EntityName = deviceLabel,
-                    Type = "addition",
+                    Type = Zepwire.Shared.ActivityTypes.Provisioned,
                     Text = $"Device enrolled in inventory: {deviceLabel} ({device.OSDescription ?? device.Platform ?? "Workstation"})",
                     StatusLabel = "Provisioned",
                     ActorName = "Zepwire Agent",
@@ -481,7 +486,7 @@ public class DataService : IDataService
                 {
                     OrganizationID = device.OrganizationID,
                     EntityName = deviceLabel,
-                    Type = "addition",
+                    Type = Zepwire.Shared.ActivityTypes.Provisioned,
                     Text = $"Device enrolled in inventory: {deviceLabel} ({device.OSDescription ?? device.Platform ?? "Workstation"})",
                     StatusLabel = "Provisioned",
                     ActorName = "Zepwire Agent",
@@ -770,7 +775,7 @@ public class DataService : IDataService
                 {
                     OrganizationID = device.OrganizationID,
                     EntityName = deviceLabel,
-                    Type = "maintenance",
+                    Type = Zepwire.Shared.ActivityTypes.CommandExecution,
                     Text = activityText,
                     StatusLabel = dto.HadErrors ? "Error" : "Completed",
                     ActorEmail = dto.SenderUserName,
@@ -2939,7 +2944,7 @@ public class DataService : IDataService
             {
                 OrganizationID = device.OrganizationID,
                 EntityName = deviceLabel,
-                Type = "assignment",
+                Type = Zepwire.Shared.ActivityTypes.Assignment,
                 Text = groupText,
                 StatusLabel = string.IsNullOrWhiteSpace(newGroupName) ? "Unassigned" : "Assigned",
                 ActorName = "IT Admin",
@@ -3257,7 +3262,7 @@ public class DataService : IDataService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error retrieving organization config for {orgId}", orgId);
+            _logger.LogError(ex, "Error retrieving organization config.");
             return new OrganizationConfig();
         }
     }
@@ -3294,6 +3299,142 @@ public class DataService : IDataService
         {
             _logger.LogError(ex, "Error saving organization config for {orgId}", orgId);
         }
+    }
+
+    private static Guid DeriveScopedKey(string scope, string id)
+    {
+        var inputBytes = Encoding.UTF8.GetBytes($"Zepwire:{scope}:{id}");
+        var hash = System.Security.Cryptography.SHA256.HashData(inputBytes).Take(16).ToArray();
+        return new Guid(hash);
+    }
+
+    public async Task<List<AuthenticationPolicy>> GetOrgAuthPolicies(string orgId)
+    {
+        if (string.IsNullOrWhiteSpace(orgId)) return [];
+        try
+        {
+            var key = DeriveScopedKey("AuthPolicies", orgId);
+            using var dbContext = _appDbFactory.GetContext();
+            var record = await dbContext.KeyValueRecords.FindAsync(key);
+            if (record != null && !string.IsNullOrWhiteSpace(record.Value))
+            {
+                var list = JsonSerializer.Deserialize<List<AuthenticationPolicy>>(record.Value);
+                if (list != null && list.Count > 0)
+                {
+                    return list;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving auth policies.");
+        }
+
+        var orgConfig = await GetOrganizationConfig(orgId);
+        return
+        [
+            new AuthenticationPolicy
+            {
+                Id = "default",
+                OrganizationID = orgId,
+                Name = "Default Organization Policy",
+                Description = "Baseline authentication policy for organization members.",
+                IsDefault = true,
+                Require2FA = orgConfig.Require2FA,
+                AllowAuthenticatorApp = true,
+                AllowEmailOtp = true,
+                AllowPasskey = true,
+                AllowSelfService2FAReset = false,
+                RememberDeviceDays = 30
+            }
+        ];
+    }
+
+    public async Task SaveOrgAuthPolicies(string orgId, List<AuthenticationPolicy> policies)
+    {
+        if (string.IsNullOrWhiteSpace(orgId)) return;
+        try
+        {
+            var key = DeriveScopedKey("AuthPolicies", orgId);
+            using var dbContext = _appDbFactory.GetContext();
+            var json = JsonSerializer.Serialize(policies);
+            var record = await dbContext.KeyValueRecords.FindAsync(key);
+            if (record == null)
+            {
+                record = new KeyValueRecord { Key = key, Value = json };
+                await dbContext.KeyValueRecords.AddAsync(record);
+            }
+            else
+            {
+                record.Value = json;
+            }
+            await dbContext.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving auth policies for {orgId}", orgId);
+        }
+    }
+
+    public async Task<UserAuthPreferences> GetUserAuthPreferences(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return new UserAuthPreferences();
+        try
+        {
+            var key = DeriveScopedKey("UserAuthPrefs", userId);
+            using var dbContext = _appDbFactory.GetContext();
+            var record = await dbContext.KeyValueRecords.FindAsync(key);
+            if (record != null && !string.IsNullOrWhiteSpace(record.Value))
+            {
+                return JsonSerializer.Deserialize<UserAuthPreferences>(record.Value) ?? new UserAuthPreferences();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving user auth prefs for {userId}", userId);
+        }
+        return new UserAuthPreferences();
+    }
+
+    public async Task SaveUserAuthPreferences(string userId, UserAuthPreferences prefs)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return;
+        try
+        {
+            var key = DeriveScopedKey("UserAuthPrefs", userId);
+            using var dbContext = _appDbFactory.GetContext();
+            var json = JsonSerializer.Serialize(prefs);
+            var record = await dbContext.KeyValueRecords.FindAsync(key);
+            if (record == null)
+            {
+                record = new KeyValueRecord { Key = key, Value = json };
+                await dbContext.KeyValueRecords.AddAsync(record);
+            }
+            else
+            {
+                record.Value = json;
+            }
+            await dbContext.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving user auth prefs for {userId}", userId);
+        }
+    }
+
+    public async Task<AuthenticationPolicy> GetEffectiveAuthPolicy(string orgId, string? userId)
+    {
+        var policies = await GetOrgAuthPolicies(orgId);
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            var prefs = await GetUserAuthPreferences(userId);
+            if (!string.IsNullOrWhiteSpace(prefs.AuthPolicyId))
+            {
+                var assigned = policies.FirstOrDefault(p => p.Id == prefs.AuthPolicyId);
+                if (assigned != null) return assigned;
+            }
+        }
+        return policies.FirstOrDefault(p => p.IsDefault) ?? policies.First();
     }
 
     public async Task<MultiOrgOverviewDto> GetMultiOrgOverview(string? callerOrgId = null, bool isServerAdmin = false)

@@ -144,6 +144,23 @@ export const api = {
             message: data.message 
           };
         }
+        if (data.requiresTwoFactorSetup) {
+          return {
+            requiresTwoFactorSetup: true,
+            setupToken: data.setupToken,
+            sharedKey: data.sharedKey,
+            qrCodeDataUri: data.qrCodeDataUri,
+            allowedMethods: data.allowedMethods,
+            message: data.message
+          };
+        }
+        if (data.requires2fa) {
+          return {
+            requires2fa: true,
+            enrolledMethods: data.enrolledMethods,
+            allowSelfServiceReset: !!data.allowSelfServiceReset
+          };
+        }
       } catch { /* proceed to normal session establishment */ }
     }
 
@@ -218,8 +235,9 @@ export const api = {
     };
   },
 
-  async verify2fa(code: string) {
-    const res = await fetch(`${API_URL}/api/Login/TwoFactorSignIn`, getFetchOptions('POST', { Code: code }));
+  async verify2fa(code: string, rememberDevice = false, useRecoveryCode = false) {
+    const endpoint = useRecoveryCode ? 'TwoFactorRecoverySignIn' : 'TwoFactorSignIn';
+    const res = await fetch(`${API_URL}/api/Login/${endpoint}`, getFetchOptions('POST', { Code: code, RememberDevice: rememberDevice }));
 
     if (!res.ok) {
       const errorText = await res.text();
@@ -230,6 +248,31 @@ export const api = {
     localStorage.setItem('at_auth_token', dummyToken);
 
     const user = await this.getMe();
+    return {
+      token: dummyToken,
+      user: user
+    };
+  },
+
+  async completeTwoFactorSetup(setupToken: string, code: string, rememberDevice = false) {
+    const res = await fetch(`${API_URL}/api/Login/CompleteTwoFactorSetup`, getFetchOptions('POST', { SetupToken: setupToken, Code: code, RememberDevice: rememberDevice }));
+
+    if (!res.ok) {
+      let errorText = await res.text();
+      try {
+        const parsed = JSON.parse(errorText);
+        if (parsed?.message) errorText = parsed.message;
+      } catch { /* plain text */ }
+      throw new Error(errorText || "Failed to verify 2FA setup code.");
+    }
+
+    const dummyToken = "zepwire_cookie_active";
+    localStorage.setItem('at_auth_token', dummyToken);
+    localStorage.setItem('session_login_time', Date.now().toString());
+    this.trackSessionActivity();
+
+    const user = await this.getMe();
+    this.scheduleSilentSessionRefresh();
     return {
       token: dummyToken,
       user: user
@@ -389,6 +432,226 @@ export const api = {
     return true;
   },
 
+  async generateRecoveryCodes(verification: { password?: string; code?: string }) {
+    const res = await fetch(`${API_URL}/api/Login/GenerateRecoveryCodes`, getFetchOptions('POST', {
+      Password: verification.password,
+      Code: verification.code
+    }));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to generate recovery codes");
+    }
+    return await res.json();
+  },
+
+  async getTwoFactorMethods() {
+    const res = await fetch(`${API_URL}/api/Login/TwoFactorMethods`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error("Failed to fetch 2FA methods");
+    return await res.json();
+  },
+
+  async sendEmailTwoFactorCode(setupToken?: string) {
+    const res = await fetch(`${API_URL}/api/Login/SendEmailTwoFactorCode`, getFetchOptions('POST', setupToken ? { SetupToken: setupToken } : {}));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to send Email 2FA code");
+    }
+    return await res.json();
+  },
+
+  async verifyEmailTwoFactor(code: string, options?: { setupToken?: string; rememberDevice?: boolean; enableEmail2fa?: boolean }) {
+    const res = await fetch(`${API_URL}/api/Login/VerifyEmailTwoFactor`, getFetchOptions('POST', {
+      Code: code,
+      SetupToken: options?.setupToken,
+      RememberDevice: !!options?.rememberDevice,
+      EnableEmail2fa: !!options?.enableEmail2fa
+    }));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Invalid or expired Email 2FA code");
+    }
+    const dummyToken = "zepwire_cookie_active";
+    localStorage.setItem('at_auth_token', dummyToken);
+    localStorage.setItem('session_login_time', Date.now().toString());
+    this.trackSessionActivity();
+    const user = await this.getMe();
+    this.scheduleSilentSessionRefresh();
+    return { token: dummyToken, user };
+  },
+
+  async disableEmailTwoFactor() {
+    const res = await fetch(`${API_URL}/api/Login/DisableEmailTwoFactor`, getFetchOptions('POST', {}));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to disable Email 2FA");
+    }
+    return await res.json();
+  },
+
+  async registerPasskey(deviceName?: string, setupToken?: string, rememberDevice = false) {
+    if (!window.PublicKeyCredential) {
+      throw new Error("WebAuthn / Passkeys are not supported in this browser.");
+    }
+    const b64ToBuf = (b64u: string) => {
+      const s = b64u.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = s + '='.repeat((4 - (s.length % 4)) % 4);
+      const bin = atob(pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    };
+    const bufToB64 = (buf: ArrayBuffer) => {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+
+    const optRes = await fetch(`${API_URL}/api/Login/PasskeyRegisterOptions`, getFetchOptions('POST', setupToken ? { SetupToken: setupToken } : {}));
+    if (!optRes.ok) {
+      const errText = await optRes.text();
+      throw new Error(errText || "Failed to start passkey registration");
+    }
+    const opts = await optRes.json();
+
+    const cred = (await navigator.credentials.create({
+      publicKey: {
+        challenge: b64ToBuf(opts.challenge),
+        rp: opts.rp,
+        user: {
+          id: b64ToBuf(opts.user.id),
+          name: opts.user.name,
+          displayName: opts.user.displayName
+        },
+        pubKeyCredParams: opts.pubKeyCredParams,
+        excludeCredentials: (opts.excludeCredentials || []).map((c: any) => ({
+          type: c.type,
+          id: b64ToBuf(c.id)
+        })),
+        authenticatorSelection: { userVerification: 'preferred' },
+        timeout: 60000
+      }
+    })) as PublicKeyCredential | null;
+
+    if (!cred) throw new Error("Passkey registration was cancelled.");
+    const response = cred.response as AuthenticatorAttestationResponse;
+
+    const completeRes = await fetch(`${API_URL}/api/Login/PasskeyRegisterComplete`, getFetchOptions('POST', {
+      CredentialId: bufToB64(cred.rawId),
+      ClientDataJSON: bufToB64(response.clientDataJSON),
+      AttestationObject: bufToB64(response.attestationObject),
+      DeviceName: deviceName || 'Passkey / Security Key',
+      SetupToken: setupToken,
+      RememberDevice: rememberDevice
+    }));
+    if (!completeRes.ok) {
+      const errText = await completeRes.text();
+      throw new Error(errText || "Failed to complete passkey registration");
+    }
+    const data = await completeRes.json();
+
+    if (setupToken) {
+      const dummyToken = "zepwire_cookie_active";
+      localStorage.setItem('at_auth_token', dummyToken);
+      localStorage.setItem('session_login_time', Date.now().toString());
+      this.trackSessionActivity();
+      const user = await this.getMe();
+      this.scheduleSilentSessionRefresh();
+      return { ...data, token: dummyToken, user };
+    }
+    return data;
+  },
+
+  async loginWithPasskey(rememberDevice = false) {
+    if (!window.PublicKeyCredential) {
+      throw new Error("WebAuthn / Passkeys are not supported in this browser.");
+    }
+    const b64ToBuf = (b64u: string) => {
+      const s = b64u.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = s + '='.repeat((4 - (s.length % 4)) % 4);
+      const bin = atob(pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    };
+    const bufToB64 = (buf: ArrayBuffer) => {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    };
+
+    const optRes = await fetch(`${API_URL}/api/Login/PasskeyLoginOptions`, getFetchOptions('POST', {}));
+    if (!optRes.ok) {
+      const errText = await optRes.text();
+      throw new Error(errText || "Failed to start passkey sign-in");
+    }
+    const opts = await optRes.json();
+
+    const assertion = (await navigator.credentials.get({
+      publicKey: {
+        challenge: b64ToBuf(opts.challenge),
+        rpId: opts.rpId,
+        allowCredentials: (opts.allowCredentials || []).map((c: any) => ({
+          type: c.type,
+          id: b64ToBuf(c.id)
+        })),
+        userVerification: 'preferred',
+        timeout: 60000
+      }
+    })) as PublicKeyCredential | null;
+
+    if (!assertion) throw new Error("Passkey sign-in was cancelled.");
+    const response = assertion.response as AuthenticatorAssertionResponse;
+
+    const completeRes = await fetch(`${API_URL}/api/Login/PasskeyLoginComplete`, getFetchOptions('POST', {
+      CredentialId: bufToB64(assertion.rawId),
+      ClientDataJSON: bufToB64(response.clientDataJSON),
+      AuthenticatorData: bufToB64(response.authenticatorData),
+      Signature: bufToB64(response.signature),
+      RememberDevice: rememberDevice
+    }));
+    if (!completeRes.ok) {
+      const errText = await completeRes.text();
+      throw new Error(errText || "Passkey verification failed");
+    }
+
+    const dummyToken = "zepwire_cookie_active";
+    localStorage.setItem('at_auth_token', dummyToken);
+    localStorage.setItem('session_login_time', Date.now().toString());
+    this.trackSessionActivity();
+    const user = await this.getMe();
+    this.scheduleSilentSessionRefresh();
+    return { token: dummyToken, user };
+  },
+
+  async deletePasskey(credentialId: string) {
+    const res = await fetch(`${API_URL}/api/Login/Passkey/${encodeURIComponent(credentialId)}`, getFetchOptions('DELETE'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to remove passkey");
+    }
+    return await res.json();
+  },
+
+  async requestSelfService2FAReset() {
+    const res = await fetch(`${API_URL}/api/Login/RequestSelfService2FAReset`, getFetchOptions('POST', {}));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to send self-service 2FA reset code");
+    }
+    return await res.json();
+  },
+
+  async verifySelfService2FAReset(code: string) {
+    const res = await fetch(`${API_URL}/api/Login/VerifySelfService2FAReset`, getFetchOptions('POST', { Code: code }));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Invalid or expired reset verification code");
+    }
+    return await res.json();
+  },
+
   // Users
   async getOrgUsersRaw(): Promise<any[]> {
     const res = await fetch(`${API_URL}/api/OrganizationManagement/GetOrganizationUsers`, getFetchOptions('GET'));
@@ -435,11 +698,77 @@ export const api = {
     }
   },
 
-  async resetUserTwoFactor(userIdOrEmail: string) {
-    const res = await fetch(`${API_URL}/api/OrganizationManagement/ResetUserTwoFactor/${encodeURIComponent(userIdOrEmail)}`, getFetchOptions('POST'));
+  async resetUserTwoFactor(userIdOrEmail: string, method?: 'all' | 'totp' | 'email' | 'passkeys' | 'passkey', credentialId?: string) {
+    let endpoint = 'ResetUserTwoFactor';
+    if (method === 'totp') endpoint = 'ResetUserTwoFactorTotp';
+    else if (method === 'email') endpoint = 'ResetUserTwoFactorEmail';
+    else if (method === 'passkey' || method === 'passkeys') endpoint = 'ResetUserTwoFactorPasskeys';
+
+    const params = new URLSearchParams();
+    if (credentialId && (method === 'passkey' || method === 'passkeys')) {
+      params.set('credentialId', credentialId);
+    }
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/${endpoint}/${encodeURIComponent(userIdOrEmail)}${qs}`, getFetchOptions('POST'));
     if (!res.ok) {
       const err = await res.text();
       throw new Error(err || "Failed to reset two-factor authentication.");
+    }
+    return await res.json();
+  },
+
+  async getAuthPolicies() {
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/AuthPolicies`, getFetchOptions('GET'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to fetch authentication policies");
+    }
+    return await res.json();
+  },
+
+  async saveAuthPolicy(policy: {
+    id?: string;
+    name: string;
+    description?: string;
+    isDefault?: boolean;
+    require2FA: boolean;
+    allowAuthenticatorApp: boolean;
+    allowEmailOtp: boolean;
+    allowPasskey: boolean;
+    allowSelfService2FAReset: boolean;
+    rememberDeviceDays: number;
+  }) {
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/AuthPolicies`, getFetchOptions('POST', policy));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to save authentication policy");
+    }
+    return await res.json();
+  },
+
+  async deleteAuthPolicy(policyId: string) {
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/AuthPolicies/${encodeURIComponent(policyId)}`, getFetchOptions('DELETE'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to delete authentication policy");
+    }
+    return await res.json();
+  },
+
+  async getUserAuthPolicy(userIdOrEmail: string) {
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/UserAuthPolicy/${encodeURIComponent(userIdOrEmail)}`, getFetchOptions('GET'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to fetch user authentication policy");
+    }
+    return await res.json();
+  },
+
+  async assignUserAuthPolicy(userIdOrEmail: string, authPolicyId: string | null) {
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/UserAuthPolicy/${encodeURIComponent(userIdOrEmail)}`, getFetchOptions('POST', { AuthPolicyId: authPolicyId }));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to assign authentication policy");
     }
     return await res.json();
   },

@@ -79,7 +79,23 @@ export interface MaintenanceLog {
 
 export interface RecentActivity {
   id: string;
-  type: 'assignment' | 'maintenance' | 'addition' | 'return' | 'error' | string;
+  type:
+    | 'Authentication'
+    | 'CommandExecution'
+    | 'App Added'
+    | 'App Removed'
+    | 'App Update'
+    | 'OS Update'
+    | 'Session Active'
+    | 'Session Deactive'
+    | 'Provisioned'
+    | 'Script Dispatched'
+    | 'assignment'
+    | 'maintenance'
+    | 'addition'
+    | 'return'
+    | 'error'
+    | string;
   text: string;
   entityName: string;
   statusLabel?: string;

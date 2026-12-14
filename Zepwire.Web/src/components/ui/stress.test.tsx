@@ -472,9 +472,9 @@ describe('Milestone 1 Empirical Stress Test Suite', () => {
   /* ═══════════════════════════════════════════════════════════════════════
      8. EXTREME THEME SWITCHING ENGINE TESTS
      ═══════════════════════════════════════════════════════════════════════ */
-  describe('Extreme Theme Switching Engine (25 Themes & Edge Presets)', () => {
+  describe('Extreme Theme Switching Engine (12 Themes & Edge Presets)', () => {
     test('applies all themes without runtime errors or missing variables', () => {
-      expect(THEMES.length).toBe(25);
+      expect(THEMES.length).toBe(12);
 
       THEMES.forEach((theme) => {
         act(() => {
@@ -520,9 +520,9 @@ describe('Milestone 1 Empirical Stress Test Suite', () => {
       expect(document.documentElement).toHaveClass('light');
       expect(document.documentElement).not.toHaveClass('dark');
 
-      // matrix is near-black background -> must be .dark
+      // obsidian is near-black background -> must be .dark
       act(() => {
-        applyTheme('matrix');
+        applyTheme('obsidian');
       });
       expect(document.documentElement).toHaveClass('dark');
 

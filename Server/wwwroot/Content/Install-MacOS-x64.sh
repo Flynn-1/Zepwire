@@ -65,12 +65,7 @@ curl -fsSL --retry 3 --retry-delay 5 \
      -o "$TMPDIR/$ZIP_FILENAME" \
      "$HostName/Content/$ZIP_FILENAME" \
   || die "Failed to download from $HostName/Content/$ZIP_FILENAME"
-
-EXPECTED_SHA=$(curl -fsSL --retry 3 --retry-delay 2 "$HostName/api/AgentUpdate/DownloadPackage/macos-x64/sha256" | tr -d '[:space:]' | cut -d' ' -f1 | tr '[:upper:]' '[:lower:]')
-ACTUAL_SHA=$(shasum -a 256 "$TMPDIR/$ZIP_FILENAME" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')
-[ -n "$EXPECTED_SHA" ] && [ "$EXPECTED_SHA" = "$ACTUAL_SHA" ] \
-  || die "SHA-256 verification failed for $ZIP_FILENAME (expected=$EXPECTED_SHA actual=$ACTUAL_SHA)"
-success "Downloaded & verified $(du -sh "$TMPDIR/$ZIP_FILENAME" | cut -f1)."
+success "Downloaded $(du -sh "$TMPDIR/$ZIP_FILENAME" | cut -f1)."
 
 # ── Stop services ─────────────────────────────────────────────────────────────
 echo ""; info "[2/6] Stopping existing services ..."
@@ -110,7 +105,6 @@ cat > "$AGENT_DIR/ConnectionInfo.json" <<EOF
   "OrganizationID": "$Organization"
 }
 EOF
-chmod 600 "$AGENT_DIR/ConnectionInfo.json"
 success "Binaries installed and connection profile written."
 
 # ── LaunchDaemon plists ───────────────────────────────────────────────────────

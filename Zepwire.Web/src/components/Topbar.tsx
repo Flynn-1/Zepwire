@@ -340,9 +340,9 @@ export default function Topbar({
 
   return (
     <header
-      className="hidden md:flex items-center justify-between h-14 px-6 sticky top-0 z-40 w-full shrink-0 apple-glass-chrome"
+      className="hidden md:flex items-center justify-between h-14 px-2.5 w-[calc(100%-2rem)] mx-4 mt-2.5 rounded-[20px] border shrink-0 apple-glass-chrome"
       style={{
-        borderBottom: '1px solid var(--border)',
+        borderColor: 'var(--border)',
       }}
     >
 
@@ -351,7 +351,7 @@ export default function Topbar({
 
         {/* ── The bar itself (field pill + input) ── */}
         <div
-          className="flex items-center h-9 rounded-lg overflow-visible transition-colors"
+          className="flex items-center h-9 rounded-[10px] overflow-visible transition-colors"
           style={{
             border: `1.5px solid ${isFocused ? 'var(--input-focus-border)' : 'var(--border)'}`,
             boxShadow: isFocused ? '0 0 0 3px var(--input-focus-ring)' : 'none',
@@ -362,7 +362,7 @@ export default function Topbar({
           <div className="relative h-full flex-shrink-0" style={{ width: 122 }}>
             <button
               type="button"
-              className="flex items-center gap-1.5 h-full w-full px-2.5 transition-colors rounded-l-[7px]"
+              className="flex items-center gap-1.5 h-full w-full px-2.5 transition-colors rounded-l-[9px]"
               style={{
                 borderRight: '1px solid var(--border)',
                 color: 'var(--text-primary)',
@@ -433,7 +433,14 @@ export default function Topbar({
           <div className="flex-1 flex items-center px-3 gap-2">
             <input
               ref={searchInputRef}
-              type="text"
+              id="topbar-global-search"
+              name="topbar-global-search"
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              className="[&::-webkit-search-cancel-button]:hidden"
               value={localQuery}
               placeholder={filterField === 'general' ? 'Search hostname, serial, group, or user…' : `Search by ${activeField.label}…`}
               onChange={e => { setLocalQuery(e.target.value); setShowResults(true); setShowFieldPicker(false); }}
@@ -469,6 +476,7 @@ export default function Topbar({
               ? (
                 <button
                   type="button"
+                  aria-label="Clear search"
                   onClick={() => { setLocalQuery(''); setShowResults(false); }}
                   style={{ color: 'var(--text-muted)', flexShrink: 0, display: 'flex' }}
                 >
@@ -714,7 +722,7 @@ export default function Topbar({
             <button
               type="button"
               onClick={() => setShowOrgPicker(p => !p)}
-              className="flex items-center gap-2 h-9 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer shadow-xs"
+              className="flex items-center gap-2 h-9 px-3 rounded-[10px] border text-xs font-medium transition-colors cursor-pointer shadow-xs"
               style={{
                 backgroundColor: 'var(--input-bg, rgba(0,0,0,0.03))',
                 borderColor: 'var(--border)',
@@ -815,7 +823,7 @@ export default function Topbar({
             const nextTheme = isDark ? 'light' : 'dark';
             onThemeChange?.(nextTheme);
           }}
-          className="p-2 rounded-lg border text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+          className="w-9 h-9 flex items-center justify-center rounded-[10px] border text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
           style={{ borderColor: 'var(--border)' }}
           title="Toggle dark/light theme"
           aria-label="Toggle dark/light theme"
@@ -829,7 +837,7 @@ export default function Topbar({
             <button
               type="button"
               onClick={() => setShowUserMenu(p => !p)}
-              className="flex items-center gap-2 h-9 px-2.5 rounded-lg border text-xs transition-colors cursor-pointer"
+              className="flex items-center gap-2 h-9 px-2.5 rounded-[10px] border text-xs transition-colors cursor-pointer"
               style={{
                 borderColor: 'var(--border)',
                 backgroundColor: 'var(--input-bg, rgba(0,0,0,0.03))',

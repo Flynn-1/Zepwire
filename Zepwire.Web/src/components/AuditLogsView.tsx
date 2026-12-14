@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Activity, Clock, ShieldCheck, RefreshCw, Box, AlertCircle, RefreshCcw, Tag, Search, Filter, User, Trash2 } from 'lucide-react';
+import { Activity, Clock, ShieldCheck, RefreshCw, Box, AlertCircle, RefreshCcw, Tag, Search, User, Trash2, KeyRound, Terminal, PackagePlus, PackageMinus, ArrowUpCircle, Monitor, MonitorOff, Cpu, Play } from 'lucide-react';
 import { api } from '../lib/api';
 import { RecentActivity } from '../types';
 import CustomSelect from './CustomSelect';
@@ -32,7 +32,7 @@ export default function AuditLogsView() {
       setLoading(true);
       setError('');
       const data = await api.getActivities();
-      setActivities(data || []);
+      setActivities((data || []).filter((a: RecentActivity) => (a.type || '').toLowerCase() !== 'authentication'));
     } catch (err: any) {
       setError(err.message || 'Failed to fetch audit logs.');
     } finally {
@@ -82,12 +82,22 @@ export default function AuditLogsView() {
 
   const getTypeIcon = (type: string) => {
     switch (type.toLowerCase()) {
- case 'assignment': return <ShieldCheck className="h-5 w-5 text-green-500" />;
- case 'return': return <RefreshCcw className="h-5 w-5 text-blue-500" />;
- case 'maintenance': return <RefreshCw className="h-5 w-5 text-yellow-500" />;
- case 'addition': return <Box className="h-5 w-5 text-sky-500" />;
- case 'error': return <AlertCircle className="h-5 w-5 text-red-500" />;
- default: return <Tag className="h-5 w-5 text-[var(--text-muted)]" />;
+      case 'authentication': return <KeyRound className="h-4 w-4 text-indigo-400" />;
+      case 'commandexecution': return <Terminal className="h-4 w-4 text-cyan-400" />;
+      case 'app added': return <PackagePlus className="h-4 w-4 text-emerald-400" />;
+      case 'app removed': return <PackageMinus className="h-4 w-4 text-rose-400" />;
+      case 'app update': return <ArrowUpCircle className="h-4 w-4 text-amber-400" />;
+      case 'os update': return <ArrowUpCircle className="h-4 w-4 text-violet-400" />;
+      case 'session active': return <Monitor className="h-4 w-4 text-emerald-400" />;
+      case 'session deactive': return <MonitorOff className="h-4 w-4 text-slate-400" />;
+      case 'provisioned': return <Cpu className="h-4 w-4 text-sky-400" />;
+      case 'script dispatched': return <Play className="h-4 w-4 text-teal-400" />;
+      case 'assignment': return <ShieldCheck className="h-4 w-4 text-green-500" />;
+      case 'return': return <RefreshCcw className="h-4 w-4 text-blue-500" />;
+      case 'maintenance': return <RefreshCw className="h-4 w-4 text-yellow-500" />;
+      case 'addition': return <Box className="h-4 w-4 text-sky-500" />;
+      case 'error': return <AlertCircle className="h-4 w-4 text-red-500" />;
+      default: return <Tag className="h-4 w-4 text-[var(--text-muted)]" />;
     }
   };
 
@@ -115,73 +125,65 @@ export default function AuditLogsView() {
 
   return (
  <div className="flex flex-col h-[calc(100vh-50px)] -mb-8 bg-surface/50 overflow-hidden">
- <div className="w-full flex flex-col h-full bg-surface border border-border/40 rounded-xl shadow-xs overflow-hidden">
+ <div className="w-full flex flex-col h-full bg-surface border border-[var(--border)] rounded-[var(--radius-card)] shadow-xs overflow-hidden">
 
-        {/* Header */}
- <div className="flex items-center justify-between p-6 border-b border-border/40 bg-surface">
-          <div>
- <h2 className="text-xl font-semibold text-primary flex items-center gap-2">
- <Activity className="h-6 w-6 text-sky-500" />
-              Organization Audit Logs
-            </h2>
- <p className="text-sm text-secondary mt-1">Review all logged events and activities specific to your organization.</p>
+        {/* Unified Toolbar: Search + Filter + Cleanup + Refresh */}
+        <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)]">
+          <div className="flex items-center gap-2.5 flex-1 min-w-[260px]">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)] pointer-events-none" />
+              <input
+                type="search"
+                autoComplete="off"
+                placeholder="Search by activity, entity, or user profile..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full h-9 pl-9 pr-3 bg-[var(--input-bg)] border border-[var(--border)] rounded-[var(--radius-control)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--input-focus-border)] focus:ring-2 focus:ring-[var(--input-focus-ring)]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 w-44 shrink-0">
+              <CustomSelect
+                value={typeFilter}
+                options={[
+                  { value: 'all', label: 'All Event Types' },
+                  ...uniqueTypes.map(t => ({ value: t, label: t.charAt(0).toUpperCase() + t.slice(1) }))
+                ]}
+                onChange={val => setTypeFilter(val)}
+              />
+            </div>
           </div>
- <div className="flex items-center gap-3">
- <div className="flex items-center bg-hover/50 rounded-md border border-border/40 p-1">
- <span className="text-xs text-secondary px-2">Delete older than:</span>
+
+          <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+            <div className="h-9 flex items-center bg-[var(--input-bg)] rounded-[var(--radius-control)] border border-[var(--border)] p-1 gap-1.5">
+              <span className="text-[11px] text-[var(--text-muted)] pl-2 whitespace-nowrap">Delete older than:</span>
               <input
                 type="date"
                 value={cleanupDate}
                 onChange={(e) => setCleanupDate(e.target.value)}
- className="bg-transparent text-sm text-primary border-none focus:ring-0 cursor-pointer"
-                style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-primary)', colorScheme: 'dark' }}
+                className="bg-transparent text-xs text-[var(--text-primary)] border-none focus:ring-0 focus:outline-none cursor-pointer h-7 px-1 rounded-[8px]"
+                style={{ colorScheme: 'dark' }}
                 max={new Date().toISOString().split('T')[0]}
               />
               <button
                 onClick={handleCleanup}
                 disabled={cleaning || !!exportProps.disabled}
- className="flex items-center gap-1 px-3 py-1.5 ml-2 bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded text-sm transition-colors cursor-pointer"
+                className="h-7 inline-flex items-center gap-1.5 px-2.5 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 rounded-[8px] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 {...exportProps}
               >
- <Trash2 className="h-4 w-4" />
-                {cleaning ? 'Cleaning...' : 'Clean Up'}
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{cleaning ? 'Cleaning...' : 'Clean Up'}</span>
               </button>
             </div>
 
             <button
               onClick={fetchActivities}
               disabled={loading}
- className="flex items-center gap-2 px-4 py-2 bg-hover text-primary rounded-md border border-border/40 hover:bg-hover/80 transition-colors"
+              className="h-9 inline-flex items-center gap-1.5 px-3 bg-[var(--input-bg)] text-[var(--text-primary)] rounded-[var(--radius-control)] border border-[var(--border)] hover:bg-[var(--bg-hover)] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
- <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              Refresh Logs
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
             </button>
-          </div>
-        </div>
-
-        {/* Filters Bar */}
- <div className="p-4 border-b border-border/40 flex flex-wrap gap-4 items-center bg-hover/10">
- <div className="relative flex-1 min-w-[250px]">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-secondary" />
-            <input
-              type="text"
-              placeholder="Search by activity, entity, or user profile..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
- className="w-full pl-9 pr-4 py-2 bg-surface border border-border/50 rounded-md text-sm text-primary focus:outline-none focus:border-sky-500/50 focus:ring-1 focus:ring-sky-500/50"
-            />
-          </div>
-
- <div className="flex items-center gap-2 min-w-[200px]">
- <Filter className="h-4 w-4 text-secondary shrink-0" />
-            <CustomSelect
-              value={typeFilter}
-              options={[
-                { value: 'all', label: 'All Event Types' },
-                ...uniqueTypes.map(t => ({ value: t, label: t.charAt(0).toUpperCase() + t.slice(1) }))
-              ]}
-              onChange={val => setTypeFilter(val)}
-            />
           </div>
         </div>
 
@@ -208,60 +210,62 @@ export default function AuditLogsView() {
             </div>
           ) : (
  <div className="border border-border/40 rounded-lg shadow-sm overflow-x-auto overflow-y-hidden">
- <table className="w-full text-left border-collapse whitespace-nowrap min-w-[800px]">
+ <table className="w-full text-left border-collapse">
                 <thead>
- <tr className="bg-hover/50 text-secondary text-sm border-b border-border/40">
- <th className="px-6 py-3 font-medium">Type</th>
- <th className="px-6 py-3 font-medium">Activity</th>
- <th className="px-6 py-3 font-medium">Actor</th>
- <th className="px-6 py-3 font-medium">Entity</th>
- <th className="px-6 py-3 font-medium">Status</th>
- <th className="px-6 py-3 font-medium">Time</th>
+ <tr className="bg-hover/50 text-secondary text-xs border-b border-border/40">
+ <th className="px-4 py-2.5 font-medium whitespace-nowrap">Type</th>
+ <th className="px-4 py-2.5 font-medium">Activity</th>
+ <th className="px-4 py-2.5 font-medium whitespace-nowrap">Actor</th>
+ <th className="px-4 py-2.5 font-medium whitespace-nowrap">Entity</th>
+ <th className="px-4 py-2.5 font-medium whitespace-nowrap">Status</th>
+ <th className="px-4 py-2.5 font-medium whitespace-nowrap">Time</th>
                   </tr>
                 </thead>
- <tbody className="text-primary text-sm">
+ <tbody className="text-primary text-xs">
                   {filteredActivities.map((activity) => (
  <tr key={activity.id} className="border-b border-border/40 last:border-0 hover:bg-hover/30 transition-colors">
- <td className="px-6 py-4 whitespace-nowrap">
+ <td className="px-4 py-2 whitespace-nowrap">
  <div className="flex items-center gap-2">
                           {getTypeIcon(activity.type)}
  <span className="capitalize text-secondary">{activity.type}</span>
                         </div>
                       </td>
- <td className="px-6 py-4 font-medium min-w-[200px]">{activity.text}</td>
- <td className="px-6 py-4">
+ <td className="px-4 py-2 font-medium whitespace-normal break-words max-w-md">{activity.text}</td>
+ <td className="px-4 py-2 whitespace-nowrap">
                         {(activity.actorName || activity.actorEmail) ? (
  <div className="flex items-center gap-2">
- <div className="h-6 w-6 rounded-full bg-sky-500/10 flex items-center justify-center text-sky-500 shrink-0">
-                              <User size={12} />
+ <div className="h-5 w-5 rounded-full bg-sky-500/10 flex items-center justify-center text-sky-500 shrink-0">
+                              <User size={11} />
                             </div>
- <div className="flex flex-col">
+ <div className="flex flex-col leading-tight">
  {activity.actorName && <span className="text-xs font-medium text-primary">{activity.actorName}</span>}
- {activity.actorEmail && <span className="text-xs text-secondary truncate max-w-[150px]">{activity.actorEmail}</span>}
+ {activity.actorEmail && <span className="text-[11px] text-secondary truncate max-w-[150px]">{activity.actorEmail}</span>}
                             </div>
                           </div>
                         ) : (
  <span className="text-xs text-secondary italic">System</span>
                         )}
                       </td>
- <td className="px-6 py-4 whitespace-nowrap">
+ <td className="px-4 py-2 whitespace-nowrap">
                         {activity.entityName && (
- <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20">
+ <span title={activity.entityName} className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20 max-w-[160px] truncate">
                             {activity.entityName}
                           </span>
                         )}
                       </td>
- <td className="px-6 py-4 whitespace-nowrap">
+ <td className="px-4 py-2 whitespace-nowrap">
                         {activity.statusLabel && (
- <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium ${activity.type === 'error' ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-slate-500/10 text-secondary border border-border/40'
+ <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium ${activity.type === 'error' ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-slate-500/10 text-secondary border border-border/40'
                             }`}>
                             {activity.statusLabel}
                           </span>
                         )}
                       </td>
- <td className="px-6 py-4 text-secondary flex items-center gap-1 whitespace-nowrap">
- <Clock className="h-4 w-4" />
-                        {new Date(activity.createdAt).toLocaleString()}
+ <td className="px-4 py-2 text-secondary whitespace-nowrap">
+ <div className="flex items-center gap-1 tabular-nums">
+ <Clock className="h-3.5 w-3.5 shrink-0" />
+                          <span>{new Date(activity.createdAt).toLocaleString()}</span>
+                        </div>
                       </td>
                     </tr>
                   ))}

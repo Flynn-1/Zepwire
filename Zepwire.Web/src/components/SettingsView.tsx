@@ -7,7 +7,7 @@
  
 
 import React, { useState, useEffect } from 'react';
-import { Lock, User, CheckCircle2, AlertCircle, Palette, Check, Download, Mail, ShieldCheck, Database, Terminal, HelpCircle } from 'lucide-react';
+import { Lock, User, CheckCircle2, AlertCircle, Palette, Check, Download, Mail, ShieldCheck, Database } from 'lucide-react';
 import { AdminUser } from '../types';
 import { api } from '../lib/api';
 import { PERMISSIONS } from '../lib/permissions';
@@ -111,7 +111,7 @@ const ThemeSwatch: React.FC<{
 }
 
 export default function SettingsView({ loggedInUser, activeThemeId, onThemeChange }: SettingsViewProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'email' | 'password' | '2fa' | 'personal-data' | 'appearance' | 'downloads' | 'shortcuts'>('profile');
+  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'email' | 'password' | '2fa' | 'personal-data' | 'appearance'>('profile');
   
   // Password State
   const [newPassword, setNewPassword] = useState('');
@@ -127,6 +127,12 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
   // 2FA State
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [email2faEnabled, setEmail2faEnabled] = useState(false);
+  const [email2faSent, setEmail2faSent] = useState(false);
+  const [email2faCode, setEmail2faCode] = useState('');
+  const [passkeys, setPasskeys] = useState<Array<{ credentialId: string; name: string; createdAt: string; lastUsedAt?: string }>>([]);
+  const [newPasskeyName, setNewPasskeyName] = useState('');
+  const [effectivePolicy, setEffectivePolicy] = useState<any | null>(null);
 
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -134,17 +140,6 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
   const [hoveredThemeId, setHoveredThemeId] = useState<string | null>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
-  const [agentVersion, setAgentVersion] = useState('7.8.0');
-
-  useEffect(() => {
-    let isMounted = true;
-    api.getClientDownloadsVersion().then(ver => {
-      if (isMounted && ver) {
-        setAgentVersion(ver.replace(/^v/, ''));
-      }
-    }).catch(() => {});
-    return () => { isMounted = false; };
-  }, []);
 
   const handleDeleteSelfAccount = async () => {
     try {
@@ -158,13 +153,6 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
       setIsDeleteModalOpen(false);
     }
   };
-
-  // Command Shortcuts State
-  const [shortcutPSCore, setShortcutPSCore] = useState('/pscore');
-  const [shortcutWinPS, setShortcutWinPS] = useState('/winps');
-  const [shortcutCMD, setShortcutCMD] = useState('/cmd');
-  const [shortcutBash, setShortcutBash] = useState('/bash');
-  const [showShortcutHelp, setShowShortcutHelp] = useState(false);
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,52 +221,25 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
       const data = await api.getUserOptions();
       if (data.displayName) setDisplayName(data.displayName);
       if (data.phoneNumber) setPhoneNumber(data.phoneNumber);
-      if (data.commandModeShortcutPSCore) setShortcutPSCore(data.commandModeShortcutPSCore);
-      if (data.commandModeShortcutWinPS) setShortcutWinPS(data.commandModeShortcutWinPS);
-      if (data.commandModeShortcutCMD) setShortcutCMD(data.commandModeShortcutCMD);
-      if (data.commandModeShortcutBash) setShortcutBash(data.commandModeShortcutBash);
     } catch {
       // Ignored
     }
   };
 
-  const handleShortcutsSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSuccessMsg('');
-    setErrorMsg('');
-    const ensureSlash = (v: string) => v.startsWith('/') ? v : '/' + v;
-    setLoading(true);
-    try {
-      await api.updateUserOptions({
-        commandModeShortcutPSCore: ensureSlash(shortcutPSCore),
-        commandModeShortcutWinPS: ensureSlash(shortcutWinPS),
-        commandModeShortcutCMD: ensureSlash(shortcutCMD),
-        commandModeShortcutBash: ensureSlash(shortcutBash),
-      });
-      setShortcutPSCore(ensureSlash(shortcutPSCore));
-      setShortcutWinPS(ensureSlash(shortcutWinPS));
-      setShortcutCMD(ensureSlash(shortcutCMD));
-      setShortcutBash(ensureSlash(shortcutBash));
-      api.addActivity({
-        type: 'maintenance',
-        text: `Command shortcuts updated`,
-        entityName: 'Settings',
-        statusLabel: 'Updated'
-      });
-      setSuccessMsg('Command shortcuts saved successfully.');
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to save shortcuts.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const load2faSetup = async () => {
     try {
-      const data = await api.getTwoFactorSetup();
+      const [data, methods] = await Promise.all([
+        api.getTwoFactorSetup(),
+        api.getTwoFactorMethods().catch(() => null)
+      ]);
       setTwoFactorEnabled(data.enabled);
       setSharedKey(data.sharedKey);
       setQrCodeDataUri(data.qrCodeDataUri);
+      if (methods) {
+        setEmail2faEnabled(!!methods.emailTwoFactorEnabled);
+        setPasskeys(Array.isArray(methods.passkeys) ? methods.passkeys : []);
+        setEffectivePolicy(methods.effectivePolicy || null);
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to load 2FA setup details.');
     }
@@ -334,6 +295,35 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
     }
   };
 
+  const handleGenerateRecoveryCodes = async () => {
+    setSuccessMsg('');
+    setErrorMsg('');
+    const verificationCode = window.prompt('Enter your current 6-digit authenticator code (or leave empty to enter your password) to generate new recovery codes:');
+    let verification: { code?: string; password?: string } | null = null;
+    if (verificationCode && verificationCode.trim()) {
+      verification = { code: verificationCode.trim() };
+    } else if (verificationCode !== null) {
+      const password = window.prompt('Enter your current account password to generate new recovery codes:');
+      if (!password) return;
+      verification = { password };
+    } else {
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await api.generateRecoveryCodes(verification);
+      if (res && res.recoveryCodes) {
+        setRecoveryCodes(res.recoveryCodes);
+        setSuccessMsg('Generated 10 new recovery codes. Save or download them now.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to generate recovery codes.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
 
   const hasPersonalDataPerm = usePermission(PERMISSIONS.PERSONAL_DATA_MANAGE);
   const isOrgAdmin = loggedInUser.isServerAdmin || 
@@ -341,7 +331,7 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                      loggedInUser.role === 'System Administrator' || 
                      loggedInUser.role === 'IT Administrator';
 
-  type SubTab = 'profile' | 'email' | 'password' | '2fa' | 'personal-data' | 'appearance' | 'downloads' | 'shortcuts';
+  type SubTab = 'profile' | 'email' | 'password' | '2fa' | 'personal-data' | 'appearance';
 
   interface SubTabItem {
     id: SubTab;
@@ -356,8 +346,6 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
     { id: '2fa', label: 'Two-factor authentication', icon: <ShieldCheck size={15} /> },
     ...(isOrgAdmin ? [{ id: 'personal-data' as SubTab, label: 'Personal data', icon: <Database size={15} /> }] : []),
     { id: 'appearance', label: 'Appearance', icon: <Palette size={15} /> },
-    { id: 'shortcuts', label: 'Command Shortcuts', icon: <Terminal size={15} /> },
-    { id: 'downloads', label: 'Agent Downloads', icon: <Download size={15} /> },
   ];
 
   return (
@@ -631,14 +619,25 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                           </p>
                         </div>
                         {twoFactorEnabled && (
-                          <button
-                            type="button"
-                            onClick={handleDisable2fa}
-                            disabled={loading}
- className="rounded text-xs font-medium px-4 py-2 border border-rose-600 bg-rose-50 dark:bg-rose-950/20 text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
-                          >
-                            {loading ? 'Disabling...' : 'Disable 2FA'}
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleGenerateRecoveryCodes}
+                              disabled={loading}
+                              className="rounded text-xs font-medium px-3.5 py-2 border transition-colors cursor-pointer"
+                              style={{ borderColor: 'var(--border)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-surface)' }}
+                            >
+                              {loading ? 'Working...' : 'Generate Recovery Codes'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDisable2fa}
+                              disabled={loading}
+                              className="rounded text-xs font-medium px-4 py-2 border border-rose-600 bg-rose-50 dark:bg-rose-950/20 text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer"
+                            >
+                              {loading ? 'Disabling...' : 'Disable 2FA'}
+                            </button>
+                          </div>
                         )}
                       </div>
 
@@ -702,6 +701,189 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                           </form>
                         </div>
                       )}
+
+                      {/* Email 2FA (OTP) Card */}
+                      <div className="p-5 rounded border space-y-3" style={{ borderColor: 'var(--border)' }}>
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <h4 className="font-sans text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
+                              Email Two-Factor Authentication (OTP)
+                            </h4>
+                            <p className="font-sans text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                              Receive a 6-digit verification code at {loggedInUser.email} during sign-in.
+                              {effectivePolicy && !effectivePolicy.allowEmailOtp ? ' (Disabled by organization policy)' : ''}
+                            </p>
+                          </div>
+                          {email2faEnabled ? (
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={async () => {
+                                setSuccessMsg('');
+                                setErrorMsg('');
+                                setLoading(true);
+                                try {
+                                  await api.disableEmailTwoFactor();
+                                  setSuccessMsg('Email 2FA disabled.');
+                                  await load2faSetup();
+                                } catch (err: any) {
+                                  setErrorMsg(err.message || 'Failed to disable Email 2FA.');
+                                } finally {
+                                  setLoading(false);
+                                }
+                              }}
+                              className="rounded text-xs font-medium px-3.5 py-2 border border-rose-600 bg-rose-50 dark:bg-rose-950/20 text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer shrink-0"
+                            >
+                              Disable Email 2FA
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={loading || (effectivePolicy && !effectivePolicy.allowEmailOtp)}
+                              onClick={async () => {
+                                setSuccessMsg('');
+                                setErrorMsg('');
+                                setLoading(true);
+                                try {
+                                  const res = await api.sendEmailTwoFactorCode();
+                                  setEmail2faSent(true);
+                                  setSuccessMsg(res.message || 'Verification code sent to your email.');
+                                } catch (err: any) {
+                                  setErrorMsg(err.message || 'Failed to send Email 2FA code.');
+                                } finally {
+                                  setLoading(false);
+                                }
+                              }}
+                              className="rounded text-xs font-medium px-3.5 py-2 border transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                              style={{ borderColor: 'var(--border)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-surface)' }}
+                            >
+                              {email2faSent ? 'Resend Code' : 'Enable Email 2FA'}
+                            </button>
+                          )}
+                        </div>
+
+                        {!email2faEnabled && email2faSent && (
+                          <div className="flex items-center gap-2 pt-2 border-t max-w-sm" style={{ borderColor: 'var(--border)' }}>
+                            <input
+                              type="text"
+                              placeholder="Enter 6-digit email code"
+                              maxLength={6}
+                              className="flex-1 rounded px-3 py-2 text-xs outline-none font-mono tabular-nums"
+                              style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                              value={email2faCode}
+                              onChange={(e) => setEmail2faCode(e.target.value.replace(/\D/g, ''))}
+                            />
+                            <button
+                              type="button"
+                              disabled={loading || email2faCode.length !== 6}
+                              onClick={async () => {
+                                setSuccessMsg('');
+                                setErrorMsg('');
+                                setLoading(true);
+                                try {
+                                  await api.verifyEmailTwoFactor(email2faCode, { enableEmail2fa: true });
+                                  setEmail2faSent(false);
+                                  setEmail2faCode('');
+                                  setSuccessMsg('Email 2FA enabled successfully.');
+                                  await load2faSetup();
+                                } catch (err: any) {
+                                  setErrorMsg(err.message || 'Failed to verify Email 2FA code.');
+                                } finally {
+                                  setLoading(false);
+                                }
+                              }}
+                              className="rounded text-xs font-medium px-3.5 py-2 disabled:opacity-50 cursor-pointer"
+                              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                            >
+                              Verify
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* FIDO2 / WebAuthn Passkeys Card */}
+                      <div className="p-5 rounded border space-y-3" style={{ borderColor: 'var(--border)' }}>
+                        <div>
+                          <h4 className="font-sans text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
+                            FIDO2 / WebAuthn Passkeys &amp; Security Keys
+                          </h4>
+                          <p className="font-sans text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                            Use Touch ID, Windows Hello, or a hardware security key (YubiKey) as a phishing-resistant 2FA factor.
+                            {effectivePolicy && !effectivePolicy.allowPasskey ? ' (Disabled by organization policy)' : ''}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 max-w-md">
+                          <input
+                            type="text"
+                            placeholder="Passkey name (e.g. MacBook Touch ID)"
+                            className="flex-1 rounded px-3 py-2 text-xs outline-none"
+                            style={{ backgroundColor: 'var(--bg-app)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                            value={newPasskeyName}
+                            onChange={(e) => setNewPasskeyName(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            disabled={loading || (effectivePolicy && !effectivePolicy.allowPasskey)}
+                            onClick={async () => {
+                              setSuccessMsg('');
+                              setErrorMsg('');
+                              setLoading(true);
+                              try {
+                                await api.registerPasskey(newPasskeyName.trim() || 'Passkey / Security Key');
+                                setNewPasskeyName('');
+                                setSuccessMsg('Passkey registered successfully.');
+                                await load2faSetup();
+                              } catch (err: any) {
+                                setErrorMsg(err.message || 'Failed to register passkey.');
+                              } finally {
+                                setLoading(false);
+                              }
+                            }}
+                            className="rounded text-xs font-medium px-3.5 py-2 disabled:opacity-50 cursor-pointer shrink-0"
+                            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+                          >
+                            Add Passkey
+                          </button>
+                        </div>
+
+                        {passkeys.length > 0 && (
+                          <div className="divide-y rounded border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
+                            {passkeys.map((pk) => (
+                              <div key={pk.credentialId} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                                <div>
+                                  <div className="font-medium" style={{ color: 'var(--text-primary)' }}>{pk.name}</div>
+                                  <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                                    Added {new Date(pk.createdAt).toLocaleDateString()}
+                                    {pk.lastUsedAt ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleDateString()}` : ''}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={loading}
+                                  onClick={async () => {
+                                    setSuccessMsg('');
+                                    setErrorMsg('');
+                                    setLoading(true);
+                                    try {
+                                      await api.deletePasskey(pk.credentialId);
+                                      setSuccessMsg(`Removed passkey "${pk.name}".`);
+                                      await load2faSetup();
+                                    } catch (err: any) {
+                                      setErrorMsg(err.message || 'Failed to remove passkey.');
+                                    } finally {
+                                      setLoading(false);
+                                    }
+                                  }}
+                                  className="text-rose-500 hover:underline text-xs font-medium cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </>
                   )}
                 </div>
@@ -781,109 +963,6 @@ export default function SettingsView({ loggedInUser, activeThemeId, onThemeChang
                       </div>
                     );
                   })}
-                </div>
-              </div>
-            )}
-
-            {/* COMMAND SHORTCUTS CONTENT */}
-            {activeSubTab === 'shortcuts' && (
- <div className="space-y-6">
- <div className="flex items-start justify-between">
-                  <div>
- <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Command Mode Shortcuts</h3>
- <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Type these shortcuts in the terminal to quickly switch between shell modes.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowShortcutHelp(v => !v)}
- className="flex items-center gap-1 text-xs px-2 py-1 rounded border"
-                    style={{ borderColor: 'var(--border)', color: 'var(--text-muted)', backgroundColor: 'var(--bg-app)' }}
-                  >
-                    <HelpCircle size={13} />
-                    <span>How it works</span>
-                  </button>
-                </div>
-
-                {showShortcutHelp && (
- <div className="p-4 rounded-lg border text-xs" style={{ backgroundColor: 'var(--bg-app)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
- <p className="font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Shell Shortcuts</p>
-                    <p>These shortcuts are used in the terminal to quickly switch between shell modes. If you type one of these shortcuts into the terminal input, it will select the corresponding command mode (e.g. PowerShell Core, Bash, etc.) without executing any command.</p>
- <p className="mt-2">Shortcuts must start with <code className="px-1 rounded" style={{ backgroundColor: 'var(--border)' }}>/</code>. They will be auto-prefixed if you forget.</p>
-                  </div>
-                )}
-
- <form onSubmit={handleShortcutsSave} className="space-y-4">
-                  {[
-                    { label: 'PowerShell Core', value: shortcutPSCore, setter: setShortcutPSCore },
-                    { label: 'Windows PowerShell', value: shortcutWinPS, setter: setShortcutWinPS },
-                    { label: 'CMD', value: shortcutCMD, setter: setShortcutCMD },
-                    { label: 'Bash', value: shortcutBash, setter: setShortcutBash },
-                  ].map(({ label, value, setter }) => (
- <div key={label} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
- <label className="font-sans text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{label}</label>
-                      <input
-                        type="text"
-                        value={value}
-                        onChange={e => setter(e.target.value)}
-                        placeholder={`/${label.toLowerCase().replace(' ', '')}`}
- className="sm:col-span-2 px-3 py-2 rounded border text-sm font-mono tabular-nums focus:outline-none focus:ring-2"
-                        style={{
-                          backgroundColor: 'var(--input-bg)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--text-primary)',
-                        }}
-                      />
-                    </div>
-                  ))}
-
- <div className="pt-2">
-                    <button
-                      type="submit"
-                      disabled={loading}
- className="px-5 py-2 rounded font-sans text-sm font-medium transition-colors disabled:opacity-50"
-                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
-                    >
-                      {loading ? 'Saving...' : 'Save Shortcuts'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {/* AGENT DOWNLOADS CONTENT */}
-            {activeSubTab === 'downloads' && (
- <div className="space-y-6">
-                <div>
- <div className="flex items-center gap-2">
- <h3 className="font-sans text-base font-medium" style={{ color: 'var(--text-primary)' }}>Telemetry Client Discovery Agent</h3>
- <span className="text-xs font-mono tabular-nums px-2 py-0.5 rounded font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">v{agentVersion}</span>
-                  </div>
- <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Download the Zepwire Agent to register your target client devices.</p>
-                </div>
-
- <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
- <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
- <h4 className="font-medium text-xs" style={{ color: 'var(--text-primary)' }}>Windows</h4>
- <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Windows x64 Executable</a>
- <a href={`/api/ClientDownloads/Desktop/WindowsDesktop-x86/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Windows x86 Executable</a>
- <a href={`/api/ClientDownloads/WindowsMsiInstaller/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>Windows Agent MSI (Resident)</a>
- <a href={`/api/ClientDownloads/WindowsInstaller/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>PowerShell Installer</a>
-                  </div>
- <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
- <h4 className="font-medium text-xs" style={{ color: 'var(--text-primary)' }}>Linux</h4>
- <a href={`/api/ClientDownloads/Desktop/UbuntuDesktop/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Ubuntu Executable</a>
- <a href={`/api/ClientDownloads/UbuntuInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Ubuntu Bash Installer</a>
- <a href={`/api/ClientDownloads/ManjaroInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>Manjaro Bash Installer</a>
-                  </div>
- <div className="flex flex-col gap-2 p-4 border rounded" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-app)' }}>
- <h4 className="font-medium text-xs" style={{ color: 'var(--text-primary)' }}>macOS</h4>
- <a href="/Content/Zepwire-7.8.0-macOS-arm64.pkg" download className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>macOS Apple Silicon PKG Installer</a>
- <a href="/Content/Zepwire-7.8.0-macOS-arm64.dmg" download className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS Apple Silicon DMG</a>
- <a href="/Content/Zepwire-7.8.0-macOS-x64.pkg" download className="text-xs hover:underline font-semibold" style={{ color: 'var(--accent)' }}>macOS Intel x64 PKG Installer</a>
- <a href="/Content/Zepwire-7.8.0-macOS-x64.dmg" download className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS Intel x64 DMG</a>
- <a href={`/api/ClientDownloads/MacOSInstaller-arm64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS arm64 Bash Installer</a>
- <a href={`/api/ClientDownloads/MacOSInstaller-x64/${loggedInUser?.organizationId || ''}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>macOS x64 Bash Installer</a>
-                  </div>
                 </div>
               </div>
             )}

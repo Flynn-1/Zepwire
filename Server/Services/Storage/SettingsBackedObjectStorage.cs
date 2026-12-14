@@ -10,7 +10,7 @@ namespace Zepwire.Server.Services.Storage;
 /// </summary>
 public sealed class SettingsBackedObjectStorage : IObjectStorage
 {
-    private readonly IDataService _dataService;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ObjectStorageOptions _fallback;
     private readonly ILogger<SettingsBackedObjectStorage> _logger;
     private readonly ILogger<S3ObjectStorage> _s3Logger;
@@ -20,12 +20,12 @@ public sealed class SettingsBackedObjectStorage : IObjectStorage
     private string? _fingerprint;
 
     public SettingsBackedObjectStorage(
-        IDataService dataService,
+        IServiceScopeFactory scopeFactory,
         Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> fallback,
         ILogger<SettingsBackedObjectStorage> logger,
         ILogger<S3ObjectStorage> s3Logger)
     {
-        _dataService = dataService;
+        _scopeFactory = scopeFactory;
         _fallback = fallback.Value;
         _logger = logger;
         _s3Logger = s3Logger;
@@ -33,7 +33,9 @@ public sealed class SettingsBackedObjectStorage : IObjectStorage
 
     private async Task<IObjectStorage> ResolveAsync(CancellationToken cancellationToken)
     {
-        var settings = await _dataService.GetSettings();
+        using var scope = _scopeFactory.CreateScope();
+        var dataService = scope.ServiceProvider.GetRequiredService<IDataService>();
+        var settings = await dataService.GetSettings();
 
         var provider = string.IsNullOrWhiteSpace(settings.StorageProvider) ? _fallback.Provider : settings.StorageProvider;
         var bucket = string.IsNullOrWhiteSpace(settings.StorageBucket) ? _fallback.Bucket : settings.StorageBucket;

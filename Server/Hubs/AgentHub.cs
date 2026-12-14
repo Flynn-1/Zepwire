@@ -1260,7 +1260,7 @@ public class AgentHub : Hub<IAgentHubClient>
                         {
                             OrganizationID = orgId,
                             EntityName = deviceLabel,
-                            Type = "software",
+                            Type = Zepwire.Shared.ActivityTypes.AppRemoved,
                             Text = $"Uninstalled application '{removed.Name}'{verSuffix} on {deviceLabel}",
                             StatusLabel = "Removed",
                             ActorName = "Zepwire Agent",
@@ -1294,7 +1294,7 @@ public class AgentHub : Hub<IAgentHubClient>
                         {
                             OrganizationID = orgId,
                             EntityName = deviceLabel,
-                            Type = "software",
+                            Type = Zepwire.Shared.ActivityTypes.AppUpdate,
                             Text = $"Upgraded application '{item.Name.Trim()}' from v{fromVer} to v{newVersion} on {deviceLabel}",
                             StatusLabel = "Upgraded",
                             ActorName = "Zepwire Agent",
@@ -1331,7 +1331,7 @@ public class AgentHub : Hub<IAgentHubClient>
                         {
                             OrganizationID = orgId,
                             EntityName = deviceLabel,
-                            Type = "software",
+                            Type = Zepwire.Shared.ActivityTypes.AppAdded,
                             Text = $"Installed application '{item.Name.Trim()}'{verSuffix} on {deviceLabel}",
                             StatusLabel = "Installed",
                             ActorName = "Zepwire Agent",

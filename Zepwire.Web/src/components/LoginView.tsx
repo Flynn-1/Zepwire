@@ -26,7 +26,7 @@ interface LoginViewProps {
   onTogglePortalType?: (isMsp: boolean) => void;
 }
 
-type AuthMode = 'login' | 'register' | 'forgot' | 'otp' | 'login-2fa';
+type AuthMode = 'login' | 'register' | 'forgot' | 'otp' | 'login-2fa' | 'setup-2fa' | 'reset-2fa';
 
 interface TerminalLine {
   text: string;
@@ -88,6 +88,30 @@ export default function LoginView({
   const [setupToken, setSetupToken] = useState('');
   const [permPassword, setPermPassword] = useState('');
   const [confirmPermPassword, setConfirmPermPassword] = useState('');
+
+  // Mandatory 2FA Enrollment & Trusted Device States
+  const [twoFactorSetupData, setTwoFactorSetupData] = useState<{
+    setupToken: string;
+    sharedKey: string;
+    qrCodeDataUri: string;
+    allowedMethods?: { authenticatorApp: boolean; emailOtp: boolean; passkey: boolean };
+    message?: string;
+  } | null>(null);
+  const [setup2faCode, setSetup2faCode] = useState('');
+  const [copiedSetupKey, setCopiedSetupKey] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(false);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+  const [setupMethod, setSetupMethod] = useState<'totp' | 'email' | 'passkey'>('totp');
+  const [login2faMethod, setLogin2faMethod] = useState<'totp' | 'email' | 'passkey'>('totp');
+  const [enrolled2faMethods, setEnrolled2faMethods] = useState<{ authenticatorApp: boolean; emailOtp: boolean; passkey: boolean }>({
+    authenticatorApp: true,
+    emailOtp: false,
+    passkey: false
+  });
+  const [allowSelfServiceReset, setAllowSelfServiceReset] = useState(false);
+  const [email2faCodeSent, setEmail2faCodeSent] = useState(false);
+  const [passkeyDeviceName, setPasskeyDeviceName] = useState('');
+  const [reset2faCode, setReset2faCode] = useState('');
 
   // UI state Helpers
   const [showPassword, setShowPassword] = useState(false);
@@ -189,9 +213,16 @@ export default function LoginView({
       const data = await api.login({ email, password });
 
       if (data.requires2fa) {
+        const methods = data.enrolledMethods || { authenticatorApp: true, emailOtp: false, passkey: false };
+        setEnrolled2faMethods(methods);
+        setAllowSelfServiceReset(!!data.allowSelfServiceReset);
+        setLogin2faMethod(methods.authenticatorApp ? 'totp' : methods.emailOtp ? 'email' : 'passkey');
+        setUseRecoveryCode(false);
+        setEmail2faCodeSent(false);
+        setEnteredOtp('');
         setMode('login-2fa');
         setLoading(false);
-        addTerminalLine("[MFA REQUIRED] Authenticator credentials verification pending.", 'warning');
+        addTerminalLine("[MFA REQUIRED] Two-factor verification pending.", 'warning');
         return;
       }
 
@@ -207,6 +238,26 @@ export default function LoginView({
         setSetupEmail(data.email || email);
         setSetupToken(data.setupToken || '');
         addTerminalLine("[INITIAL SETUP] Temporary credentials verified. Permanent password setup required.", 'info');
+        setLoading(false);
+        return;
+      }
+
+      if (data.requiresTwoFactorSetup) {
+        const allowed = data.allowedMethods || { authenticatorApp: true, emailOtp: true, passkey: true };
+        setTwoFactorSetupData({
+          setupToken: data.setupToken,
+          sharedKey: data.sharedKey,
+          qrCodeDataUri: data.qrCodeDataUri,
+          allowedMethods: allowed,
+          message: data.message,
+        });
+        setSetupMethod(allowed.authenticatorApp ? 'totp' : allowed.emailOtp ? 'email' : 'passkey');
+        setEmail2faCodeSent(false);
+        setSetup2faCode('');
+        setPasskeyDeviceName('');
+        setCopiedSetupKey(false);
+        setMode('setup-2fa');
+        addTerminalLine("[MFA ENROLLMENT REQUIRED] Two-factor authentication setup required by policy.", 'warning');
         setLoading(false);
         return;
       }
@@ -273,7 +324,10 @@ export default function LoginView({
     addTerminalLine("POST /auth/mfa/verify", 'info');
 
     try {
-      const data = await api.verify2fa(enteredOtp);
+      const data =
+        login2faMethod === 'email'
+          ? await api.verifyEmailTwoFactor(enteredOtp, { rememberDevice })
+          : await api.verify2fa(enteredOtp, rememberDevice, useRecoveryCode);
 
       const userRoleStr = data.user.role || '';
       const isITTeam = allowedRoles.includes(userRoleStr) ||
@@ -295,6 +349,57 @@ export default function LoginView({
     } catch (err: any) {
       setErrorMessage(err.message || 'Incorrect verification code.');
       addTerminalLine("[MFA FAILED] Incorrect security code.", 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleComplete2faSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!twoFactorSetupData?.setupToken) {
+      setErrorMessage('2FA setup session expired. Please sign in again.');
+      setMode('login');
+      return;
+    }
+    const cleanCode = setup2faCode.replace(/\D/g, '');
+    if (cleanCode.length !== 6) {
+      setErrorMessage('Please enter the 6-digit verification code from your authenticator app.');
+      return;
+    }
+
+    clearMessages();
+    setLoading(true);
+    addTerminalLine("POST /auth/mfa/enroll-complete", 'info');
+
+    try {
+      const data =
+        setupMethod === 'email'
+          ? await api.verifyEmailTwoFactor(cleanCode, { setupToken: twoFactorSetupData.setupToken, rememberDevice })
+          : await api.completeTwoFactorSetup(twoFactorSetupData.setupToken, cleanCode, rememberDevice);
+
+      const userRoleStr = data.user.role || '';
+      const isITTeam = allowedRoles.includes(userRoleStr) ||
+        data.user.isServerAdmin ||
+        userRoleStr.toLowerCase().includes('it ') ||
+        userRoleStr.toLowerCase().includes('technician') ||
+        userRoleStr.toLowerCase().includes('admin') ||
+        userRoleStr.toLowerCase().includes('engineer');
+
+      if (!isITTeam) {
+        api.logout();
+        setErrorMessage('Access Denied: This system portal is strictly restricted to IT Team members.');
+        addTerminalLine("[ACCESS DENIED] MFA enrolled, but unauthorized role.", 'error');
+        setLoading(false);
+        return;
+      }
+
+      addTerminalLine("[MFA ENROLLED] Two-factor authentication enabled. Session authorized.", 'success');
+      setTwoFactorSetupData(null);
+      setSetup2faCode('');
+      onLoginSuccess(data.user);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to verify authenticator code.');
+      addTerminalLine("[MFA ENROLLMENT FAILED] Verification rejected.", 'error');
     } finally {
       setLoading(false);
     }
@@ -406,7 +511,7 @@ export default function LoginView({
   return (
     <div className="fixed inset-0 overflow-y-auto no-scrollbar flex items-center justify-center p-4 md:p-8 font-sans antialiased selection:bg-sky-500 selection:text-white login-page-wrapper">
 
-      <main className="w-full max-w-5xl bg-white dark:bg-[#111217] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col md:flex-row overflow-hidden relative z-10">
+      <main className="w-full max-w-5xl md:h-[580px] bg-white dark:bg-[#111217] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col md:flex-row overflow-hidden relative z-10">
 
         {/* ==========================================
              LEFT SIDE: IT Admin / Terminal Vibe
@@ -461,7 +566,8 @@ export default function LoginView({
         {/* ==========================================
              RIGHT SIDE: The Login / Registration Form
              ========================================== */}
-        <section className="w-full md:w-7/12 lg:w-1/2 p-8 lg:p-12 xl:p-14 flex flex-col justify-center relative bg-white dark:bg-[#111217] text-slate-900 dark:text-slate-100">
+        <section className="w-full md:w-7/12 lg:w-1/2 p-8 lg:p-10 xl:p-12 flex flex-col md:overflow-y-auto no-scrollbar relative bg-white dark:bg-[#111217] text-slate-900 dark:text-slate-100">
+          <div key={mode} className="w-full flex-1 flex flex-col animate-auth-step">
 
           {/* Mobile Logo (Only visible on small screens) */}
           <div className="flex items-center gap-3 mb-8 md:hidden">
@@ -479,7 +585,7 @@ export default function LoginView({
           )}
 
           {/* Dual-Portal Selector (Standard vs MSP Partner) */}
-          {enableMspFeatures && (
+          {enableMspFeatures && mode !== 'setup-2fa' && mode !== 'login-2fa' && mode !== 'reset-2fa' && (
             <div className="flex rounded-xl bg-slate-100 dark:bg-[#181A20] border border-slate-200 dark:border-slate-800 p-1 mb-6 text-xs font-semibold">
               <button
                 type="button"
@@ -488,9 +594,9 @@ export default function LoginView({
                   window.location.hash = '#/login';
                   onTogglePortalType?.(false);
                 }}
-                className={`flex-1 py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${!mspMode
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold border border-slate-200/60 dark:border-transparent'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                className={`flex-1 py-2 px-3 rounded-[14px] border transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${!mspMode
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold border-slate-200/60 dark:border-transparent'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
               >
                 <Building2 size={15} strokeWidth={1.5} className="shrink-0" />
@@ -503,7 +609,7 @@ export default function LoginView({
                   window.location.hash = '#/msp';
                   onTogglePortalType?.(true);
                 }}
-                className={`flex-1 py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${mspMode
+                className={`flex-1 py-2 px-3 rounded-[14px] border border-transparent transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${mspMode
                   ? 'bg-sky-600 text-white shadow-xs font-semibold'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
@@ -514,14 +620,16 @@ export default function LoginView({
             </div>
           )}
 
-          <div className="mb-6">
+          <div className="mb-6 min-h-[76px]">
             <div className="flex items-center gap-2 mb-1.5">
               <h2 className="text-2xl font-semibold text-slate-900 dark:text-white">
                 {mode === 'login' && (mspMode ? 'MSP Partner Sign In' : 'Sign in')}
                 {mode === 'register' && (isInitialSetup ? 'Initial Server Setup' : (mspMode ? 'Provision MSP Partner Workspace' : 'Create operator profile'))}
                 {mode === 'forgot' && 'Reset request'}
                 {mode === 'otp' && 'Verify & Reset'}
-                {mode === 'login-2fa' && '2FA Authenticator'}
+                {mode === 'login-2fa' && '2FA Verification'}
+                {mode === 'setup-2fa' && 'Set up 2FA'}
+                {mode === 'reset-2fa' && 'Reset 2FA'}
               </h2>
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -529,7 +637,9 @@ export default function LoginView({
               {mode === 'register' && (isInitialSetup ? 'Configure the Root Server Administrator profile for this Zepwire instance.' : (mspMode ? 'Onboard a new multi-tenant MSP workspace.' : 'Configure custom access roles for the command portal.'))}
               {mode === 'forgot' && 'Provide authorization email to receive a recovery OTP.'}
               {mode === 'otp' && 'Enter the verification code sent to your email and set a new password.'}
-              {mode === 'login-2fa' && 'Enter verification code from your authenticator app.'}
+              {mode === 'login-2fa' && 'Complete two-factor verification to access the portal.'}
+              {mode === 'setup-2fa' && 'Your organization requires two-factor authentication before signing in.'}
+              {mode === 'reset-2fa' && 'Enter the verification code sent to your email to reset your 2FA methods.'}
             </p>
           </div>
 
@@ -679,13 +789,18 @@ export default function LoginView({
               {/* Remember Me */}
               <div className="flex items-center justify-between pt-1">
                 <label className="flex items-center gap-2 cursor-pointer group">
-                  <input type="checkbox" className="rounded border-slate-300 text-sky-600 focus:ring-sky-500" />
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                    className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                  />
                   <span className="text-sm text-slate-500 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-slate-200 transition-colors">Remember device</span>
                 </label>
               </div>
 
               {/* Submit Button */}
-              <button type="submit" id="submit-btn" disabled={loading} className="w-full mt-4 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 px-4 rounded-lg shadow-sm transition-colors duration-200 flex justify-center items-center gap-2 cursor-pointer disabled:opacity-50">
+              <button type="submit" id="submit-btn" disabled={loading} className="w-full mt-4 h-10 bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold px-4 rounded-lg shadow-sm transition-colors duration-200 flex justify-center items-center gap-2 cursor-pointer disabled:opacity-50">
                 <span>{loading ? 'Authenticating...' : 'Authorize Access'}</span>
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
@@ -874,59 +989,517 @@ export default function LoginView({
                  LOGIN 2FA MODE
                  ========================================== */}
           {mode === 'login-2fa' && (
-            <form onSubmit={handle2faSubmit} className="space-y-5">
-              <div className="space-y-2">
-                <label htmlFor="twofa-code" className="text-sm font-medium text-slate-700 dark:text-slate-300">Authentication Code</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                    <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m-5 8a2 2 0 01-2-2V9a2 2 0 012-2h3m-1 1v-1a2 2 0 012-2h2m-5 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5a2 2 0 012 2v2" />
-                    </svg>
-                  </div>
-                  <input type="text" id="twofa-code" name="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="\d{6}" required placeholder="000000"
-                    className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-center tracking-[0.2em] font-mono font-bold text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
-                    value={enteredOtp}
-                    onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))} />
+            <form onSubmit={handle2faSubmit} className="flex-1 flex flex-col space-y-4">
+              {([enrolled2faMethods.authenticatorApp, enrolled2faMethods.emailOtp, enrolled2faMethods.passkey].filter(Boolean).length > 1) && (
+                <div className="flex rounded-xl bg-slate-100 dark:bg-[#181A20] border border-slate-200 dark:border-slate-800 p-1 text-xs font-medium">
+                  {enrolled2faMethods.authenticatorApp && (
+                    <button
+                      type="button"
+                      onClick={() => { setLogin2faMethod('totp'); setUseRecoveryCode(false); setEnteredOtp(''); clearMessages(); }}
+                      className={`flex-1 py-1.5 px-2 rounded-lg transition-colors cursor-pointer ${login2faMethod === 'totp' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold' : 'text-slate-500 dark:text-slate-400'}`}
+                    >
+                      Authenticator
+                    </button>
+                  )}
+                  {enrolled2faMethods.emailOtp && (
+                    <button
+                      type="button"
+                      onClick={() => { setLogin2faMethod('email'); setUseRecoveryCode(false); setEnteredOtp(''); clearMessages(); }}
+                      className={`flex-1 py-1.5 px-2 rounded-lg transition-colors cursor-pointer ${login2faMethod === 'email' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold' : 'text-slate-500 dark:text-slate-400'}`}
+                    >
+                      Email 2FA
+                    </button>
+                  )}
+                  {enrolled2faMethods.passkey && (
+                    <button
+                      type="button"
+                      onClick={() => { setLogin2faMethod('passkey'); setUseRecoveryCode(false); setEnteredOtp(''); clearMessages(); }}
+                      className={`flex-1 py-1.5 px-2 rounded-lg transition-colors cursor-pointer ${login2faMethod === 'passkey' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold' : 'text-slate-500 dark:text-slate-400'}`}
+                    >
+                      Passkey
+                    </button>
+                  )}
                 </div>
+              )}
+
+              {login2faMethod === 'passkey' ? (
+                <div className="mt-auto space-y-4">
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#181A20] border border-slate-200 dark:border-slate-700/80 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Verify your identity using your registered FIDO2 / WebAuthn passkey (Touch ID, Windows Hello, or security key).
+                  </div>
+                  <div className="flex gap-3 mb-12 pt-1">
+                    <button type="button" onClick={() => { setMode('login'); clearMessages(); setEnteredOtp(''); setUseRecoveryCode(false); }} className="w-1/3 h-10 inline-flex items-center justify-center border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg text-sm font-semibold transition-colors">
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={async () => {
+                        clearMessages();
+                        setLoading(true);
+                        try {
+                          const data = await api.loginWithPasskey(rememberDevice);
+                          onLoginSuccess(data.user);
+                        } catch (err: any) {
+                          setErrorMessage(err.message || 'Passkey verification failed.');
+                        } finally {
+                          setLoading(false);
+                        }
+                      }}
+                      className="w-2/3 h-10 inline-flex items-center justify-center bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold px-4 rounded-lg shadow-sm transition-colors"
+                    >
+                      {loading ? 'Verifying...' : 'Verify with Passkey'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-2 mt-auto">
+                    {login2faMethod === 'email' && (
+                      <div className="flex items-center justify-between pb-1">
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          {email2faCodeSent ? 'Code sent to your email.' : 'Request a 6-digit code via email.'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={async () => {
+                            clearMessages();
+                            setLoading(true);
+                            try {
+                              const res = await api.sendEmailTwoFactorCode();
+                              setEmail2faCodeSent(true);
+                              setSuccessMessage(res.message || 'Verification code sent.');
+                            } catch (err: any) {
+                              setErrorMessage(err.message || 'Failed to send email code.');
+                            } finally {
+                              setLoading(false);
+                            }
+                          }}
+                          className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                        >
+                          {email2faCodeSent ? 'Resend Code' : 'Send Code'}
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="twofa-code" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                        {login2faMethod === 'email' ? 'Email Verification Code' : (useRecoveryCode ? 'Recovery Code' : 'Authentication Code')}
+                      </label>
+                      {login2faMethod === 'totp' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUseRecoveryCode(!useRecoveryCode);
+                            setEnteredOtp('');
+                            clearMessages();
+                          }}
+                          className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline"
+                        >
+                          {useRecoveryCode ? 'Use authenticator app' : 'Use a recovery code'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                        <svg className="h-5 w-5 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m-5 8a2 2 0 01-2-2V9a2 2 0 012-2h3m-1 1v-1a2 2 0 012-2h2m-5 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5a2 2 0 012 2v2" />
+                        </svg>
+                      </div>
+                      {useRecoveryCode ? (
+                        <input
+                          type="text"
+                          id="twofa-code"
+                          name="recovery-code"
+                          autoComplete="off"
+                          required
+                          placeholder="XXXXX-XXXXX"
+                          className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-center tracking-[0.12em] font-mono font-bold text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                          value={enteredOtp}
+                          onChange={(e) => setEnteredOtp(e.target.value.trim())}
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          id="twofa-code"
+                          name="otp"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          pattern="\d{6}"
+                          required
+                          placeholder="000000"
+                          className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 pl-10 pr-3 text-center tracking-[0.2em] font-mono font-bold text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                          value={enteredOtp}
+                          onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 mb-12 pt-1">
+                    <div className="flex gap-3">
+                      <button type="button" onClick={() => { setMode('login'); clearMessages(); setEnteredOtp(''); setUseRecoveryCode(false); }} className="w-1/3 h-10 inline-flex items-center justify-center border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg text-sm font-semibold transition-colors">
+                        Cancel
+                      </button>
+                      <button type="submit" disabled={loading} className="w-2/3 h-10 inline-flex items-center justify-center bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold px-4 rounded-lg shadow-sm transition-colors">
+                        {loading ? 'Verifying...' : 'Verify Code'}
+                      </button>
+                    </div>
+                    {allowSelfServiceReset && (
+                      <div className="text-center">
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={async () => {
+                            clearMessages();
+                            setLoading(true);
+                            try {
+                              const res = await api.requestSelfService2FAReset();
+                              setReset2faCode('');
+                              setSuccessMessage(res.message || 'Reset verification code sent to your email.');
+                              setMode('reset-2fa');
+                            } catch (err: any) {
+                              setErrorMessage(err.message || 'Failed to initiate 2FA reset.');
+                            } finally {
+                              setLoading(false);
+                            }
+                          }}
+                          className="text-xs font-medium text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                        >
+                          Lost your 2FA device? Reset authentication
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </form>
+          )}
+
+          {/* ==========================================
+                 SELF-SERVICE 2FA RESET MODE
+                 ========================================== */}
+          {mode === 'reset-2fa' && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                clearMessages();
+                setLoading(true);
+                try {
+                  const data = await api.verifySelfService2FAReset(reset2faCode);
+                  if (data.requiresTwoFactorSetup) {
+                    const allowed = data.allowedMethods || { authenticatorApp: true, emailOtp: true, passkey: true };
+                    setTwoFactorSetupData({
+                      setupToken: data.setupToken,
+                      sharedKey: data.sharedKey,
+                      qrCodeDataUri: data.qrCodeDataUri,
+                      allowedMethods: allowed,
+                      message: data.message,
+                    });
+                    setSetupMethod(allowed.authenticatorApp ? 'totp' : allowed.emailOtp ? 'email' : 'passkey');
+                    setEmail2faCodeSent(false);
+                    setSetup2faCode('');
+                    setPasskeyDeviceName('');
+                    setMode('setup-2fa');
+                    setSuccessMessage('Previous 2FA reset. Set up your new 2FA method below.');
+                  }
+                } catch (err: any) {
+                  setErrorMessage(err.message || 'Invalid or expired reset verification code.');
+                } finally {
+                  setLoading(false);
+                }
+              }}
+              className="flex-1 flex flex-col space-y-4"
+            >
+              <div className="space-y-2 mt-auto">
+                <label htmlFor="reset-twofa-code" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  Email Reset Code
+                </label>
+                <input
+                  type="text"
+                  id="reset-twofa-code"
+                  inputMode="numeric"
+                  maxLength={6}
+                  pattern="\d{6}"
+                  required
+                  placeholder="000000"
+                  className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 px-3 text-center tracking-[0.2em] font-mono font-bold text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                  value={reset2faCode}
+                  onChange={(e) => setReset2faCode(e.target.value.replace(/\D/g, ''))}
+                />
               </div>
 
-              <div className="flex gap-3 pt-2">
-                <button type="button" onClick={() => { setMode('login'); clearMessages(); setEnteredOtp(''); }} className="w-1/3 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg py-2.5 text-xs font-semibold transition-colors">
-                  Cancel
+              <div className="flex gap-3 mb-12 pt-1">
+                <button
+                  type="button"
+                  onClick={() => { setMode('login-2fa'); clearMessages(); }}
+                  className="w-1/3 h-10 inline-flex items-center justify-center border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg text-sm font-semibold transition-colors"
+                >
+                  Back
                 </button>
-                <button type="submit" disabled={loading} className="w-2/3 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 px-4 rounded-lg shadow-sm">
-                  {loading ? 'Verifying...' : 'Verify Code'}
+                <button
+                  type="submit"
+                  disabled={loading || reset2faCode.length !== 6}
+                  className="w-2/3 h-10 inline-flex items-center justify-center bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-semibold px-4 rounded-lg shadow-sm transition-colors"
+                >
+                  {loading ? 'Resetting...' : 'Verify & Reset 2FA'}
                 </button>
               </div>
             </form>
           )}
 
-          <div className="mt-8 text-center">
-            {mode === 'login' ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                New to Zepwire?{' '}
-                <a
-                  href="#"
-                  onClick={(e) => { e.preventDefault(); setMode('register'); clearMessages(); }}
-                  className="text-sky-600 dark:text-sky-400 hover:underline transition-colors font-semibold"
-                >
-                  Create an account
-                </a>
-              </p>
-            ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Already have an account?{' '}
-                <a
-                  href="#"
-                  onClick={(e) => { e.preventDefault(); setMode('login'); clearMessages(); }}
-                  className="text-sky-600 dark:text-sky-400 hover:underline transition-colors font-semibold"
-                >
-                  Back to Sign In
-                </a>
-              </p>
-            )}
-          </div>
+          {/* ==========================================
+                 MANDATORY 2FA ENROLLMENT MODE
+                 ========================================== */}
+          {mode === 'setup-2fa' && twoFactorSetupData && (
+            <form onSubmit={handleComplete2faSetupSubmit} className="flex-1 flex flex-col space-y-4">
+              {(() => {
+                const allowed = twoFactorSetupData.allowedMethods || { authenticatorApp: true, emailOtp: true, passkey: true };
+                const count = [allowed.authenticatorApp, allowed.emailOtp, allowed.passkey].filter(Boolean).length;
+                if (count <= 1) return null;
+                return (
+                  <div className="flex rounded-xl bg-slate-100 dark:bg-[#181A20] border border-slate-200 dark:border-slate-800 p-1 text-xs font-medium">
+                    {allowed.authenticatorApp && (
+                      <button
+                        type="button"
+                        onClick={() => { setSetupMethod('totp'); setSetup2faCode(''); clearMessages(); }}
+                        className={`flex-1 py-1.5 px-2 rounded-lg transition-colors cursor-pointer ${setupMethod === 'totp' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold' : 'text-slate-500 dark:text-slate-400'}`}
+                      >
+                        Authenticator
+                      </button>
+                    )}
+                    {allowed.emailOtp && (
+                      <button
+                        type="button"
+                        onClick={() => { setSetupMethod('email'); setSetup2faCode(''); clearMessages(); }}
+                        className={`flex-1 py-1.5 px-2 rounded-lg transition-colors cursor-pointer ${setupMethod === 'email' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold' : 'text-slate-500 dark:text-slate-400'}`}
+                      >
+                        Email 2FA
+                      </button>
+                    )}
+                    {allowed.passkey && (
+                      <button
+                        type="button"
+                        onClick={() => { setSetupMethod('passkey'); clearMessages(); }}
+                        className={`flex-1 py-1.5 px-2 rounded-lg transition-colors cursor-pointer ${setupMethod === 'passkey' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-semibold' : 'text-slate-500 dark:text-slate-400'}`}
+                      >
+                        Passkey
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
+              {setupMethod === 'totp' && (
+                <>
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#181A20] border border-slate-200 dark:border-slate-700/80 flex items-center gap-4">
+                    <div className="p-2 bg-white rounded-xl border border-slate-200 shadow-xs shrink-0">
+                      <img
+                        src={twoFactorSetupData.qrCodeDataUri}
+                        alt="2FA Authenticator QR Code"
+                        className="w-32 h-32 block"
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        Scan the QR code with your authenticator app, or copy the setup key below.
+                      </p>
+
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Manual setup key
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <code className="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-white dark:bg-[#0D0F14] border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-800 dark:text-slate-200 select-all truncate">
+                            {twoFactorSetupData.sharedKey}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(twoFactorSetupData.sharedKey).catch(() => {});
+                              setCopiedSetupKey(true);
+                              setTimeout(() => setCopiedSetupKey(false), 1800);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+                          >
+                            {copiedSetupKey ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 mt-auto">
+                    <label htmlFor="setup-twofa-code" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Verification Code
+                    </label>
+                    <input
+                      type="text"
+                      id="setup-twofa-code"
+                      name="otp"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      pattern="\d{6}"
+                      required
+                      placeholder="000000"
+                      className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 px-3 text-center tracking-[0.2em] font-mono font-bold text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                      value={setup2faCode}
+                      onChange={(e) => setSetup2faCode(e.target.value.replace(/\D/g, ''))}
+                    />
+                  </div>
+                </>
+              )}
+
+              {setupMethod === 'email' && (
+                <div className="mt-auto space-y-3">
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#181A20] border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Receive a 6-digit verification code via email to enable Email 2FA.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={async () => {
+                        clearMessages();
+                        setLoading(true);
+                        try {
+                          const res = await api.sendEmailTwoFactorCode(twoFactorSetupData.setupToken);
+                          setEmail2faCodeSent(true);
+                          setSuccessMessage(res.message || 'Verification code sent.');
+                        } catch (err: any) {
+                          setErrorMessage(err.message || 'Failed to send verification email.');
+                        } finally {
+                          setLoading(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+                    >
+                      {email2faCodeSent ? 'Resend' : 'Send Code'}
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    <label htmlFor="setup-email-twofa-code" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Email Verification Code
+                    </label>
+                    <input
+                      type="text"
+                      id="setup-email-twofa-code"
+                      inputMode="numeric"
+                      maxLength={6}
+                      pattern="\d{6}"
+                      required
+                      placeholder="000000"
+                      className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 px-3 text-center tracking-[0.2em] font-mono font-bold text-base text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                      value={setup2faCode}
+                      onChange={(e) => setSetup2faCode(e.target.value.replace(/\D/g, ''))}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {setupMethod === 'passkey' && (
+                <div className="mt-auto space-y-3">
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#181A20] border border-slate-200 dark:border-slate-700/80 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Register a FIDO2 / WebAuthn passkey (Touch ID, Windows Hello, or hardware security key) to complete 2FA setup.
+                  </div>
+                  <div className="space-y-2">
+                    <label htmlFor="setup-passkey-name" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Passkey Label
+                    </label>
+                    <input
+                      type="text"
+                      id="setup-passkey-name"
+                      placeholder="e.g. MacBook Touch ID"
+                      className="w-full bg-slate-50 dark:bg-[#181A20] border border-slate-300 dark:border-slate-700/80 rounded-lg py-2.5 px-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
+                      value={passkeyDeviceName}
+                      onChange={(e) => setPasskeyDeviceName(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-3 mb-12 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setTwoFactorSetupData(null);
+                    setSetup2faCode('');
+                    clearMessages();
+                  }}
+                  className="w-1/3 h-10 inline-flex items-center justify-center border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg text-sm font-semibold transition-colors"
+                >
+                  Cancel
+                </button>
+                {setupMethod === 'passkey' ? (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={async () => {
+                      clearMessages();
+                      setLoading(true);
+                      try {
+                        const res = await api.registerPasskey(passkeyDeviceName.trim() || 'Passkey / Security Key', twoFactorSetupData.setupToken, rememberDevice);
+                        if (res.user) {
+                          setTwoFactorSetupData(null);
+                          onLoginSuccess(res.user);
+                        }
+                      } catch (err: any) {
+                        setErrorMessage(err.message || 'Failed to register passkey.');
+                      } finally {
+                        setLoading(false);
+                      }
+                    }}
+                    className="w-2/3 h-10 inline-flex items-center justify-center bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-semibold px-4 rounded-lg shadow-sm transition-colors"
+                  >
+                    {loading ? 'Registering...' : 'Register Passkey & Sign In'}
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={loading || setup2faCode.length !== 6}
+                    className="w-2/3 h-10 inline-flex items-center justify-center bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-sm font-semibold px-4 rounded-lg shadow-sm transition-colors"
+                  >
+                    {loading ? 'Verifying...' : 'Verify & Sign In'}
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+
+          {mode !== 'setup-2fa' && mode !== 'login-2fa' && mode !== 'reset-2fa' && (
+            <div className="mt-8 text-center">
+              {mode === 'login' ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  New to Zepwire?{' '}
+                  <a
+                    href="#"
+                    onClick={(e) => { e.preventDefault(); setMode('register'); clearMessages(); }}
+                    className="text-sky-600 dark:text-sky-400 hover:underline transition-colors font-semibold"
+                  >
+                    Create an account
+                  </a>
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Already have an account?{' '}
+                  <a
+                    href="#"
+                    onClick={(e) => { e.preventDefault(); setMode('login'); clearMessages(); }}
+                    className="text-sky-600 dark:text-sky-400 hover:underline transition-colors font-semibold"
+                  >
+                    Back to Sign In
+                  </a>
+                </p>
+              )}
+            </div>
+          )}
+
+          </div>
         </section>
       </main>
     </div>

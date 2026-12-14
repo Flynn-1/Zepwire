@@ -622,35 +622,44 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
  <div className="lg:col-span-2 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-xs overflow-hidden h-fit">
           
           {/* List Header with Search bar */}
-          <div className="p-4 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--input-bg)]">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h3 className="font-sans text-xs font-medium text-[var(--text-primary)]">
+          <div className="p-4 border-b border-[var(--border)] flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[var(--input-bg)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h3 className="font-sans text-sm font-semibold text-[var(--text-primary)] whitespace-nowrap">
                 Approved Apps
               </h3>
-              {(activeOrgId || adminUser?.organizationId) && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500/10 text-[var(--accent)] font-mono tabular-nums text-xs font-semibold border border-indigo-500/20">
-                  <Building size={11} /> Org: {activeOrgId || adminUser?.organizationId}
-                </span>
-              )}
+              {(activeOrgId || adminUser?.organizationId) && (() => {
+                const orgVal = activeOrgId || adminUser?.organizationId || '';
+                const shortOrg = orgVal.length > 14 ? `${orgVal.slice(0, 8)}…${orgVal.slice(-4)}` : orgVal;
+                return (
+                  <span
+                    title={`Organization ID: ${orgVal}`}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 text-[var(--accent)] font-mono tabular-nums text-[11px] font-medium border border-indigo-500/20 whitespace-nowrap shrink-0"
+                  >
+                    <Building size={11} className="shrink-0" />
+                    <span>Org: {shortOrg}</span>
+                  </span>
+                );
+              })()}
             </div>
             
             {/* Integrated OS Filter + Search Box */}
- <div className="flex items-center gap-2 w-full sm:w-auto">
- <div className="w-32 shrink-0">
+            <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
+              <div className="w-32 shrink-0">
                 <CustomSelect
                   value={osFilter}
                   options={OS_OPTIONS}
                   onChange={val => setOsFilter(val)}
                 />
               </div>
- <div className="relative flex-1 sm:w-56">
- <Search className="absolute left-2.5 top-2 text-[var(--text-muted)]" size={13} />
+              <div className="relative flex-1 md:w-52">
+                <Search className="absolute left-3 top-2.5 text-[var(--text-muted)] pointer-events-none" size={14} />
                 <input
-                  type="text"
+                  type="search"
+                  autoComplete="off"
                   placeholder="Search approved apps..."
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
- className="w-full pl-8 pr-2.5 py-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
+                  className="w-full h-9 pl-8 pr-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[var(--radius-control)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
                 />
               </div>
             </div>

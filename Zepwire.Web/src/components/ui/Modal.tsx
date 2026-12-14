@@ -93,7 +93,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby="modal-title"
         className={cn(
-          'relative w-full rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)] shadow-2xl flex flex-col overflow-hidden max-h-[90dvh]',
+          'relative w-full rounded-[var(--radius-sheet)] bg-[var(--bg-surface)] border border-[var(--border)] shadow-2xl flex flex-col overflow-hidden max-h-[90dvh]',
           'animate-in zoom-in-95 duration-150',
           maxWidthStyles[maxWidth],
           className
@@ -109,7 +109,7 @@ export function Modal({
         >
           <div className="flex items-center gap-3 min-w-0 pr-2">
             {Icon && (
-              <div className="w-8 h-8 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-[10px] bg-[var(--accent)] text-[var(--accent-fg)] flex items-center justify-center shrink-0">
                 <Icon size={16} />
               </div>
             )}
@@ -132,7 +132,7 @@ export function Modal({
             <button
               type="button"
               onClick={onClose}
-              className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1.5 rounded-[9px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.95] transition-[color,background-color,transform] duration-100 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              className="squircle inline-flex items-center justify-center min-w-[28px] min-h-[28px] p-1.5 rounded-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:scale-[0.95] transition-[color,background-color,transform] duration-100 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               aria-label="Close dialog"
             >
               <X size={18} />

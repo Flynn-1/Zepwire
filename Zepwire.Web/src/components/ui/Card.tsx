@@ -110,7 +110,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={cn(
-          'rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-xs overflow-hidden transition-[border-color,box-shadow]',
+          'rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-surface)] shadow-xs overflow-hidden transition-[border-color,box-shadow]',
           hoverable && 'hover:border-[var(--accent-border)] hover:shadow-md cursor-pointer',
           className
         )}
@@ -120,7 +120,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
           <CardHeader className={headerClassName}>
             <div className="flex items-center gap-2.5 min-w-0 pr-2">
               {Icon && (
-                <div className="w-7 h-7 rounded-lg bg-[var(--input-bg)] border border-[var(--border)] flex items-center justify-center text-[var(--text-primary)] shrink-0">
+                <div className="w-7 h-7 rounded-[10px] bg-[var(--input-bg)] border border-[var(--border)] flex items-center justify-center text-[var(--text-primary)] shrink-0">
                   <Icon size={14} />
                 </div>
               )}

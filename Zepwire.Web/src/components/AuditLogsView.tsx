@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Activity, Clock, ShieldCheck, RefreshCw, Box, AlertCircle, RefreshCcw, Tag, Search, Filter, User, Trash2, KeyRound, Terminal, PackagePlus, PackageMinus, ArrowUpCircle, Monitor, MonitorOff, Cpu, Play } from 'lucide-react';
+import { Activity, Clock, ShieldCheck, RefreshCw, Box, AlertCircle, RefreshCcw, Tag, Search, User, Trash2, KeyRound, Terminal, PackagePlus, PackageMinus, ArrowUpCircle, Monitor, MonitorOff, Cpu, Play } from 'lucide-react';
 import { api } from '../lib/api';
 import { RecentActivity } from '../types';
 import CustomSelect from './CustomSelect';

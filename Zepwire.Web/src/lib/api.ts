@@ -236,7 +236,8 @@ export const api = {
   },
 
   async verify2fa(code: string, rememberDevice = false, useRecoveryCode = false) {
-    const res = await fetch(`${API_URL}/api/Login/TwoFactorSignIn`, getFetchOptions('POST', { Code: code, RememberDevice: rememberDevice, UseRecoveryCode: useRecoveryCode }));
+    const endpoint = useRecoveryCode ? 'TwoFactorRecoverySignIn' : 'TwoFactorSignIn';
+    const res = await fetch(`${API_URL}/api/Login/${endpoint}`, getFetchOptions('POST', { Code: code, RememberDevice: rememberDevice }));
 
     if (!res.ok) {
       const errorText = await res.text();
@@ -698,11 +699,17 @@ export const api = {
   },
 
   async resetUserTwoFactor(userIdOrEmail: string, method?: 'all' | 'totp' | 'email' | 'passkeys' | 'passkey', credentialId?: string) {
+    let endpoint = 'ResetUserTwoFactor';
+    if (method === 'totp') endpoint = 'ResetUserTwoFactorTotp';
+    else if (method === 'email') endpoint = 'ResetUserTwoFactorEmail';
+    else if (method === 'passkey' || method === 'passkeys') endpoint = 'ResetUserTwoFactorPasskeys';
+
     const params = new URLSearchParams();
-    if (method) params.set('method', method);
-    if (credentialId) params.set('credentialId', credentialId);
+    if (credentialId && (method === 'passkey' || method === 'passkeys')) {
+      params.set('credentialId', credentialId);
+    }
     const qs = params.toString() ? `?${params.toString()}` : '';
-    const res = await fetch(`${API_URL}/api/OrganizationManagement/ResetUserTwoFactor/${encodeURIComponent(userIdOrEmail)}${qs}`, getFetchOptions('POST'));
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/${endpoint}/${encodeURIComponent(userIdOrEmail)}${qs}`, getFetchOptions('POST'));
     if (!res.ok) {
       const err = await res.text();
       throw new Error(err || "Failed to reset two-factor authentication.");

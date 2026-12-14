@@ -1018,29 +1018,30 @@ public class LoginController : ControllerBase
         await _cache.RemoveAsync($"email_2fa_attempts:{user.Id}");
         await _signInManager.UserManager.ResetAccessFailedCountAsync(user);
 
-        var isSetupFlow = !string.IsNullOrWhiteSpace(req.SetupToken) || req.EnableEmail2fa;
-        if (isSetupFlow)
+        var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+        var needsEnrollment = !prefs.EmailTwoFactorEnabled;
+        if (needsEnrollment)
         {
-            var prefs = await _dataService.GetUserAuthPreferences(user.Id);
             prefs.EmailTwoFactorEnabled = true;
             await _dataService.SaveUserAuthPreferences(user.Id, prefs);
             await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, true);
-            if (!string.IsNullOrWhiteSpace(req.SetupToken))
-            {
-                await _cache.RemoveAsync($"2fa_setup:{req.SetupToken.Trim()}");
-            }
             await LogAuthActivityAsync(user, "Enabled Email 2FA.", "Success");
             await SendTwoFactorSecurityAlertAsync(user, "Email two-factor authentication was enabled on your Zepwire account.");
         }
 
-        if (HttpContext?.User?.Identity?.IsAuthenticated != true || !string.IsNullOrWhiteSpace(req.SetupToken))
+        if (!string.IsNullOrWhiteSpace(req.SetupToken))
+        {
+            await _cache.RemoveAsync($"2fa_setup:{req.SetupToken.Trim()}");
+        }
+
+        if (HttpContext?.User?.Identity?.IsAuthenticated != true)
         {
             await _signInManager.SignInAsync(user, isPersistent: false);
             if (req.RememberDevice)
             {
                 await _signInManager.RememberTwoFactorClientAsync(user);
             }
-            if (!isSetupFlow)
+            if (!needsEnrollment)
             {
                 await LogAuthActivityAsync(user, "Signed in with Email 2FA.", "Success");
             }
@@ -1537,52 +1538,56 @@ public class LoginController : ControllerBase
         return Ok(new { Success = true, RecoveryCodes = recoveryCodes });
     }
 
+    [HttpPost("TwoFactorRecoverySignIn")]
+    [EnableRateLimiting(PolicyNames.Login)]
+    public async Task<IActionResult> TwoFactorRecoverySignIn([FromBody] TwoFactorCodeDto dto)
+    {
+        var userId = await GetTwoFactorUserIdAsync();
+        var recoveryCode = (dto.Code ?? string.Empty).Replace(" ", string.Empty).Trim();
+        if (string.IsNullOrEmpty(recoveryCode))
+        {
+            return BadRequest("Recovery code is required.");
+        }
+
+        var recoveryResult = await _signInManager.TwoFactorRecoveryCodeSignInAsync(recoveryCode);
+        if (recoveryResult.Succeeded)
+        {
+            if (!string.IsNullOrEmpty(userId))
+            {
+                var recoveredUser = await _signInManager.UserManager.FindByIdAsync(userId);
+                if (recoveredUser != null)
+                {
+                    if (dto.RememberDevice)
+                    {
+                        await _signInManager.RememberTwoFactorClientAsync(recoveredUser);
+                    }
+                    await LogAuthActivityAsync(recoveredUser, "Signed in using a 2FA recovery code.", "Success");
+                    await SendTwoFactorSecurityAlertAsync(recoveredUser, "A single-use 2FA recovery code was used to sign in to your Zepwire account.");
+                }
+            }
+            _logger.LogInformation("2FA recovery code sign in successful.");
+            return Ok();
+        }
+        if (recoveryResult.IsLockedOut)
+        {
+            return Unauthorized("Account is locked.");
+        }
+        if (Guid.TryParse(userId, out _) && !string.IsNullOrEmpty(userId))
+        {
+            var failedUser = await _signInManager.UserManager.FindByIdAsync(userId);
+            if (failedUser != null)
+            {
+                await LogAuthActivityAsync(failedUser, "Failed 2FA recovery code attempt.", "Failed");
+            }
+        }
+        return BadRequest("Invalid recovery code.");
+    }
+
     [HttpPost("TwoFactorSignIn")]
     [EnableRateLimiting(PolicyNames.Login)]
     public async Task<IActionResult> TwoFactorSignIn([FromBody] TwoFactorCodeDto dto)
     {
         var userId = await GetTwoFactorUserIdAsync();
-        if (dto.UseRecoveryCode)
-        {
-            var recoveryCode = (dto.Code ?? string.Empty).Replace(" ", string.Empty).Trim();
-            if (string.IsNullOrEmpty(recoveryCode))
-            {
-                return BadRequest("Recovery code is required.");
-            }
-
-            var recoveryResult = await _signInManager.TwoFactorRecoveryCodeSignInAsync(recoveryCode);
-            if (recoveryResult.Succeeded)
-            {
-                if (!string.IsNullOrEmpty(userId))
-                {
-                    var recoveredUser = await _signInManager.UserManager.FindByIdAsync(userId);
-                    if (recoveredUser != null)
-                    {
-                        if (dto.RememberDevice)
-                        {
-                            await _signInManager.RememberTwoFactorClientAsync(recoveredUser);
-                        }
-                        await LogAuthActivityAsync(recoveredUser, "Signed in using a 2FA recovery code.", "Success");
-                        await SendTwoFactorSecurityAlertAsync(recoveredUser, "A single-use 2FA recovery code was used to sign in to your Zepwire account.");
-                    }
-                }
-                _logger.LogInformation("2FA recovery code sign in successful.");
-                return Ok();
-            }
-            if (recoveryResult.IsLockedOut)
-            {
-                return Unauthorized("Account is locked.");
-            }
-            if (Guid.TryParse(userId, out _) && !string.IsNullOrEmpty(userId))
-            {
-                var failedUser = await _signInManager.UserManager.FindByIdAsync(userId);
-                if (failedUser != null)
-                {
-                    await LogAuthActivityAsync(failedUser, "Failed 2FA recovery code attempt.", "Failed");
-                }
-            }
-            return BadRequest("Invalid recovery code.");
-        }
 
         var code = (dto.Code ?? string.Empty).Replace(" ", string.Empty).Replace("-", string.Empty);
 
@@ -1936,13 +1941,15 @@ public class LoginController : ControllerBase
         }
         else if (result.IsLockedOut)
         {
-            _logger.LogInformation("API login unsuccessful due to lockout for {loginEmail}.", login.Email);
+            var safeEmail = (login.Email ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+            _logger.LogInformation("API login unsuccessful due to lockout for {loginEmail}.", safeEmail);
             await LogAuthActivityAsync(targetUser, "Login blocked: account is locked out.", "Locked");
             return Unauthorized("Account is locked.");
         }
         else if (result.RequiresTwoFactor)
         {
-            _logger.LogInformation("API login requires 2FA verification for {loginEmail}.", login.Email);
+            var safeEmail = (login.Email ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+            _logger.LogInformation("API login requires 2FA verification for {loginEmail}.", safeEmail);
             var effectivePolicy = targetUser != null
                 ? await _dataService.GetEffectiveAuthPolicy(targetUser.OrganizationID ?? string.Empty, targetUser.Id)
                 : new AuthenticationPolicy();

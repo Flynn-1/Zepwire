@@ -3262,7 +3262,7 @@ public class DataService : IDataService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error retrieving organization config for {orgId}", orgId);
+            _logger.LogError(ex, "Error retrieving organization config.");
             return new OrganizationConfig();
         }
     }
@@ -3327,7 +3327,7 @@ public class DataService : IDataService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error retrieving auth policies for {orgId}", orgId);
+            _logger.LogError(ex, "Error retrieving auth policies.");
         }
 
         var orgConfig = await GetOrganizationConfig(orgId);

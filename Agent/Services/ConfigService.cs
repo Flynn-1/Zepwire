@@ -179,6 +179,7 @@ public class ConfigService : IConfigService
                     OrganizationID = connectionInfo.OrganizationID,
                     EnableP2PCache = connectionInfo.EnableP2PCache,
                     ServerVerificationToken = persistedKeystore ? null : connectionInfo.ServerVerificationToken,
+                    EnrollmentToken = null,
                     P2PHmacKey = null
                 };
                 var json = JsonSerializer.Serialize(sanitizedInfo, new JsonSerializerOptions { WriteIndented = true });

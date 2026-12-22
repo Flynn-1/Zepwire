@@ -7,6 +7,7 @@
  
  
 
+import { PageSkeleton } from './PageSkeleton';
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Plus, Trash2, Activity, PlayCircle } from 'lucide-react';
 import { api } from '../lib/api';
@@ -83,7 +84,7 @@ export default function RemediationView() {
     }
   };
 
- if (loading) return <div className="p-8" style={{ color: 'var(--text-primary)' }}>Loading...</div>;
+ if (loading) return <PageSkeleton tab="remediation" />;
 
   return (
  <div className="w-full space-y-6 animate-fade-in p-6">

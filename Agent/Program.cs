@@ -80,6 +80,8 @@ public class Program
 
             await host.StartAsync();
 
+            ApplyEnrollmentTokenArg(args, host.Services);
+
             await Init(host.Services);
 
             await host.WaitForShutdownAsync();
@@ -92,6 +94,37 @@ public class Program
             logger.LogError(ex, "Error during agent startup.");
             throw;
         }
+    }
+
+    private static void ApplyEnrollmentTokenArg(string[] args, IServiceProvider services)
+    {
+        string? token = null;
+        int idx = Array.IndexOf(args, "--enrollment-token");
+        if (idx >= 0 && idx < args.Length - 1)
+        {
+            token = args[idx + 1];
+        }
+        else
+        {
+            var prefixed = args.FirstOrDefault(a => a.StartsWith("--enrollment-token=", StringComparison.OrdinalIgnoreCase));
+            if (prefixed != null)
+            {
+                token = prefixed.Substring("--enrollment-token=".Length);
+            }
+        }
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            token = Environment.GetEnvironmentVariable("ZEPWIRE_ENROLLMENT_TOKEN");
+        }
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return;
+        }
+
+        var configService = services.GetRequiredService<IConfigService>();
+        var info = configService.GetConnectionInfo();
+        info.EnrollmentToken = token.Trim();
+        configService.SaveConnectionInfo(info);
     }
 
     private static async Task Init(IServiceProvider services)

@@ -166,7 +166,7 @@ export const api = {
 
     const dummyToken = "zepwire_cookie_active";
     localStorage.setItem('at_auth_token', dummyToken);
-    localStorage.setItem('session_login_time', Date.now().toString());
+    localStorage.removeItem('session_login_time');
     this.trackSessionActivity();
 
     const user = await this.getMe();
@@ -188,20 +188,56 @@ export const api = {
     window.addEventListener('keydown', markActive, { passive: true });
   },
 
+  broadcastAuthEvent(event: 'logout') {
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('zepwire_auth');
+        ch.postMessage({ type: event, ts: Date.now() });
+        ch.close();
+      }
+    } catch {
+      // ignore if BroadcastChannel unavailable
+    }
+  },
+
+  onAuthEvent(handler: (event: 'logout') => void): () => void {
+    if (typeof BroadcastChannel === 'undefined') return () => {};
+    try {
+      const ch = new BroadcastChannel('zepwire_auth');
+      const listener = (msg: MessageEvent) => {
+        if (msg?.data?.type === 'logout') {
+          handler('logout');
+        }
+      };
+      ch.addEventListener('message', listener);
+      return () => {
+        ch.removeEventListener('message', listener);
+        ch.close();
+      };
+    } catch {
+      return () => {};
+    }
+  },
+
   scheduleSilentSessionRefresh() {
     if ((window as any)._zepwireRefreshTimer) {
       clearTimeout((window as any)._zepwireRefreshTimer);
     }
-    const maxSessionAgeMs = 8 * 3600 * 1000;
-    const idleTimeoutMs = 30 * 60 * 1000;
-    const checkIntervalMs = 15 * 60 * 1000;
+    const meta = (window as any)._zepwireSessionMeta as {
+      idleTimeoutSeconds?: number;
+      absoluteExpiresAt?: string | null;
+    } | undefined;
+    const idleTimeoutMs = (meta?.idleTimeoutSeconds ?? 1800) * 1000;
+    const absoluteExpiresMs = meta?.absoluteExpiresAt ? Date.parse(meta.absoluteExpiresAt) : 0;
+    // Ping while active at half the idle window (capped at 10m) so the server sliding cookie stays fresh.
+    const checkIntervalMs = Math.min(Math.max(Math.floor(idleTimeoutMs / 2), 60_000), 10 * 60 * 1000);
 
     (window as any)._zepwireRefreshTimer = setTimeout(async () => {
-      const loginTime = Number(localStorage.getItem('session_login_time') || '0');
       const lastActivity = Number((window as any)._zepwireLastActivityAt || Date.now());
       const now = Date.now();
 
-      if (loginTime > 0 && now - loginTime >= maxSessionAgeMs) {
+      if (absoluteExpiresMs > 0 && now >= absoluteExpiresMs) {
+        this.broadcastAuthEvent('logout');
         return;
       }
 
@@ -209,6 +245,7 @@ export const api = {
         try {
           await this.getMe();
         } catch {
+          this.broadcastAuthEvent('logout');
           return;
         }
       }
@@ -268,7 +305,7 @@ export const api = {
 
     const dummyToken = "zepwire_cookie_active";
     localStorage.setItem('at_auth_token', dummyToken);
-    localStorage.setItem('session_login_time', Date.now().toString());
+    localStorage.removeItem('session_login_time');
     this.trackSessionActivity();
 
     const user = await this.getMe();
@@ -368,11 +405,25 @@ export const api = {
     return this.getServerVersion();
   },
 
-  async logout() {
+  async logout(options?: { broadcast?: boolean }) {
     localStorage.removeItem('at_auth_token');
     localStorage.removeItem('session_login_time');
+    localStorage.removeItem('privacy_accepted');
+    localStorage.removeItem('zep_asset_categories');
+    localStorage.removeItem('zepwire_recent_assets');
+    localStorage.removeItem('zepwire_current_tab');
+    localStorage.removeItem('zepwire_selected_asset');
+    localStorage.removeItem('activeOrgId');
+    try {
+      sessionStorage.removeItem('zepwire_current_tab');
+      sessionStorage.removeItem('zepwire_selected_asset');
+    } catch { /* ignore */ }
+    (window as any)._zepwireSessionMeta = undefined;
     if ((window as any)._zepwireRefreshTimer) {
       clearTimeout((window as any)._zepwireRefreshTimer);
+    }
+    if (options?.broadcast !== false) {
+      this.broadcastAuthEvent('logout');
     }
     try {
       await fetch(`${API_URL}/api/Login/Logout`, getFetchOptions('POST'));
@@ -386,6 +437,13 @@ export const api = {
       throw new Error("Not authenticated");
     }
     const data = await res.json();
+    const sessionMeta = data.session || data.Session;
+    if (sessionMeta) {
+      (window as any)._zepwireSessionMeta = {
+        idleTimeoutSeconds: sessionMeta.idleTimeoutSeconds ?? sessionMeta.IdleTimeoutSeconds ?? 1800,
+        absoluteExpiresAt: sessionMeta.absoluteExpiresAt ?? sessionMeta.AbsoluteExpiresAt ?? null,
+      };
+    }
 
     return {
       id: data.id,
@@ -401,6 +459,7 @@ export const api = {
       allowedTabs: data.allowedTabs || [],
       allowedPermissions: data.allowedPermissions || [],
       messageOfTheDay: data.messageOfTheDay || data.MessageOfTheDay || '',
+      themeId: data.themeId || data.ThemeId || undefined,
     };
   },
 
@@ -472,7 +531,7 @@ export const api = {
     }
     const dummyToken = "zepwire_cookie_active";
     localStorage.setItem('at_auth_token', dummyToken);
-    localStorage.setItem('session_login_time', Date.now().toString());
+    localStorage.removeItem('session_login_time');
     this.trackSessionActivity();
     const user = await this.getMe();
     this.scheduleSilentSessionRefresh();
@@ -618,7 +677,7 @@ export const api = {
 
     const dummyToken = "zepwire_cookie_active";
     localStorage.setItem('at_auth_token', dummyToken);
-    localStorage.setItem('session_login_time', Date.now().toString());
+    localStorage.removeItem('session_login_time');
     this.trackSessionActivity();
     const user = await this.getMe();
     this.scheduleSilentSessionRefresh();
@@ -698,7 +757,12 @@ export const api = {
     }
   },
 
-  async resetUserTwoFactor(userIdOrEmail: string, method?: 'all' | 'totp' | 'email' | 'passkeys' | 'passkey', credentialId?: string) {
+  async resetUserTwoFactor(
+    userIdOrEmail: string,
+    method?: 'all' | 'totp' | 'email' | 'passkeys' | 'passkey',
+    credentialId?: string,
+    revokeSessions?: boolean
+  ) {
     let endpoint = 'ResetUserTwoFactor';
     if (method === 'totp') endpoint = 'ResetUserTwoFactorTotp';
     else if (method === 'email') endpoint = 'ResetUserTwoFactorEmail';
@@ -708,11 +772,23 @@ export const api = {
     if (credentialId && (method === 'passkey' || method === 'passkeys')) {
       params.set('credentialId', credentialId);
     }
+    if (typeof revokeSessions === 'boolean') {
+      params.set('revokeSessions', String(revokeSessions));
+    }
     const qs = params.toString() ? `?${params.toString()}` : '';
     const res = await fetch(`${API_URL}/api/OrganizationManagement/${endpoint}/${encodeURIComponent(userIdOrEmail)}${qs}`, getFetchOptions('POST'));
     if (!res.ok) {
       const err = await res.text();
       throw new Error(err || "Failed to reset two-factor authentication.");
+    }
+    return await res.json();
+  },
+
+  async revokeUserSessions(userIdOrEmail: string) {
+    const res = await fetch(`${API_URL}/api/OrganizationManagement/RevokeUserSessions/${encodeURIComponent(userIdOrEmail)}`, getFetchOptions('POST'));
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(err || "Failed to revoke active sessions.");
     }
     return await res.json();
   },
@@ -932,15 +1008,40 @@ export const api = {
     return await res.json();
   },
 
-  // Assets (Devices in Zepwire)
-  async getAssets() {
-    // Load per-device overrides saved by updateAsset()
-    const overridesRaw = localStorage.getItem('zep_asset_overrides');
-    const overrides: Record<string, any> = overridesRaw ? JSON.parse(overridesRaw) : {};
+  async getOrgAssetMetadata(): Promise<{ overrides: Record<string, any>; manualAssets: any[]; groups: { id: string; name: string }[] }> {
+    try {
+      const res = await fetch(`${API_URL}/api/Devices/metadata`, getFetchOptions('GET'));
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          overrides: data?.overrides && typeof data.overrides === 'object' ? data.overrides : {},
+          manualAssets: Array.isArray(data?.manualAssets) ? data.manualAssets : [],
+          groups: Array.isArray(data?.groups) ? data.groups : [],
+        };
+      }
+    } catch {
+      return { overrides: {}, manualAssets: [], groups: [] };
+    }
+    return { overrides: {}, manualAssets: [], groups: [] };
+  },
 
-    // Load manually imported assets from CSV bulk import
-    const manualRaw = localStorage.getItem('zep_manual_assets');
-    const manualAssets: any[] = manualRaw ? JSON.parse(manualRaw) : [];
+  async saveOrgAssetMetadata(meta: { overrides: Record<string, any>; manualAssets: any[]; groups: { id: string; name: string }[] }) {
+    try {
+      await fetch(`${API_URL}/api/Devices/metadata`, getFetchOptions('PUT', meta));
+    } catch {
+      return;
+    }
+    localStorage.removeItem('zep_asset_overrides');
+    localStorage.removeItem('zep_manual_assets');
+    localStorage.removeItem('zep_asset_groups');
+  },
+
+  async getAssets() {
+    const meta = await this.getOrgAssetMetadata();
+    const overrides: Record<string, any> = meta.overrides;
+    const manualAssets: any[] = meta.manualAssets;
+    localStorage.removeItem('zep_asset_overrides');
+    localStorage.removeItem('zep_manual_assets');
 
     let devices: any[] = [];
     try {
@@ -1040,20 +1141,17 @@ export const api = {
     return [...mappedRealDevices, ...mappedManualAssets];
   },
   async addAsset(assetData: any) {
-    // 1. Save to local storage for immediate UI update
-    const manualRaw = localStorage.getItem('zep_manual_assets');
-    const existing: any[] = manualRaw ? JSON.parse(manualRaw) : [];
+    const meta = await this.getOrgAssetMetadata();
     const fullAsset = {
       ...assetData,
       _isManual: true,
       lastSeen: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()
     };
-    const updatedManual = [...existing.filter((a: any) => a.id !== assetData.id), fullAsset];
-    localStorage.setItem('zep_manual_assets', JSON.stringify(updatedManual));
+    meta.manualAssets = [...meta.manualAssets.filter((a: any) => a.id !== assetData.id), fullAsset];
+    await this.saveOrgAssetMetadata(meta);
     window.dispatchEvent(new CustomEvent('zepwire_assets_updated'));
     window.dispatchEvent(new Event('storage'));
 
-    // 2. Post to backend DB so all other users in the org receive the device
     try {
       const me = await this.getMe();
       const payload = {
@@ -1074,13 +1172,10 @@ export const api = {
     return fullAsset;
   },
   async updateAsset(id: string, assetData: any) {
-    // Persist all editable fields in localStorage (backend only supports alias + group)
-    const overridesRaw = localStorage.getItem('zep_asset_overrides');
-    const overrides: Record<string, any> = overridesRaw ? JSON.parse(overridesRaw) : {};
-    overrides[id] = { ...(overrides[id] || {}), ...assetData };
-    localStorage.setItem('zep_asset_overrides', JSON.stringify(overrides));
+    const meta = await this.getOrgAssetMetadata();
+    meta.overrides[id] = { ...(meta.overrides[id] || {}), ...assetData };
+    await this.saveOrgAssetMetadata(meta);
 
-    // Only send backend-supported fields if alias or group changed
     if (assetData.brandModel !== undefined || assetData.group !== undefined) {
       try {
         const me = await this.getMe();
@@ -1094,7 +1189,6 @@ export const api = {
           ...getFetchOptions('PUT', payload)
         });
         if (!res.ok) {
-          // Non-fatal — local override already saved, so UI will still update
           console.warn('Backend device update failed (non-fatal):', await res.text());
         }
       } catch (err) {
@@ -1104,44 +1198,28 @@ export const api = {
     return { id, ...assetData };
   },
   async deleteAsset(id: string) {
-    // Remove from manual assets first
-    const manualRaw = localStorage.getItem('zep_manual_assets');
-    if (manualRaw) {
-      const manual: any[] = JSON.parse(manualRaw);
-      const updated = manual.filter((m: any) => m.id !== id);
-      if (updated.length !== manual.length) {
-        localStorage.setItem('zep_manual_assets', JSON.stringify(updated));
-        // Clean up overrides too
-        const overridesRaw = localStorage.getItem('zep_asset_overrides');
-        if (overridesRaw) {
-          const overrides: Record<string, any> = JSON.parse(overridesRaw);
-          delete overrides[id];
-          localStorage.setItem('zep_asset_overrides', JSON.stringify(overrides));
-        }
-        return true;
-      }
+    const meta = await this.getOrgAssetMetadata();
+    const nextManual = meta.manualAssets.filter((m: any) => m.id !== id);
+    if (nextManual.length !== meta.manualAssets.length) {
+      meta.manualAssets = nextManual;
+      delete meta.overrides[id];
+      await this.saveOrgAssetMetadata(meta);
+      return true;
     }
-    // Otherwise try real device deletion
     const res = await fetch(`${API_URL}/api/Devices/${id}`, getFetchOptions('DELETE'));
     if (!res.ok && res.status !== 404) {
       return await parseErrorResponse(res, "Failed to delete device");
     }
-    // Clean up local overrides for deleted device
-    const overridesRaw = localStorage.getItem('zep_asset_overrides');
-    if (overridesRaw) {
-      const overrides: Record<string, any> = JSON.parse(overridesRaw);
-      delete overrides[id];
-      localStorage.setItem('zep_asset_overrides', JSON.stringify(overrides));
+    if (meta.overrides[id]) {
+      delete meta.overrides[id];
+      await this.saveOrgAssetMetadata(meta);
     }
     return true;
   },
   async updateDeviceTags(id: string, tags: string) {
-    // Persist to localStorage as a fast UI optimistic update
-    const overridesRaw = localStorage.getItem('zep_asset_overrides');
-    const overrides: Record<string, any> = overridesRaw ? JSON.parse(overridesRaw) : {};
-    overrides[id] = { ...(overrides[id] || {}), tags };
-    localStorage.setItem('zep_asset_overrides', JSON.stringify(overrides));
-    // Also persist to backend DB
+    const meta = await this.getOrgAssetMetadata();
+    meta.overrides[id] = { ...(meta.overrides[id] || {}), tags };
+    await this.saveOrgAssetMetadata(meta);
     try {
       const res = await fetch(`${API_URL}/api/Devices/${id}/Tags`, getFetchOptions('PUT', tags));
       if (!res.ok) console.warn('Backend tags update failed (non-fatal):', await res.text());
@@ -1151,12 +1229,9 @@ export const api = {
     return true;
   },
   async updateDeviceNotes(id: string, notes: string) {
-    // Persist to localStorage as a fast UI optimistic update
-    const overridesRaw = localStorage.getItem('zep_asset_overrides');
-    const overrides: Record<string, any> = overridesRaw ? JSON.parse(overridesRaw) : {};
-    overrides[id] = { ...(overrides[id] || {}), notes };
-    localStorage.setItem('zep_asset_overrides', JSON.stringify(overrides));
-    // Also persist to backend DB
+    const meta = await this.getOrgAssetMetadata();
+    meta.overrides[id] = { ...(meta.overrides[id] || {}), notes };
+    await this.saveOrgAssetMetadata(meta);
     try {
       const res = await fetch(`${API_URL}/api/Devices/${id}/Notes`, getFetchOptions('PUT', notes));
       if (!res.ok) console.warn('Backend notes update failed (non-fatal):', await res.text());
@@ -1346,37 +1421,36 @@ export const api = {
     ];
   },
 
-  // ── Asset Groups (localStorage-backed) ─────────────────────────────────
   async getGroups(): Promise<{ id: string; name: string }[]> {
-    const raw = localStorage.getItem('zep_asset_groups');
-    if (!raw) return [];
-    return JSON.parse(raw);
+    const meta = await this.getOrgAssetMetadata();
+    localStorage.removeItem('zep_asset_groups');
+    return meta.groups;
   },
   async addGroup(data: { name: string }): Promise<{ id: string; name: string }> {
-    const existing: { id: string; name: string }[] = JSON.parse(localStorage.getItem('zep_asset_groups') || '[]');
-    if (existing.some(g => g.name.toLowerCase() === data.name.toLowerCase())) {
+    const meta = await this.getOrgAssetMetadata();
+    if (meta.groups.some(g => g.name.toLowerCase() === data.name.toLowerCase())) {
       throw new Error('A group with that name already exists.');
     }
     const newGroup = { id: crypto.randomUUID(), name: data.name };
-    existing.push(newGroup);
-    localStorage.setItem('zep_asset_groups', JSON.stringify(existing));
+    meta.groups.push(newGroup);
+    await this.saveOrgAssetMetadata(meta);
     return newGroup;
   },
   async updateGroup(id: string, data: { name: string }): Promise<{ id: string; name: string }> {
-    const existing: { id: string; name: string }[] = JSON.parse(localStorage.getItem('zep_asset_groups') || '[]');
-    const idx = existing.findIndex(g => g.id === id);
+    const meta = await this.getOrgAssetMetadata();
+    const idx = meta.groups.findIndex(g => g.id === id);
     if (idx === -1) throw new Error('Group not found.');
-    if (existing.some(g => g.id !== id && g.name.toLowerCase() === data.name.toLowerCase())) {
+    if (meta.groups.some(g => g.id !== id && g.name.toLowerCase() === data.name.toLowerCase())) {
       throw new Error('A group with that name already exists.');
     }
-    existing[idx].name = data.name;
-    localStorage.setItem('zep_asset_groups', JSON.stringify(existing));
-    return existing[idx];
+    meta.groups[idx].name = data.name;
+    await this.saveOrgAssetMetadata(meta);
+    return meta.groups[idx];
   },
   async deleteGroup(id: string): Promise<boolean> {
-    const existing: { id: string; name: string }[] = JSON.parse(localStorage.getItem('zep_asset_groups') || '[]');
-    const filtered = existing.filter(g => g.id !== id);
-    localStorage.setItem('zep_asset_groups', JSON.stringify(filtered));
+    const meta = await this.getOrgAssetMetadata();
+    meta.groups = meta.groups.filter(g => g.id !== id);
+    await this.saveOrgAssetMetadata(meta);
     return true;
   },
 
@@ -1664,11 +1738,61 @@ export const api = {
     commandModeShortcutWinPS?: string;
     commandModeShortcutCMD?: string;
     commandModeShortcutBash?: string;
+    themeId?: string;
   }) {
     const res = await fetch(`${API_URL}/api/UserOptions`, getFetchOptions('POST', options));
     if (!res.ok) {
       const errText = await res.text();
       throw new Error(errText || "Failed to update user options");
+    }
+    return true;
+  },
+
+  async getEnrollmentTokens() {
+    const res = await fetch(`${API_URL}/api/Devices/enrollment-tokens`, getFetchOptions('GET'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to fetch enrollment tokens");
+    }
+    return await res.json();
+  },
+  async createEnrollmentToken(payload: { label: string; defaultDeviceGroupId?: string; expiresAt?: string; maxUses?: number | null }) {
+    const res = await fetch(`${API_URL}/api/Devices/enrollment-tokens`, getFetchOptions('POST', payload));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to create enrollment token");
+    }
+    return await res.json();
+  },
+  async revokeEnrollmentToken(tokenId: string) {
+    const res = await fetch(`${API_URL}/api/Devices/enrollment-tokens/${encodeURIComponent(tokenId)}`, getFetchOptions('DELETE'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to revoke enrollment token");
+    }
+    return await res.json();
+  },
+  async getPendingEnrollments() {
+    const res = await fetch(`${API_URL}/api/Devices/pending-enrollments`, getFetchOptions('GET'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to fetch pending enrollments");
+    }
+    return await res.json();
+  },
+  async approvePendingEnrollment(id: string) {
+    const res = await fetch(`${API_URL}/api/Devices/pending-enrollments/${encodeURIComponent(id)}/approve`, getFetchOptions('POST'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to approve pending enrollment");
+    }
+    return await res.json();
+  },
+  async dismissPendingEnrollment(id: string) {
+    const res = await fetch(`${API_URL}/api/Devices/pending-enrollments/${encodeURIComponent(id)}/dismiss`, getFetchOptions('POST'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to dismiss pending enrollment");
     }
     return true;
   },

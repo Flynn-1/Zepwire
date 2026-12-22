@@ -744,22 +744,22 @@ public class OrganizationManagementController : ControllerBase
 
 
 
-    private async Task<(ZepwireUser? User, IActionResult? ErrorResult)> ResolveUserForTwoFactorResetAsync(string userId)
+    private async Task<(ZepwireUser? User, ZepwireUser? Caller, IActionResult? ErrorResult)> ResolveUserForTwoFactorResetAsync(string userId)
     {
         if (!Request.Headers.TryGetOrganizationId(out var orgId))
         {
-            return (null, Unauthorized());
+            return (null, null, Unauthorized());
         }
 
         if (User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(User.Identity.Name))
         {
-            return (null, Unauthorized());
+            return (null, null, Unauthorized());
         }
 
         var caller = await _userManager.FindByNameAsync(User.Identity.Name);
         if (caller == null)
         {
-            return (null, Unauthorized());
+            return (null, null, Unauthorized());
         }
 
         var isCallerServerAdmin = caller.IsServerAdmin || caller.IsRootServerAdmin;
@@ -770,37 +770,65 @@ public class OrganizationManagementController : ControllerBase
             user = await _userManager.FindByEmailAsync(userId);
             if (user == null || (!isCallerServerAdmin && user.OrganizationID != orgId))
             {
-                return (null, NotFound("User not found in organization."));
+                return (null, caller, NotFound("User not found in organization."));
             }
         }
 
         if ((user.IsServerAdmin || user.IsRootServerAdmin) && !caller.IsRootServerAdmin)
         {
-            return (null, StatusCode(403, "Only the Root Server Administrator can reset 2FA for Server Administrators."));
+            return (null, caller, StatusCode(403, "Only the Root Server Administrator can reset 2FA for Server Administrators."));
         }
 
-        return (user, null);
+        return (user, caller, null);
     }
 
-    private async Task<IActionResult> FinalizeTwoFactorResetAsync(ZepwireUser user, UserAuthPreferences userPrefs, string resetLabel)
+    private async Task<IActionResult> FinalizeTwoFactorResetAsync(
+        ZepwireUser user,
+        ZepwireUser caller,
+        UserAuthPreferences userPrefs,
+        string resetLabel,
+        bool revokeSessions)
     {
         var hasTotpKey = !string.IsNullOrEmpty(await _userManager.GetAuthenticatorKeyAsync(user));
         var hasAnyRemaining = hasTotpKey || userPrefs.EmailTwoFactorEnabled || userPrefs.Passkeys.Count > 0;
         await _userManager.SetTwoFactorEnabledAsync(user, hasAnyRemaining);
 
-        if (_sessionRevocation != null)
+        if (!hasAnyRemaining)
+        {
+            // Clear recovery codes when no 2FA methods remain so old codes cannot be reused after reset.
+            await _userManager.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "RecoveryCodes");
+        }
+
+        var isSelfReset = string.Equals(caller.Id, user.Id, StringComparison.Ordinal);
+        var sessionsRevoked = false;
+        if (revokeSessions && !isSelfReset && _sessionRevocation != null)
         {
             await _sessionRevocation.RevokeUserSessionsAsync(user.Id);
+            sessionsRevoked = true;
         }
-        _logger.LogInformation("{ResetLabel} reset for user {Email} by admin {Admin}.", resetLabel, user.Email, User.Identity?.Name);
+
+        var settings = await _dataService.GetSettings();
+        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(user.OrganizationID ?? string.Empty, user.Id);
+        var requiresReenrollment = !hasAnyRemaining && (settings.Require2FA || effectivePolicy.Require2FA);
+
+        _logger.LogInformation(
+            "{ResetLabel} reset for user {Email} by admin {Admin} (sessionsRevoked={SessionsRevoked}, isSelfReset={IsSelfReset}, hasAnyRemaining={HasAnyRemaining}).",
+            resetLabel, user.Email, User.Identity?.Name, sessionsRevoked, isSelfReset, hasAnyRemaining);
 
         if (!string.IsNullOrWhiteSpace(user.Email))
         {
             try
             {
+                var sessionNote = sessionsRevoked
+                    ? " and revoked your active sessions"
+                    : string.Empty;
+                var reenrollNote = requiresReenrollment
+                    ? "<p>Two-factor authentication is required by policy. Please enroll a new verification method before your next sign-in.</p>"
+                    : string.Empty;
                 var html = $@"
                     <p>Hello,</p>
-                    <p><strong>Security Notice:</strong> An administrator ({System.Net.WebUtility.HtmlEncode(User.Identity?.Name ?? "Admin")}) reset your {System.Net.WebUtility.HtmlEncode(resetLabel)} and revoked your active sessions.</p>
+                    <p><strong>Security Notice:</strong> An administrator ({System.Net.WebUtility.HtmlEncode(User.Identity?.Name ?? "Admin")}) reset your {System.Net.WebUtility.HtmlEncode(resetLabel)}{sessionNote}.</p>
+                    {reenrollNote}
                     <p><strong>Time:</strong> {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss 'UTC'}</p>";
                 await _emailSender.SendEmailAsync(
                     user.Email,
@@ -814,62 +842,79 @@ public class OrganizationManagementController : ControllerBase
             }
         }
 
-        return Ok(new { Success = true, Message = $"{resetLabel} reset and active sessions revoked for {user.Email}." });
+        var message = sessionsRevoked
+            ? $"{resetLabel} reset and active sessions revoked for {user.Email}."
+            : isSelfReset && requiresReenrollment
+                ? $"{resetLabel} reset. Your current session remains active — please re-enroll a 2FA method in Settings before signing out."
+                : $"{resetLabel} reset for {user.Email}. Active sessions were kept alive.";
+
+        return Ok(new
+        {
+            Success = true,
+            sessionsRevoked,
+            hasAnyRemaining,
+            requiresReenrollment,
+            isSelfReset,
+            Message = message
+        });
     }
 
     [HttpPost("ResetUserTwoFactor/{userId}")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("users:change-role")]
-    public async Task<IActionResult> ResetUserTwoFactor(string userId)
+    public async Task<IActionResult> ResetUserTwoFactor(string userId, [FromQuery] bool? revokeSessions = null)
     {
-        var (user, error) = await ResolveUserForTwoFactorResetAsync(userId);
-        if (error != null || user == null) return error!;
+        var (user, caller, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null || caller == null) return error!;
 
         var userPrefs = await _dataService.GetUserAuthPreferences(user.Id);
         await _userManager.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "AuthenticatorKey");
+        await _userManager.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "RecoveryCodes");
         userPrefs.EmailTwoFactorEnabled = false;
         userPrefs.Passkeys.Clear();
         await _dataService.SaveUserAuthPreferences(user.Id, userPrefs);
 
-        return await FinalizeTwoFactorResetAsync(user, userPrefs, "All Two-Factor Authentication methods");
+        var isSelfReset = string.Equals(caller.Id, user.Id, StringComparison.Ordinal);
+        var effectiveRevoke = !isSelfReset && (revokeSessions ?? true);
+        return await FinalizeTwoFactorResetAsync(user, caller, userPrefs, "All Two-Factor Authentication methods", effectiveRevoke);
     }
 
     [HttpPost("ResetUserTwoFactorTotp/{userId}")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("users:change-role")]
-    public async Task<IActionResult> ResetUserTwoFactorTotp(string userId)
+    public async Task<IActionResult> ResetUserTwoFactorTotp(string userId, [FromQuery] bool revokeSessions = false)
     {
-        var (user, error) = await ResolveUserForTwoFactorResetAsync(userId);
-        if (error != null || user == null) return error!;
+        var (user, caller, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null || caller == null) return error!;
 
         var userPrefs = await _dataService.GetUserAuthPreferences(user.Id);
         await _userManager.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "AuthenticatorKey");
 
-        return await FinalizeTwoFactorResetAsync(user, userPrefs, "Authenticator App (TOTP)");
+        return await FinalizeTwoFactorResetAsync(user, caller, userPrefs, "Authenticator App (TOTP)", revokeSessions);
     }
 
     [HttpPost("ResetUserTwoFactorEmail/{userId}")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("users:change-role")]
-    public async Task<IActionResult> ResetUserTwoFactorEmail(string userId)
+    public async Task<IActionResult> ResetUserTwoFactorEmail(string userId, [FromQuery] bool revokeSessions = false)
     {
-        var (user, error) = await ResolveUserForTwoFactorResetAsync(userId);
-        if (error != null || user == null) return error!;
+        var (user, caller, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null || caller == null) return error!;
 
         var userPrefs = await _dataService.GetUserAuthPreferences(user.Id);
         userPrefs.EmailTwoFactorEnabled = false;
         await _dataService.SaveUserAuthPreferences(user.Id, userPrefs);
 
-        return await FinalizeTwoFactorResetAsync(user, userPrefs, "Email 2FA (OTP)");
+        return await FinalizeTwoFactorResetAsync(user, caller, userPrefs, "Email 2FA (OTP)", revokeSessions);
     }
 
     [HttpPost("ResetUserTwoFactorPasskeys/{userId}")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("users:change-role")]
-    public async Task<IActionResult> ResetUserTwoFactorPasskeys(string userId, [FromQuery] string? credentialId = null)
+    public async Task<IActionResult> ResetUserTwoFactorPasskeys(string userId, [FromQuery] string? credentialId = null, [FromQuery] bool revokeSessions = false)
     {
-        var (user, error) = await ResolveUserForTwoFactorResetAsync(userId);
-        if (error != null || user == null) return error!;
+        var (user, caller, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null || caller == null) return error!;
 
         var userPrefs = await _dataService.GetUserAuthPreferences(user.Id);
         string resetLabel;
@@ -885,7 +930,29 @@ public class OrganizationManagementController : ControllerBase
         }
         await _dataService.SaveUserAuthPreferences(user.Id, userPrefs);
 
-        return await FinalizeTwoFactorResetAsync(user, userPrefs, resetLabel);
+        return await FinalizeTwoFactorResetAsync(user, caller, userPrefs, resetLabel, revokeSessions);
+    }
+
+    [HttpPost("RevokeUserSessions/{userId}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("users:change-role")]
+    public async Task<IActionResult> RevokeUserSessions(string userId)
+    {
+        var (user, caller, error) = await ResolveUserForTwoFactorResetAsync(userId);
+        if (error != null || user == null || caller == null) return error!;
+
+        if (string.Equals(caller.Id, user.Id, StringComparison.Ordinal))
+        {
+            return BadRequest("Use Sign Out to end your own active session.");
+        }
+
+        if (_sessionRevocation != null)
+        {
+            await _sessionRevocation.RevokeUserSessionsAsync(user.Id);
+        }
+
+        _logger.LogInformation("Active sessions revoked for user {Email} by admin {Admin}.", user.Email, User.Identity?.Name);
+        return Ok(new { Success = true, Message = $"Active sessions revoked for {user.Email}." });
     }
 
     public class AssignUserAuthPolicyDto

@@ -124,6 +124,7 @@ export interface AdminUser {
   allowedTabs?: string[];
   allowedPermissions?: string[];
   messageOfTheDay?: string;
+  themeId?: string;
 }
 
 export interface TeamMember {

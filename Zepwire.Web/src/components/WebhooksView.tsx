@@ -1,6 +1,7 @@
 /* Legacy lint rules disabled for legacy code (pragmatic scoping) */
 /* eslint-disable react-hooks/immutability */
 
+import { PageSkeleton } from './PageSkeleton';
 import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, Webhook } from 'lucide-react';
 import { api } from '../lib/api';
@@ -70,7 +71,7 @@ export default function WebhooksView() {
     }
   };
 
- if (loading) return <div className="p-4">Loading webhooks...</div>;
+ if (loading) return <PageSkeleton tab="webhooks" />;
 
   return (
  <div className="space-y-6 max-w-4xl mx-auto pb-12">

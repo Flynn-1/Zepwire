@@ -42,6 +42,12 @@ public interface IDataService :
     Task<UserAuthPreferences> GetUserAuthPreferences(string userId);
     Task SaveUserAuthPreferences(string userId, UserAuthPreferences prefs);
     Task<AuthenticationPolicy> GetEffectiveAuthPolicy(string orgId, string? userId);
+    Task<List<EnrollmentTokenSummaryDto>> GetEnrollmentTokens(string orgId);
+    Task<(EnrollmentTokenSummaryDto Summary, string PlaintextToken)> CreateEnrollmentToken(string orgId, string label, string? defaultDeviceGroupId, DateTimeOffset? expiresAt, int? maxUses, string createdBy);
+    Task<bool> RevokeEnrollmentToken(string orgId, string tokenId);
+    Task<Result<EnrollmentToken>> ValidateAndConsumeEnrollmentTokenAsync(string plaintextToken);
+    Task<string> GetOrgAssetMetadataJson(string orgId);
+    Task SaveOrgAssetMetadataJson(string orgId, string json);
 }
 
 public class DataService : IDataService
@@ -3435,6 +3441,225 @@ public class DataService : IDataService
             }
         }
         return policies.FirstOrDefault(p => p.IsDefault) ?? policies.First();
+    }
+
+    private static readonly Guid EnrollmentTokenRegistryKey = DeriveScopedKey("EnrollmentTokenRegistry", "v1");
+    private static readonly SemaphoreSlim _enrollmentTokenLock = new(1, 1);
+
+    private static string HashEnrollmentToken(string plaintext)
+    {
+        var bytes = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(plaintext));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    private async Task<List<EnrollmentToken>> LoadAllEnrollmentTokensAsync(AppDb dbContext)
+    {
+        var record = await dbContext.KeyValueRecords.FindAsync(EnrollmentTokenRegistryKey);
+        if (record == null || string.IsNullOrWhiteSpace(record.Value))
+        {
+            return [];
+        }
+        try
+        {
+            return JsonSerializer.Deserialize<List<EnrollmentToken>>(record.Value) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private async Task SaveAllEnrollmentTokensAsync(AppDb dbContext, List<EnrollmentToken> tokens)
+    {
+        var json = JsonSerializer.Serialize(tokens);
+        var record = await dbContext.KeyValueRecords.FindAsync(EnrollmentTokenRegistryKey);
+        if (record == null)
+        {
+            await dbContext.KeyValueRecords.AddAsync(new KeyValueRecord { Key = EnrollmentTokenRegistryKey, Value = json });
+        }
+        else
+        {
+            record.Value = json;
+        }
+        await dbContext.SaveChangesAsync();
+    }
+
+    private static EnrollmentTokenSummaryDto ToSummary(EnrollmentToken t) => new()
+    {
+        Id = t.Id,
+        OrganizationID = t.OrganizationID,
+        Label = t.Label,
+        DefaultDeviceGroupId = t.DefaultDeviceGroupId,
+        TokenPrefix = t.TokenPrefix,
+        ExpiresAt = t.ExpiresAt,
+        MaxUses = t.MaxUses,
+        UsedCount = t.UsedCount,
+        IsRevoked = t.IsRevoked,
+        CreatedAt = t.CreatedAt,
+        CreatedBy = t.CreatedBy
+    };
+
+    public async Task<List<EnrollmentTokenSummaryDto>> GetEnrollmentTokens(string orgId)
+    {
+        if (string.IsNullOrWhiteSpace(orgId)) return [];
+        using var dbContext = _appDbFactory.GetContext();
+        var all = await LoadAllEnrollmentTokensAsync(dbContext);
+        return all
+            .Where(t => string.Equals(t.OrganizationID, orgId, StringComparison.Ordinal))
+            .OrderByDescending(t => t.CreatedAt)
+            .Select(ToSummary)
+            .ToList();
+    }
+
+    public async Task<(EnrollmentTokenSummaryDto Summary, string PlaintextToken)> CreateEnrollmentToken(
+        string orgId,
+        string label,
+        string? defaultDeviceGroupId,
+        DateTimeOffset? expiresAt,
+        int? maxUses,
+        string createdBy)
+    {
+        var raw = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        var plaintext = $"zep_enr_{raw}";
+        var token = new EnrollmentToken
+        {
+            Id = Guid.NewGuid().ToString(),
+            OrganizationID = orgId,
+            Label = string.IsNullOrWhiteSpace(label) ? "Reusable Installer Token" : label.Trim(),
+            DefaultDeviceGroupId = string.IsNullOrWhiteSpace(defaultDeviceGroupId) ? null : defaultDeviceGroupId.Trim(),
+            TokenHash = HashEnrollmentToken(plaintext),
+            TokenPrefix = plaintext[..Math.Min(16, plaintext.Length)],
+            ExpiresAt = expiresAt,
+            MaxUses = maxUses is > 0 ? maxUses : null,
+            UsedCount = 0,
+            IsRevoked = false,
+            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedBy = createdBy
+        };
+
+        await _enrollmentTokenLock.WaitAsync();
+        try
+        {
+            using var dbContext = _appDbFactory.GetContext();
+            var all = await LoadAllEnrollmentTokensAsync(dbContext);
+            all.Add(token);
+            await SaveAllEnrollmentTokensAsync(dbContext, all);
+        }
+        finally
+        {
+            _enrollmentTokenLock.Release();
+        }
+
+        return (ToSummary(token), plaintext);
+    }
+
+    public async Task<bool> RevokeEnrollmentToken(string orgId, string tokenId)
+    {
+        await _enrollmentTokenLock.WaitAsync();
+        try
+        {
+            using var dbContext = _appDbFactory.GetContext();
+            var all = await LoadAllEnrollmentTokensAsync(dbContext);
+            var target = all.FirstOrDefault(t =>
+                string.Equals(t.Id, tokenId, StringComparison.Ordinal) &&
+                string.Equals(t.OrganizationID, orgId, StringComparison.Ordinal));
+            if (target == null) return false;
+            target.IsRevoked = true;
+            await SaveAllEnrollmentTokensAsync(dbContext, all);
+            return true;
+        }
+        finally
+        {
+            _enrollmentTokenLock.Release();
+        }
+    }
+
+    public async Task<Result<EnrollmentToken>> ValidateAndConsumeEnrollmentTokenAsync(string plaintextToken)
+    {
+        if (string.IsNullOrWhiteSpace(plaintextToken))
+        {
+            return Result.Fail<EnrollmentToken>("Enrollment token is required.");
+        }
+
+        var candidateHashBytes = Encoding.UTF8.GetBytes(HashEnrollmentToken(plaintextToken.Trim()));
+        await _enrollmentTokenLock.WaitAsync();
+        try
+        {
+            using var dbContext = _appDbFactory.GetContext();
+            var all = await LoadAllEnrollmentTokensAsync(dbContext);
+            EnrollmentToken? matched = null;
+            foreach (var t in all)
+            {
+                var storedBytes = Encoding.UTF8.GetBytes(t.TokenHash ?? string.Empty);
+                if (storedBytes.Length == candidateHashBytes.Length &&
+                    System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(storedBytes, candidateHashBytes))
+                {
+                    matched = t;
+                    break;
+                }
+            }
+
+            if (matched == null)
+            {
+                return Result.Fail<EnrollmentToken>("Invalid enrollment token.");
+            }
+            if (matched.IsRevoked)
+            {
+                return Result.Fail<EnrollmentToken>("Enrollment token has been revoked.");
+            }
+            if (matched.ExpiresAt.HasValue && matched.ExpiresAt.Value <= DateTimeOffset.UtcNow)
+            {
+                return Result.Fail<EnrollmentToken>("Enrollment token has expired.");
+            }
+            if (matched.MaxUses.HasValue && matched.UsedCount >= matched.MaxUses.Value)
+            {
+                return Result.Fail<EnrollmentToken>("Enrollment token has reached its maximum device limit.");
+            }
+
+            matched.UsedCount += 1;
+            await SaveAllEnrollmentTokensAsync(dbContext, all);
+            return Result.Ok(matched);
+        }
+        finally
+        {
+            _enrollmentTokenLock.Release();
+        }
+    }
+
+    public async Task<string> GetOrgAssetMetadataJson(string orgId)
+    {
+        if (string.IsNullOrWhiteSpace(orgId))
+        {
+            return "{\"overrides\":{},\"manualAssets\":[],\"groups\":[]}";
+        }
+        var key = DeriveScopedKey("OrgAssetMetadata", orgId);
+        using var dbContext = _appDbFactory.GetContext();
+        var record = await dbContext.KeyValueRecords.FindAsync(key);
+        if (record == null || string.IsNullOrWhiteSpace(record.Value))
+        {
+            return "{\"overrides\":{},\"manualAssets\":[],\"groups\":[]}";
+        }
+        return record.Value;
+    }
+
+    public async Task SaveOrgAssetMetadataJson(string orgId, string json)
+    {
+        if (string.IsNullOrWhiteSpace(orgId)) return;
+        var key = DeriveScopedKey("OrgAssetMetadata", orgId);
+        using var dbContext = _appDbFactory.GetContext();
+        var record = await dbContext.KeyValueRecords.FindAsync(key);
+        if (record == null)
+        {
+            await dbContext.KeyValueRecords.AddAsync(new KeyValueRecord { Key = key, Value = json });
+        }
+        else
+        {
+            record.Value = json;
+        }
+        await dbContext.SaveChangesAsync();
     }
 
     public async Task<MultiOrgOverviewDto> GetMultiOrgOverview(string? callerOrgId = null, bool isServerAdmin = false)

@@ -39,8 +39,44 @@ public class DeviceInfoGeneratorMac : DeviceInfoGeneratorBase, IDeviceInformatio
             
             // Serial Number
             var hwData = RunCommandOutput("/usr/sbin/system_profiler", "SPHardwareDataType");
-            var serialLine = hwData.Split('\n').FirstOrDefault(l => l.Contains("Serial Number"));
+            var hwLines = hwData.Split('\n');
+            var serialLine = hwLines.FirstOrDefault(l => l.Contains("Serial Number"));
             device.SerialNumber = serialLine != null ? serialLine.Split(':').Last().Trim() : "Unknown";
+
+            var firmwareLine = hwLines.FirstOrDefault(l =>
+                l.Contains("System Firmware Version", StringComparison.OrdinalIgnoreCase) ||
+                l.Contains("Boot ROM Version", StringComparison.OrdinalIgnoreCase));
+            var firmwareVersion = firmwareLine != null ? firmwareLine.Split(':', 2).Last().Trim() : "";
+            var loaderLine = hwLines.FirstOrDefault(l => l.Contains("OS Loader Version", StringComparison.OrdinalIgnoreCase));
+            var loaderVersion = loaderLine != null ? loaderLine.Split(':', 2).Last().Trim() : "";
+            device.BiosVersion = !string.IsNullOrWhiteSpace(firmwareVersion)
+                ? firmwareVersion
+                : loaderVersion;
+
+            var romDateOutput = RunCommandOutput("/usr/sbin/ioreg", "-p IODeviceTree -r -n rom -d 1");
+            var releaseDateLine = romDateOutput.Split('\n')
+                .FirstOrDefault(l => l.Contains("\"release-date\"", StringComparison.OrdinalIgnoreCase));
+            if (releaseDateLine != null)
+            {
+                var parts = releaseDateLine.Split('<');
+                if (parts.Length > 1)
+                {
+                    var hex = parts[1].Trim().TrimEnd('>', '"', ' ').Replace(" ", "");
+                    if (hex.Length >= 2 && hex.Length % 2 == 0)
+                    {
+                        var bytes = Enumerable.Range(0, hex.Length / 2)
+                            .Select(i => Convert.ToByte(hex.Substring(i * 2, 2), 16))
+                            .Where(b => b >= 32 && b <= 126)
+                            .ToArray();
+                        device.BiosReleaseDate = System.Text.Encoding.ASCII.GetString(bytes).Trim();
+                    }
+                }
+            }
+            if (string.IsNullOrWhiteSpace(device.BiosReleaseDate) &&
+                !string.IsNullOrWhiteSpace(device.BiosVersion))
+            {
+                device.BiosReleaseDate = loaderVersion != "" ? $"OS Loader {loaderVersion}" : "Apple Firmware";
+            }
             
             device.Motherboard = device.DeviceModel;
             

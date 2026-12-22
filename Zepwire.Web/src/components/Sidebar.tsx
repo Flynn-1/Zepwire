@@ -43,6 +43,7 @@ interface SidebarProps {
   assets?: Asset[];
   selectedAssetId?: string;
   onSelectAsset?: (assetId: string, tab: string) => void;
+  branding?: { product: string; iconDataUrl: string | null };
 }
 
 export default function Sidebar({
@@ -56,6 +57,7 @@ export default function Sidebar({
   assets,
   selectedAssetId,
   onSelectAsset,
+  branding,
 }: SidebarProps) {
   const [inventoryExpanded, setInventoryExpanded] = useState(true);
   const [recentAssetIds, setRecentAssetIds] = useState<string[]>(() => {
@@ -197,10 +199,16 @@ export default function Sidebar({
           className="flex items-center gap-2.5 px-4 h-14 flex-shrink-0"
           style={{ borderBottom: '1px solid var(--border)' }}
         >
-          <img src="/ZepwireIcon.png" alt="" className="w-6 h-6 rounded-md shrink-0" />
+          <img
+            src={branding?.iconDataUrl || '/ZepwireIcon.png'}
+            alt=""
+            className="w-6 h-6 rounded-md shrink-0 object-contain"
+          />
           <div className="flex items-baseline gap-2 min-w-0">
-            <h1 className="font-semibold text-[15px] leading-none tracking-tight" style={{ color: 'var(--text-primary)' }}>Zepwire</h1>
-            <span className="text-[11px] font-mono leading-none" style={{ color: 'var(--text-muted)' }}>Console</span>
+            <h1 className="font-semibold text-[15px] leading-none tracking-tight truncate" style={{ color: 'var(--text-primary)' }}>
+              {branding?.product || 'Zepwire'}
+            </h1>
+            <span className="text-[11px] font-mono leading-none shrink-0" style={{ color: 'var(--text-muted)' }}>Console</span>
           </div>
         </div>
 

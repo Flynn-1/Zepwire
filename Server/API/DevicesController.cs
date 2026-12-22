@@ -120,6 +120,154 @@ public class DevicesController : ControllerBase
         return Ok();
     }
 
+    public class CreateEnrollmentTokenRequest
+    {
+        public string Label { get; set; } = string.Empty;
+        public string? DefaultDeviceGroupId { get; set; }
+        public DateTimeOffset? ExpiresAt { get; set; }
+        public int? MaxUses { get; set; }
+    }
+
+    public class EnrollDeviceWithTokenRequest
+    {
+        public string EnrollmentToken { get; set; } = string.Empty;
+        public string? DeviceId { get; set; }
+        public string? DeviceName { get; set; }
+    }
+
+    [HttpGet("enrollment-tokens")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    public async Task<IActionResult> GetEnrollmentTokens()
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var tokens = await _dataService.GetEnrollmentTokens(orgId);
+        return Ok(tokens);
+    }
+
+    [HttpPost("enrollment-tokens")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> CreateEnrollmentToken([FromBody] CreateEnrollmentTokenRequest request)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var createdBy = User?.Identity?.Name ?? "Admin";
+        var (summary, plaintextToken) = await _dataService.CreateEnrollmentToken(
+            orgId,
+            request.Label,
+            request.DefaultDeviceGroupId,
+            request.ExpiresAt,
+            request.MaxUses,
+            createdBy);
+
+        return Ok(new
+        {
+            token = summary,
+            plaintextToken
+        });
+    }
+
+    [HttpDelete("enrollment-tokens/{id}")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> RevokeEnrollmentToken(string id)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var ok = await _dataService.RevokeEnrollmentToken(orgId, id);
+        if (!ok)
+        {
+            return NotFound("Enrollment token not found.");
+        }
+
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("enroll")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(Zepwire.Server.RateLimiting.PolicyNames.Login)]
+    public async Task<IActionResult> EnrollWithToken([FromBody] EnrollDeviceWithTokenRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request?.EnrollmentToken))
+        {
+            return BadRequest("Enrollment token is required.");
+        }
+
+        var tokenResult = await _dataService.ValidateAndConsumeEnrollmentTokenAsync(request.EnrollmentToken);
+        if (!tokenResult.IsSuccess || tokenResult.Value == null)
+        {
+            return Unauthorized(tokenResult.Reason ?? "Invalid enrollment token.");
+        }
+
+        var token = tokenResult.Value;
+        var deviceId = !string.IsNullOrWhiteSpace(request.DeviceId) && Guid.TryParse(request.DeviceId.Trim(), out _)
+            ? request.DeviceId.Trim()
+            : Guid.NewGuid().ToString();
+
+        var issued = await _dataService.IssueDeviceEnrollmentSecret(deviceId, token.OrganizationID);
+        if (!issued.IsSuccess)
+        {
+            _logger.LogResult(issued);
+            return BadRequest(issued.Reason);
+        }
+
+        if (!string.IsNullOrWhiteSpace(token.DefaultDeviceGroupId))
+        {
+            await _dataService.AddDeviceToGroup(issued.Value.Device.ID, token.DefaultDeviceGroupId);
+        }
+
+        return Ok(new
+        {
+            deviceId = issued.Value.Device.ID,
+            organizationId = issued.Value.Device.OrganizationID,
+            deviceGroupId = token.DefaultDeviceGroupId,
+            enrollmentSecret = issued.Value.EnrollmentSecret
+        });
+    }
+
+    [HttpGet("metadata")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:view")]
+    public async Task<IActionResult> GetOrgAssetMetadata()
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var json = await _dataService.GetOrgAssetMetadataJson(orgId);
+        return Content(json, "application/json");
+    }
+
+    [HttpPut("metadata")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> SaveOrgAssetMetadata([FromBody] System.Text.Json.JsonElement payload)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        if (payload.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            return BadRequest("Metadata payload must be a JSON object.");
+        }
+
+        await _dataService.SaveOrgAssetMetadataJson(orgId, payload.GetRawText());
+        return Ok(new { success = true });
+    }
+
     [HttpPost("force-agent-update")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("deploy")]

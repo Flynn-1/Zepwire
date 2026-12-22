@@ -33,6 +33,10 @@ public class ZepwireUserOptions
     [Display(Name = "Theme")]
     public Theme Theme { get; set; }
 
+    [Display(Name = "Portal Theme ID")]
+    [StringLength(64)]
+    public string? ThemeId { get; set; }
+
     [Display(Name = "Role")]
     [StringLength(100)]
     public string Role { get; set; } = "Support Technician";

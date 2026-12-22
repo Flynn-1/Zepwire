@@ -51,6 +51,7 @@ import FileManagerView from './FileManagerView';
 import SystemChangeLogsModal from './SystemChangeLogsModal';
 import { getOnlineStatus } from '../lib/telemetry';
 import { getOsDisplay, OsPlatformIcon } from './InventoryView';
+import { getWarrantyLookupInfo, getWarrantyStatus, addYearsIso } from '../lib/warranty';
 import { useToast } from './Toast';
 import { usePermissionProps } from '../hooks/usePermission';
 import { PERMISSIONS } from '../lib/permissions';
@@ -1153,7 +1154,25 @@ export default function HardwareDetailsView({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block text-[10px] font-mono text-[var(--text-muted)] uppercase">Warranty Expiration</label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-[10px] font-mono text-[var(--text-muted)] uppercase">Warranty Expiration</label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditedWarrantyExpiration(addYearsIso(asset.purchaseDate, 1))}
+                        className="px-1.5 py-0.5 text-[10px] rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        +1 Yr
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditedWarrantyExpiration(addYearsIso(asset.purchaseDate, 3))}
+                        className="px-1.5 py-0.5 text-[10px] rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        +3 Yr
+                      </button>
+                    </div>
+                  </div>
                   <input
                     type="date"
                     className="w-full bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border)] rounded px-3 py-1.5 text-xs outline-none focus:border-[var(--input-focus-border)] transition-colors"
@@ -1262,10 +1281,60 @@ export default function HardwareDetailsView({
                     <div className="flex justify-between items-start text-xs pb-1">
                       <span className="text-[var(--text-muted)] font-medium">Warranty Expiration</span>
                       <div className="flex flex-col items-end gap-1.5">
-                        <div className="flex items-center gap-1.5 bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-2.5 py-1 text-xs text-[var(--text-primary)]">
-                          <span className="font-mono font-bold tracking-wide">{asset.warrantyExpiration || 'N/A'}</span>
-                          <Calendar size={12} className="text-[var(--text-muted)]" />
-                        </div>
+                        {(() => {
+                          const wStatus = getWarrantyStatus(asset.warrantyExpiration);
+                          const lookup = getWarrantyLookupInfo({
+                            manufacturer: asset.manufacturer,
+                            brandModel: asset.brandModel,
+                            model: asset.model,
+                            os: asset.os,
+                            serial: asset.serial,
+                          });
+                          const badgeClass = wStatus.kind === 'expired'
+                            ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
+                            : wStatus.kind === 'expiring'
+                              ? 'bg-amber-500/15 text-amber-500 border-amber-500/30'
+                              : wStatus.kind === 'active'
+                                ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+                                : '';
+                          return (
+                            <>
+                              <div className="flex items-center gap-1.5">
+                                {wStatus.kind !== 'unknown' && (
+                                  <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badgeClass}`}>
+                                    {wStatus.label}
+                                  </span>
+                                )}
+                                <div className="flex items-center gap-1.5 bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-2.5 py-1 text-xs text-[var(--text-primary)]">
+                                  <span className="font-mono font-bold tracking-wide">{asset.warrantyExpiration || 'N/A'}</span>
+                                  <Calendar size={12} className="text-[var(--text-muted)]" />
+                                </div>
+                              </div>
+                              {lookup && (
+                                <a
+                                  href={lookup.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => {
+                                    if (asset.serial && asset.serial !== 'N/A') {
+                                      navigator.clipboard?.writeText(asset.serial).catch(() => {});
+                                      addToast({ message: `${lookup.vendor} serial copied.`, type: 'success' });
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 cursor-pointer"
+                                  style={{
+                                    backgroundColor: 'var(--accent-bg)',
+                                    borderColor: 'var(--accent-border)',
+                                    color: 'var(--ring)',
+                                  }}
+                                >
+                                  <span>Check {lookup.vendor} Warranty</span>
+                                  <ExternalLink size={11} />
+                                </a>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -1308,25 +1377,37 @@ export default function HardwareDetailsView({
                       <span className="font-bold text-[var(--sidebar-active-ind)] font-mono">{asset.cores || 'N/A'}</span>
                     </div>
 
-                    <div className="flex justify-between items-center text-xs border-b border-[var(--border)]/45 pb-2">
-                      <span className="text-[var(--text-muted)] font-medium flex items-center gap-1.5">
-                        <span>Memory (Installed / Usable)</span>
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-[var(--text-primary)] font-mono">{asset.ram || 'N/A'}</span>
-                        {asset.memoryUsable && asset.memoryUsable !== 'N/A' && (
-                          <Badge variant="success" size="sm" className="font-mono font-bold">
-                            {asset.memoryUsable}
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
+                    {(() => {
+                      const ramVal = parseFloat((asset.ram || '').replace(/[^0-9.]/g, ''));
+                      const usableVal = parseFloat((asset.memoryUsable || '').replace(/[^0-9.]/g, ''));
+                      const showUsableBadge =
+                        Boolean(asset.memoryUsable) &&
+                        asset.memoryUsable !== 'N/A' &&
+                        (Number.isNaN(ramVal) || Number.isNaN(usableVal) || Math.abs(ramVal - usableVal) >= 0.1);
+                      return (
+                        <div className="flex justify-between items-center text-xs border-b border-[var(--border)]/45 pb-2">
+                          <span className="text-[var(--text-muted)] font-medium flex items-center gap-1.5">
+                            <span>{showUsableBadge ? 'Memory (Installed / Usable)' : 'Memory'}</span>
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-[var(--text-primary)] font-mono">{asset.ram || asset.memoryUsable || 'N/A'}</span>
+                            {showUsableBadge && (
+                              <Badge variant="success" size="sm" className="font-mono font-bold">
+                                {asset.memoryUsable}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
-                    <div className="flex justify-between items-start text-xs border-b border-[var(--border)]/45 pb-2">
+                    <div className="flex justify-between items-center text-xs border-b border-[var(--border)]/45 pb-2">
                       <span className="text-[var(--text-muted)] font-medium">BIOS</span>
-                      <div className="text-right">
-                        <div className="font-semibold text-[var(--text-primary)] font-mono">{asset.bios || 'N/A'}</div>
-                        <div className="text-[10px] text-[var(--text-muted)]">Released: {asset.biosReleaseDate || 'N/A'}</div>
+                      <div className="flex items-center gap-1.5 text-right">
+                        <span className="font-semibold text-[var(--text-primary)] font-mono">{asset.bios || 'N/A'}</span>
+                        {asset.biosReleaseDate && asset.biosReleaseDate !== 'N/A' && (
+                          <span className="text-[11px] text-[var(--text-muted)] font-mono">· {asset.biosReleaseDate}</span>
+                        )}
                       </div>
                     </div>
 

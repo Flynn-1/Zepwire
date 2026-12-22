@@ -74,63 +74,11 @@ const HardwareHealthPanel    = lazy(() => import('./components/HardwareHealthPan
 const SecurityPosturePanel   = lazy(() => import('./components/SecurityPosturePanel'));
 const NetworkDiagnosticsPanel = lazy(() => import('./components/NetworkDiagnosticsPanel'));
 
-// ME-9: Shared Suspense fallback shown while lazy chunks are loading
-function TabLoadingFallback() {
-  return (
-    <div
-      className="space-y-6"
-      role="status"
-      aria-live="polite"
-      aria-label="Loading page content"
-    >
-      {/* Page Header Skeleton */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-2">
-          <div className="h-7 w-48 rounded-[10px] skeleton-block" />
-          <div className="h-3.5 w-80 max-w-full rounded-[8px] skeleton-block" />
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="h-9 w-24 rounded-[10px] skeleton-block" />
-          <div className="h-9 w-28 rounded-[10px] skeleton-block" />
-        </div>
-      </div>
+import { PageSkeleton, getSavedSubTab } from './components/PageSkeleton';
 
-      {/* KPI Cards Skeleton */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-surface)] p-4 space-y-3"
-          >
-            <div className="h-3 w-24 rounded-[6px] skeleton-block" />
-            <div className="h-7 w-16 rounded-[8px] skeleton-block" />
-            <div className="h-3 w-32 rounded-[6px] skeleton-block" />
-          </div>
-        ))}
-      </div>
-
-      {/* Table / Content Card Skeleton */}
-      <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-surface)] overflow-hidden">
-        <div className="px-4 py-3 border-b border-[var(--border)] flex items-center gap-4">
-          <div className="h-3.5 w-32 rounded-[6px] skeleton-block" />
-          <div className="h-3.5 w-24 rounded-[6px] skeleton-block" />
-          <div className="h-3.5 w-20 rounded-[6px] skeleton-block ml-auto" />
-        </div>
-        <div className="divide-y divide-[var(--border)]">
-          {[0, 1, 2, 3, 4].map((row) => (
-            <div key={row} className="px-4 py-3.5 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3 flex-1 min-w-0">
-                <div className="w-2.5 h-2.5 rounded-full skeleton-block shrink-0" />
-                <div className="h-3.5 w-44 rounded-[6px] skeleton-block" />
-              </div>
-              <div className="h-3.5 w-28 rounded-[6px] skeleton-block hidden sm:block" />
-              <div className="h-5 w-16 rounded-full skeleton-block shrink-0" />
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+// ME-9: Tab- and subtab-accurate Suspense fallback shown while lazy chunks or auth are loading
+function TabLoadingFallback({ tab }: { tab: string }) {
+  return <PageSkeleton tab={tab} subTab={getSavedSubTab(tab)} />;
 }
 
 import { ShieldAlert, Monitor } from 'lucide-react';
@@ -166,9 +114,9 @@ export default function App() {
   const [isPermissionsLoaded, setIsPermissionsLoaded] = useState<boolean>(false);
   const [permissionsConfig, setPermissionsConfig] = useState<{ roles: string[]; permissions: Record<string, string[]> } | null>(null);
 
-  // Tab control
+  // Tab control (per-tab sessionStorage so navigation does not leak across users/restarts)
   const [orgInitialSubTab, setOrgInitialSubTab] = useState<'general' | 'members' | 'branding' | 'api-keys' | undefined>(() => {
-    const saved = localStorage.getItem('zepwire_current_tab');
+    const saved = sessionStorage.getItem('zepwire_current_tab');
     const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
     if (saved === 'branding' || hash === 'branding') return 'branding';
     if (saved === 'api-keys' || hash === 'api-keys') return 'api-keys';
@@ -176,7 +124,7 @@ export default function App() {
   });
 
   const [currentTab, setCurrentTab] = useState<string>(() => {
-    const saved = localStorage.getItem('zepwire_current_tab') || 'dashboard';
+    const saved = sessionStorage.getItem('zepwire_current_tab') || 'dashboard';
     const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
     if (saved === 'branding' || saved === 'api-keys' || hash === 'branding' || hash === 'api-keys') {
       return 'organization';
@@ -185,27 +133,33 @@ export default function App() {
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
-  // Sync currentTab to localStorage
+  // Sync currentTab to sessionStorage
   useEffect(() => {
-    localStorage.setItem('zepwire_current_tab', currentTab);
+    try {
+      sessionStorage.setItem('zepwire_current_tab', currentTab);
+      localStorage.removeItem('zepwire_current_tab');
+    } catch { /* ignore */ }
   }, [currentTab]);
 
   // Global search text
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Selected details focus ID
+  // Selected details focus ID (per-tab sessionStorage)
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(() => {
-    const saved = localStorage.getItem('zepwire_selected_asset');
+    const saved = sessionStorage.getItem('zepwire_selected_asset');
     if (saved && saved !== 'null') return saved;
     return null;
   });
 
   useEffect(() => {
-    if (selectedAssetId) {
-      localStorage.setItem('zepwire_selected_asset', selectedAssetId);
-    } else {
+    try {
+      if (selectedAssetId) {
+        sessionStorage.setItem('zepwire_selected_asset', selectedAssetId);
+      } else {
+        sessionStorage.removeItem('zepwire_selected_asset');
+      }
       localStorage.removeItem('zepwire_selected_asset');
-    }
+    } catch { /* ignore */ }
   }, [selectedAssetId]);
   
   // Highlighted custodian filter for user management focus
@@ -234,6 +188,141 @@ export default function App() {
   }, [currentTab, urlHash]);
 
   const [activeOrgId, setActiveOrgId] = useState<string>(localStorage.getItem('activeOrgId') || '');
+  const [orgBranding, setOrgBranding] = useState<{ product: string; iconDataUrl: string | null }>({
+    product: 'Zepwire',
+    iconDataUrl: null,
+  });
+
+  const TAB_TITLES: Record<string, string> = {
+    dashboard: 'Home',
+    inventory: 'Devices',
+    mdm: 'MDM',
+    groups: 'Groups',
+    'software-management': 'Software',
+    deploy: 'Deploy',
+    downloads: 'Downloads',
+    scripts: 'Scripts',
+    'remote-control': 'Remote Control',
+    remediation: 'Auto-Remediation',
+    patching: 'Patch Management',
+    'self-service-apps': 'Self Service Apps',
+    'user-management': 'Users',
+    organization: 'Organization',
+    webhooks: 'Webhooks',
+    'audit-logs': 'Audit Logs',
+    'server-tenants': 'Tenants Directory',
+    'server-logs': 'Server Logs',
+    'server-config': 'Server Config',
+    account: 'Account',
+    about: 'About',
+    'hardware-details': 'Overview',
+    'device-services': 'Services',
+    'device-files': 'Files',
+    'device-software': 'Software',
+    'device-processes': 'Processes',
+    'device-registry': 'Registry',
+    'device-events': 'Events',
+    'device-tasks': 'Tasks',
+    'device-health': 'Health',
+    'device-security': 'Security',
+    'device-network': 'Network',
+    'device-logs': 'Logs',
+  };
+
+  const applyDocumentBranding = (product: string, iconDataUrl: string | null) => {
+    const cleanName = (product || '').trim() || 'Zepwire';
+    const iconHref = iconDataUrl || '/ZepwireIcon.png';
+    let favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!favicon && document.head) {
+      favicon = document.createElement('link');
+      favicon.rel = 'icon';
+      document.head.appendChild(favicon);
+    }
+    if (favicon) {
+      favicon.type = 'image/png';
+      favicon.href = iconHref;
+    }
+    document.title = cleanName;
+  };
+
+  useEffect(() => {
+    const brand = (orgBranding.product || '').trim() || 'Zepwire';
+    if (!loggedInUser) {
+      if (urlHash.startsWith('#/remote')) {
+        document.title = `Remote Control · ${brand}`;
+      } else if (urlHash.startsWith('#/get-support/')) {
+        document.title = `Support · ${brand}`;
+      } else if (urlHash === '#/self-service') {
+        document.title = `Self Service · ${brand}`;
+      } else if (urlHash === '#/privacy-policy') {
+        document.title = `Privacy Policy · ${brand}`;
+      } else if (urlHash.startsWith('#/confirm-email')) {
+        document.title = `Confirm Email · ${brand}`;
+      } else if (urlHash.startsWith('#/invite/')) {
+        document.title = `Accept Invite · ${brand}`;
+      } else {
+        document.title = `Sign in · ${brand}`;
+      }
+      return;
+    }
+
+    const isDeviceTab = currentTab === 'hardware-details' || currentTab.startsWith('device-');
+    if (isDeviceTab) {
+      const activeAsset = assets.find(a => a.id === selectedAssetId);
+      const deviceLabel = activeAsset?.hostname || activeAsset?.brandModel || activeAsset?.id;
+      const section = TAB_TITLES[currentTab];
+      if (deviceLabel && currentTab === 'hardware-details') {
+        document.title = `${deviceLabel} · ${brand}`;
+      } else if (deviceLabel && section) {
+        document.title = `${section} · ${deviceLabel} · ${brand}`;
+      } else {
+        document.title = section ? `${section} · ${brand}` : brand;
+      }
+      return;
+    }
+
+    const pageTitle = TAB_TITLES[currentTab];
+    document.title = pageTitle ? `${pageTitle} · ${brand}` : brand;
+  }, [loggedInUser, currentTab, orgBranding.product, selectedAssetId, assets, urlHash]);
+
+  useEffect(() => {
+    const targetOrg = activeOrgId || loggedInUser?.organizationId || '';
+    if (!loggedInUser || !targetOrg) {
+      setOrgBranding({ product: 'Zepwire', iconDataUrl: null });
+      applyDocumentBranding('Zepwire', null);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchBranding = async () => {
+      try {
+        const data = await api.getBranding(targetOrg);
+        if (cancelled) return;
+        const nextProduct = (data?.product || 'Zepwire').trim() || 'Zepwire';
+        const nextIcon = data?.icon ? `data:image/png;base64,${data.icon}` : null;
+        setOrgBranding({ product: nextProduct, iconDataUrl: nextIcon });
+        applyDocumentBranding(nextProduct, nextIcon);
+      } catch {
+        if (cancelled) return;
+        setOrgBranding({ product: 'Zepwire', iconDataUrl: null });
+        applyDocumentBranding('Zepwire', null);
+      }
+    };
+
+    fetchBranding();
+
+    const handleBrandingUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<{ orgId?: string }>;
+      if (!customEvent.detail?.orgId || customEvent.detail.orgId === targetOrg) {
+        fetchBranding();
+      }
+    };
+    window.addEventListener('zepwire_branding_updated', handleBrandingUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('zepwire_branding_updated', handleBrandingUpdated);
+    };
+  }, [loggedInUser, activeOrgId]);
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -243,33 +332,49 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  // Sync session check on mount
+  // Cross-tab logout/expiry synchronization
+  useEffect(() => {
+    return api.onAuthEvent((event) => {
+      if (event === 'logout') {
+        setLoggedInUser(null);
+        setAllowedTabs(['dashboard', 'account', 'about']);
+        setIsPermissionsLoaded(false);
+      }
+    });
+  }, []);
+
+  // Sync session check on mount (authoritative HttpOnly cookie via /api/Login/Me)
   useEffect(() => {
     async function checkAuth() {
-      const token = localStorage.getItem('at_auth_token');
-      if (token) {
-        try {
-          const [user, cfg] = await Promise.all([
-            api.getMe(),
-            api.getRolePermissions().catch(() => null),
-          ]);
-          setLoggedInUser(user);
-          if (!user.isMspAccount) {
-            localStorage.removeItem('activeOrgId');
-            setActiveOrgId(user.organizationId);
-          }
-          setPermissionsConfig(cfg);
-          const resolvedSet = resolvePermissions(user.role, !!user.isServerAdmin, cfg);
-          setAllowedTabs(deriveAllowedTabs(resolvedSet));
-          setIsPermissionsLoaded(true);
-        } catch (err) {
-          await api.logout();
-          setLoggedInUser(null);
-          setAllowedTabs(['dashboard', 'account', 'about']);
-          setIsPermissionsLoaded(true);
+      // Remove legacy/unused localStorage keys on boot
+      localStorage.removeItem('privacy_accepted');
+      localStorage.removeItem('zep_asset_categories');
+      localStorage.removeItem('session_login_time');
+      try {
+        const [user, cfg] = await Promise.all([
+          api.getMe(),
+          api.getRolePermissions().catch(() => null),
+        ]);
+        localStorage.setItem('at_auth_token', 'zepwire_cookie_active');
+        setLoggedInUser(user);
+        if (user.themeId) {
+          applyTheme(user.themeId);
+          setActiveThemeId(user.themeId);
         }
-      } else {
+        api.trackSessionActivity();
+        api.scheduleSilentSessionRefresh();
+        if (!user.isMspAccount) {
+          localStorage.removeItem('activeOrgId');
+          setActiveOrgId(user.organizationId);
+        }
+        setPermissionsConfig(cfg);
+        const resolvedSet = resolvePermissions(user.role, !!user.isServerAdmin, cfg);
+        setAllowedTabs(deriveAllowedTabs(resolvedSet));
+        setIsPermissionsLoaded(true);
+      } catch {
+        await api.logout({ broadcast: false });
         setLoggedInUser(null);
+        setAllowedTabs(['dashboard', 'account', 'about']);
         setIsPermissionsLoaded(true);
       }
       setIsLoading(false);
@@ -472,10 +577,24 @@ export default function App() {
   // State Mutator Handlers
   // ----------------------------------------------------
 
+  const handleThemeChange = (id: string) => {
+    applyTheme(id);
+    setActiveThemeId(id);
+    if (loggedInUser) {
+      api.updateUserOptions({ themeId: id }).catch(() => {
+        // non-fatal: local theme remains applied
+      });
+    }
+  };
+
   const handleLoginSuccess = async (user: AdminUser) => {
     if (user.organizationId) {
       localStorage.setItem('activeOrgId', user.organizationId);
       setActiveOrgId(user.organizationId);
+    }
+    if (user.themeId) {
+      applyTheme(user.themeId);
+      setActiveThemeId(user.themeId);
     }
     setLoggedInUser(user);
     setCurrentTab('dashboard');
@@ -928,7 +1047,7 @@ export default function App() {
           <SettingsView 
             loggedInUser={loggedInUser}
             activeThemeId={activeThemeId}
-            onThemeChange={(id) => { applyTheme(id); setActiveThemeId(id); }}
+            onThemeChange={handleThemeChange}
           />
         );
       case 'downloads':
@@ -1072,7 +1191,7 @@ export default function App() {
           {/* Content Skeleton */}
           <main className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:pt-6">
             <div className="max-w-[1600px] mx-auto w-full">
-              <TabLoadingFallback />
+              <TabLoadingFallback tab={currentTab} />
             </div>
           </main>
         </div>
@@ -1106,6 +1225,7 @@ export default function App() {
       {/* Sidebar navigation viewport */}
       <Sidebar 
         currentTab={currentTab} 
+        branding={orgBranding}
         onTabChange={(tab) => {
           setCurrentTab(tab);
           if (tab !== 'user-management') {
@@ -1141,7 +1261,7 @@ export default function App() {
               loggedInUser={loggedInUser}
               onRefreshAllData={refreshData}
               activeThemeId={activeThemeId}
-              onThemeChange={(id) => { applyTheme(id); setActiveThemeId(id); }}
+              onThemeChange={handleThemeChange}
               onLogout={handleLogout}
             />
           </div>
@@ -1160,7 +1280,7 @@ export default function App() {
         >
           <div className="max-w-[1600px] mx-auto w-full">
             <ErrorBoundary section="Main View">
-              <Suspense fallback={<TabLoadingFallback />}>
+              <Suspense fallback={<TabLoadingFallback tab={currentTab} />}>
                 {renderTabContent()}
               </Suspense>
             </ErrorBoundary>

@@ -6,6 +6,7 @@
 /* eslint-disable react-hooks/purity */
  
 
+import { PageSkeleton } from './PageSkeleton';
 import React, { useState, useEffect } from 'react';
 import { Play, CheckCircle, Search, RefreshCw, AlertTriangle, Clock, ChevronRight, ChevronLeft, ArrowLeft, Laptop } from 'lucide-react';
 import { api } from '../lib/api';
@@ -255,7 +256,7 @@ export default function PatchManagementView({ assets }: PatchManagementViewProps
   // Selected device detailed patches
   const selectedDeviceDetail = devicesWithPatches.find(d => d.deviceId === focusedDeviceId);
 
- if (loading) return <div className="p-8" style={{ color: 'var(--text-primary)' }}>Loading...</div>;
+ if (loading) return <PageSkeleton tab="patching" />;
 
   // Render Inside Laptop Detail View
   if (focusedDeviceId && selectedDeviceDetail) {

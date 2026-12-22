@@ -101,7 +101,9 @@ export default function BrandingView({
         const reader = new FileReader();
         reader.onload = (e) => setCurrentIcon(e.target?.result as string);
         reader.readAsDataURL(newIconFile);
+        setNewIconFile(null);
       }
+      window.dispatchEvent(new CustomEvent('zepwire_branding_updated', { detail: { orgId: activeOrgId } }));
     } catch (err) {
       setMessage({ text: "Failed to save branding.", type: 'error' });
     }
@@ -124,6 +126,7 @@ export default function BrandingView({
       setMessage({ text: "Branding reset to defaults.", type: 'success' });
       if (fileInputRef.current) fileInputRef.current.value = "";
       setNewIconFile(null);
+      window.dispatchEvent(new CustomEvent('zepwire_branding_updated', { detail: { orgId: activeOrgId } }));
     } catch (err) {
       setMessage({ text: "Failed to reset branding.", type: 'error' });
     }

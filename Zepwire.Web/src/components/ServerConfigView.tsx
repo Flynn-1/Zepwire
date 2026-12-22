@@ -3,6 +3,7 @@
 /* eslint-disable react-hooks/immutability */
 /* eslint-disable @typescript-eslint/no-unused-vars */
 
+import { PageSkeleton, getSavedSubTab, saveSubTab } from './PageSkeleton';
 import { useState, useEffect } from 'react';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
@@ -20,7 +21,14 @@ export default function ServerConfigView({
 }: {
   initialSubTab?: ServerConfigSubTab;
 }) {
-  const [activeSubTab, setActiveSubTab] = useState<ServerConfigSubTab>(initialSubTab);
+  const [activeSubTab, setActiveSubTab] = useState<ServerConfigSubTab>(() => {
+    const saved = getSavedSubTab('server-config') as ServerConfigSubTab | undefined;
+    return saved || initialSubTab;
+  });
+
+  useEffect(() => {
+    saveSubTab('server-config', activeSubTab);
+  }, [activeSubTab]);
   const [config, setConfig] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -297,11 +305,7 @@ export default function ServerConfigView({
     (config?.trustedCorsOrigins?.length || 0);
 
   if (loading) {
-    return (
- <div className="p-8 text-center font-sans text-[var(--text-muted)]">
-        Loading server configuration...
-      </div>
-    );
+    return <PageSkeleton tab="server-config" subTab={activeSubTab} />;
   }
   if (!config) return null;
 

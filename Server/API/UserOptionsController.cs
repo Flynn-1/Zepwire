@@ -20,6 +20,12 @@ public class UserOptionsController : ControllerBase
         _userManager = userManager;
     }
 
+    private static readonly HashSet<string> AllowedThemeIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "light", "dark", "paper", "carbon", "terminal", "lights-out",
+        "sunrise", "eclipse", "cloud", "charcoal", "obsidian", "neon"
+    };
+
     public class UserOptionsDto
     {
         public string? DisplayName { get; set; }
@@ -29,6 +35,7 @@ public class UserOptionsController : ControllerBase
         public string? CommandModeShortcutWinPS { get; set; }
         public string? CommandModeShortcutCMD { get; set; }
         public string? CommandModeShortcutBash { get; set; }
+        public string? ThemeId { get; set; }
     }
 
     [HttpGet]
@@ -55,7 +62,8 @@ public class UserOptionsController : ControllerBase
             CommandModeShortcutPSCore = opts.CommandModeShortcutPSCore ?? "/Core",
             CommandModeShortcutWinPS = opts.CommandModeShortcutWinPS ?? "/winps",
             CommandModeShortcutCMD = opts.CommandModeShortcutCMD ?? "/cmd",
-            CommandModeShortcutBash = opts.CommandModeShortcutBash ?? "/bash"
+            CommandModeShortcutBash = opts.CommandModeShortcutBash ?? "/bash",
+            ThemeId = opts.ThemeId
         });
     }
 
@@ -90,8 +98,17 @@ public class UserOptionsController : ControllerBase
         if (!string.IsNullOrWhiteSpace(dto.CommandModeShortcutWinPS)) user.UserOptions.CommandModeShortcutWinPS = dto.CommandModeShortcutWinPS;
         if (!string.IsNullOrWhiteSpace(dto.CommandModeShortcutCMD)) user.UserOptions.CommandModeShortcutCMD = dto.CommandModeShortcutCMD;
         if (!string.IsNullOrWhiteSpace(dto.CommandModeShortcutBash)) user.UserOptions.CommandModeShortcutBash = dto.CommandModeShortcutBash;
+        if (!string.IsNullOrWhiteSpace(dto.ThemeId))
+        {
+            var normalizedTheme = dto.ThemeId.Trim().ToLowerInvariant();
+            if (!AllowedThemeIds.Contains(normalizedTheme))
+            {
+                return BadRequest($"Unsupported theme ID: {dto.ThemeId}");
+            }
+            user.UserOptions.ThemeId = normalizedTheme;
+        }
 
         await dbContext.SaveChangesAsync();
-        return Ok(new { success = true });
+        return Ok(new { success = true, themeId = user.UserOptions.ThemeId });
     }
 }

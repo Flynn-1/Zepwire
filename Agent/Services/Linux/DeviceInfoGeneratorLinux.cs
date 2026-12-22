@@ -87,6 +87,56 @@ public class DeviceInfoGeneratorLinux : DeviceInfoGeneratorBase, IDeviceInformat
 
                 device.BiosVersion = System.IO.File.Exists("/sys/class/dmi/id/bios_version") ? System.IO.File.ReadAllText("/sys/class/dmi/id/bios_version").Trim() : "";
                 device.BiosReleaseDate = System.IO.File.Exists("/sys/class/dmi/id/bios_date") ? System.IO.File.ReadAllText("/sys/class/dmi/id/bios_date").Trim() : "";
+                if (string.IsNullOrWhiteSpace(device.BiosVersion))
+                {
+                    try
+                    {
+                        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = "dmidecode",
+                            Arguments = "-s bios-version",
+                            RedirectStandardOutput = true,
+                            RedirectStandardError = true,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        if (p != null)
+                        {
+                            var outStr = p.StandardOutput.ReadToEnd().Trim();
+                            p.WaitForExit(3000);
+                            if (p.ExitCode == 0 && !string.IsNullOrWhiteSpace(outStr))
+                            {
+                                device.BiosVersion = outStr.Split('\n').FirstOrDefault()?.Trim() ?? "";
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                if (string.IsNullOrWhiteSpace(device.BiosReleaseDate))
+                {
+                    try
+                    {
+                        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = "dmidecode",
+                            Arguments = "-s bios-release-date",
+                            RedirectStandardOutput = true,
+                            RedirectStandardError = true,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        if (p != null)
+                        {
+                            var outStr = p.StandardOutput.ReadToEnd().Trim();
+                            p.WaitForExit(3000);
+                            if (p.ExitCode == 0 && !string.IsNullOrWhiteSpace(outStr))
+                            {
+                                device.BiosReleaseDate = outStr.Split('\n').FirstOrDefault()?.Trim() ?? "";
+                            }
+                        }
+                    }
+                    catch { }
+                }
 
                 if (System.IO.File.Exists("/proc/cpuinfo"))
                 {

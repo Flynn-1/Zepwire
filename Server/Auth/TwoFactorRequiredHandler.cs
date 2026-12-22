@@ -12,7 +12,16 @@ public class TwoFactorRequiredHandler(
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, TwoFactorRequiredRequirement requirement)
     {
         var path = _contextAccessor.HttpContext?.Request.Path ?? "";
-        if (path.StartsWithSegments("/Account/Manage"))
+        if (path.StartsWithSegments("/Account/Manage") ||
+            path.StartsWithSegments("/api/Login/TwoFactorSetup") ||
+            path.StartsWithSegments("/api/Login/TwoFactorEnable") ||
+            path.StartsWithSegments("/api/Login/TwoFactorMethods") ||
+            path.StartsWithSegments("/api/Login/SendEmailTwoFactorCode") ||
+            path.StartsWithSegments("/api/Login/VerifyEmailTwoFactor") ||
+            path.StartsWithSegments("/api/Login/PasskeyRegisterOptions") ||
+            path.StartsWithSegments("/api/Login/PasskeyRegisterComplete") ||
+            path.StartsWithSegments("/api/Login/Me") ||
+            path.StartsWithSegments("/api/Login/Logout"))
         {
             context.Succeed(requirement);
             return;
@@ -34,8 +43,8 @@ public class TwoFactorRequiredHandler(
 
             if (!require2Fa && !string.IsNullOrEmpty(userResult.Value.OrganizationID))
             {
-                var orgConfig = await _dataService.GetOrganizationConfig(userResult.Value.OrganizationID);
-                require2Fa = orgConfig.Require2FA;
+                var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(userResult.Value.OrganizationID, userResult.Value.Id);
+                require2Fa = effectivePolicy.Require2FA;
             }
 
             if (require2Fa && !userResult.Value.TwoFactorEnabled)

@@ -308,7 +308,8 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.HttpOnly = true;
     options.Cookie.Name = "ZepwireAuthSession";
     options.SlidingExpiration = true;
-    options.ExpireTimeSpan = TimeSpan.FromHours(24) + TimeSpan.FromMinutes(Random.Shared.Next(-30, 30));
+    // OWASP hybrid session: 30-minute server-enforced idle timeout + 8-hour absolute max lifetime.
+    options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
 
     // In development (HTTP), use SameAsRequest so cookies are not blocked.
     options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
@@ -317,8 +318,39 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.SameSite = builder.Environment.IsDevelopment()
         ? SameSiteMode.Lax
         : SameSiteMode.Strict;
+    options.Events.OnSigningIn = context =>
+    {
+        if (!context.Properties.Items.ContainsKey("login_utc"))
+        {
+            context.Properties.Items["login_utc"] = DateTimeOffset.UtcNow.ToString("O");
+        }
+        return System.Threading.Tasks.Task.CompletedTask;
+    };
     options.Events.OnValidatePrincipal = context =>
     {
+        // Enforce server-side absolute max session lifetime (8 hours from original sign-in).
+        var maxLifetime = TimeSpan.FromHours(8);
+        if (context.Properties.Items.TryGetValue("login_utc", out var loginUtcStr) &&
+            DateTimeOffset.TryParse(loginUtcStr, out var loginUtc))
+        {
+            if (DateTimeOffset.UtcNow - loginUtc >= maxLifetime)
+            {
+                context.RejectPrincipal();
+                return System.Threading.Tasks.Task.CompletedTask;
+            }
+        }
+        else if (context.Properties.IssuedUtc.HasValue)
+        {
+            // Seed login_utc for pre-existing cookies issued before this update.
+            if (DateTimeOffset.UtcNow - context.Properties.IssuedUtc.Value >= maxLifetime)
+            {
+                context.RejectPrincipal();
+                return System.Threading.Tasks.Task.CompletedTask;
+            }
+            context.Properties.Items["login_utc"] = context.Properties.IssuedUtc.Value.ToString("O");
+            context.ShouldRenew = true;
+        }
+
         var revocation = context.HttpContext.RequestServices.GetService<ISessionRevocationService>();
         if (revocation != null && context.Principal != null)
         {

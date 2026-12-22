@@ -556,6 +556,23 @@ public class LoginController : ControllerBase
                     ? userResult.Value.UserOptions!.DisplayName
                     : (!string.IsNullOrWhiteSpace(fullName) ? fullName : userResult.Value.Email);
 
+                DateTimeOffset? absoluteExpiresAt = null;
+                var authResult = await Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions.AuthenticateAsync(
+                    HttpContext,
+                    Microsoft.AspNetCore.Identity.IdentityConstants.ApplicationScheme);
+                if (authResult?.Succeeded == true && authResult.Properties != null)
+                {
+                    if (authResult.Properties.Items.TryGetValue("login_utc", out var loginUtcStr) &&
+                        DateTimeOffset.TryParse(loginUtcStr, out var loginUtc))
+                    {
+                        absoluteExpiresAt = loginUtc.AddHours(8);
+                    }
+                    else if (authResult.Properties.IssuedUtc.HasValue)
+                    {
+                        absoluteExpiresAt = authResult.Properties.IssuedUtc.Value.AddHours(8);
+                    }
+                }
+
                 return Ok(new
                 {
                     Id = userResult.Value.Id,
@@ -569,7 +586,14 @@ public class LoginController : ControllerBase
                     Role = role,
                     AllowedTabs = allowedTabs,
                     AllowedPermissions = allowedPermissions,
-                    MessageOfTheDay = settings.MessageOfTheDay ?? string.Empty
+                    MessageOfTheDay = settings.MessageOfTheDay ?? string.Empty,
+                    ThemeId = userResult.Value.UserOptions?.ThemeId,
+                    Session = new
+                    {
+                        IdleTimeoutSeconds = 1800,
+                        AbsoluteExpiresAt = absoluteExpiresAt,
+                        ServerTime = DateTimeOffset.UtcNow
+                    }
                 });
             }
         }
@@ -1458,16 +1482,11 @@ public class LoginController : ControllerBase
             var user = await _signInManager.UserManager.FindByNameAsync(HttpContext.User.Identity.Name!);
             if (user == null) return NotFound();
 
-            var settings = await _dataService.GetSettings();
-            var require2Fa = settings.Require2FA;
-            if (!require2Fa && !string.IsNullOrWhiteSpace(user.OrganizationID))
+            var prefs = await _dataService.GetUserAuthPreferences(user.Id);
+            var hasOtherMethod = prefs.EmailTwoFactorEnabled || prefs.Passkeys.Count > 0;
+            if (!hasOtherMethod && await IsAnyTwoFactorRequiredAsync(user))
             {
-                var orgConfig = await _dataService.GetOrganizationConfig(user.OrganizationID);
-                require2Fa = orgConfig.Require2FA;
-            }
-            if (require2Fa)
-            {
-                return BadRequest("Two-factor authentication is required by security policy and cannot be disabled.");
+                return BadRequest("Two-factor authentication is required by security policy. Enroll another method before disabling Authenticator App 2FA.");
             }
 
             var verified = false;
@@ -1491,10 +1510,14 @@ public class LoginController : ControllerBase
                     : "Current password or valid authenticator verification code is required to disable two-factor authentication.");
             }
 
-            await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, false);
-            await _signInManager.UserManager.ResetAuthenticatorKeyAsync(user);
-            await LogAuthActivityAsync(user, "Disabled two-factor authentication.", "Success");
-            await SendTwoFactorSecurityAlertAsync(user, "Two-factor authentication was disabled on your Zepwire account.");
+            await _signInManager.UserManager.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "AuthenticatorKey");
+            if (!hasOtherMethod)
+            {
+                await _signInManager.UserManager.RemoveAuthenticationTokenAsync(user, "[AspNetUserStore]", "RecoveryCodes");
+                await _signInManager.UserManager.SetTwoFactorEnabledAsync(user, false);
+            }
+            await LogAuthActivityAsync(user, "Disabled Authenticator App (TOTP) two-factor authentication.", "Success");
+            await SendTwoFactorSecurityAlertAsync(user, "Authenticator App (TOTP) two-factor authentication was disabled on your Zepwire account.");
             return Ok(new { Success = true });
         }
         return Unauthorized();

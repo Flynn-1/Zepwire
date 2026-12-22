@@ -1,10 +1,18 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Zepwire.Server.Data;
+using Zepwire.Shared.Entities;
 
 namespace Zepwire.Server.Auth;
 
@@ -32,15 +40,23 @@ public class SessionRevocationService : BackgroundService, ISessionRevocationSer
 {
     private const string ChannelName = "zepwire:session:revocation";
     private const string UserRevokePrefix = "user_cutoff:";
+    private static readonly Guid DbCutoffsRecordKey = new(
+        SHA256.HashData(Encoding.UTF8.GetBytes("Zepwire:SessionRevokeCutoffs:v1"))[..16]);
+    private readonly SemaphoreSlim _dbPersistLock = new(1, 1);
     private readonly ConcurrentDictionary<string, DateTime> _revokedSessions = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _userRevocationCutoffs = new();
     private readonly IConnectionMultiplexer? _redis;
+    private readonly IAppDbFactory? _dbFactory;
     private readonly ILogger<SessionRevocationService> _logger;
 
-    public SessionRevocationService(ILogger<SessionRevocationService> logger, IConnectionMultiplexer? redis = null)
+    public SessionRevocationService(
+        ILogger<SessionRevocationService> logger,
+        IConnectionMultiplexer? redis = null,
+        IAppDbFactory? dbFactory = null)
     {
         _logger = logger;
         _redis = redis;
+        _dbFactory = dbFactory;
     }
 
     public bool IsRevoked(string sessionId)
@@ -101,6 +117,44 @@ public class SessionRevocationService : BackgroundService, ISessionRevocationSer
         var now = DateTimeOffset.UtcNow;
         _userRevocationCutoffs[userId] = now;
 
+        if (_dbFactory != null)
+        {
+            await _dbPersistLock.WaitAsync();
+            try
+            {
+                using var db = _dbFactory.GetContext();
+                var minValidMs = DateTimeOffset.UtcNow.AddHours(-25).ToUnixTimeMilliseconds();
+                var map = new Dictionary<string, long>();
+                foreach (var kv in _userRevocationCutoffs)
+                {
+                    var ms = kv.Value.ToUnixTimeMilliseconds();
+                    if (ms >= minValidMs)
+                    {
+                        map[kv.Key] = ms;
+                    }
+                }
+                var json = JsonSerializer.Serialize(map);
+                var record = await db.KeyValueRecords.FindAsync(DbCutoffsRecordKey);
+                if (record == null)
+                {
+                    await db.KeyValueRecords.AddAsync(new KeyValueRecord { Key = DbCutoffsRecordKey, Value = json });
+                }
+                else
+                {
+                    record.Value = json;
+                }
+                await db.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to persist session revocation cutoff for user {UserId}", userId);
+            }
+            finally
+            {
+                _dbPersistLock.Release();
+            }
+        }
+
         if (_redis != null && _redis.IsConnected)
         {
             try
@@ -119,6 +173,40 @@ public class SessionRevocationService : BackgroundService, ISessionRevocationSer
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (_dbFactory != null)
+        {
+            try
+            {
+                using var db = _dbFactory.GetContext();
+                var minValidMs = DateTimeOffset.UtcNow.AddHours(-25).ToUnixTimeMilliseconds();
+                var record = await db.KeyValueRecords.FindAsync([DbCutoffsRecordKey], stoppingToken);
+                if (record != null && !string.IsNullOrWhiteSpace(record.Value))
+                {
+                    var map = JsonSerializer.Deserialize<Dictionary<string, long>>(record.Value);
+                    var loaded = 0;
+                    if (map != null)
+                    {
+                        foreach (var kv in map)
+                        {
+                            if (kv.Value >= minValidMs)
+                            {
+                                _userRevocationCutoffs[kv.Key] = DateTimeOffset.FromUnixTimeMilliseconds(kv.Value);
+                                loaded++;
+                            }
+                        }
+                    }
+                    if (loaded > 0)
+                    {
+                        _logger.LogInformation("Loaded {Count} persisted session revocation cutoffs from database.", loaded);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to load persisted session revocation cutoffs from database.");
+            }
+        }
+
         if (_redis == null || !_redis.IsConnected)
         {
             _logger.LogInformation("Redis not connected. Session revocation service running in local single-node mode.");

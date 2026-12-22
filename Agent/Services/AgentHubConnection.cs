@@ -139,27 +139,10 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
                 _connectionInfo = _configService.GetConnectionInfo();
 
-                if (string.IsNullOrWhiteSpace(_connectionInfo.OrganizationID))
-                {
-                    _logger.LogError("Organization ID is not set.  Please set it in the config file.");
-                    continue;
-                }
-
-                if (string.IsNullOrWhiteSpace(_connectionInfo.DeviceID))
-                {
-                    _logger.LogError("Device ID is not set.  Please set it in the config file.");
-                    continue;
-                }
-
                 if (string.IsNullOrWhiteSpace(_connectionInfo.Host))
                 {
                     _logger.LogError("Host (server URL) is not set.  Please set it in the config file.");
                     continue;
-                }
-
-                if (_hubConnection is not null)
-                {
-                    await _hubConnection.DisposeAsync();
                 }
 
                 var host = _connectionInfo.Host.Trim().TrimEnd('/');
@@ -173,10 +156,6 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     }
 
 #if !DEBUG
-                    // F-02: the agent channel carries the device verification token
-                    // and full command traffic. In Release builds, refuse plaintext
-                    // HTTP to any non-loopback host. Loopback remains allowed for
-                    // local development/evaluation installs.
                     if (hostUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
                         !hostUri.IsLoopback)
                     {
@@ -187,6 +166,33 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                         continue;
                     }
 #endif
+                }
+
+                if (!string.IsNullOrWhiteSpace(_connectionInfo.EnrollmentToken) &&
+                    string.IsNullOrWhiteSpace(_connectionInfo.ServerVerificationToken))
+                {
+                    var enrolled = await TryEnrollWithTokenAsync(host);
+                    if (!enrolled)
+                    {
+                        continue;
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(_connectionInfo.OrganizationID))
+                {
+                    _logger.LogError("Organization ID is not set.  Please set it in the config file.");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(_connectionInfo.DeviceID))
+                {
+                    _logger.LogError("Device ID is not set.  Please set it in the config file.");
+                    continue;
+                }
+
+                if (_hubConnection is not null)
+                {
+                    await _hubConnection.DisposeAsync();
                 }
 
                 _isServerVerified = false;
@@ -266,6 +272,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 PersistPendingMigrationIfVerified();
 
                 await SyncP2PConfigAsync();
+                _ = Task.Run(BrandingUpdated);
 
                 if (await CheckForServerMigration())
                 {
@@ -723,12 +730,43 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         return Task.CompletedTask;
     }
 
+    private static string GetBrandingDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Zepwire", "Branding");
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            return "/Library/Application Support/Zepwire/Branding";
+        }
+        return "/usr/share/zepwire/branding";
+    }
+
+    private static byte[] WrapPngAsIco(byte[] pngBytes)
+    {
+        using var ms = new MemoryStream();
+        using var bw = new BinaryWriter(ms);
+        bw.Write((ushort)0);
+        bw.Write((ushort)1);
+        bw.Write((ushort)1);
+        bw.Write((byte)0);
+        bw.Write((byte)0);
+        bw.Write((byte)0);
+        bw.Write((byte)0);
+        bw.Write((ushort)1);
+        bw.Write((ushort)32);
+        bw.Write((uint)pngBytes.Length);
+        bw.Write((uint)22);
+        bw.Write(pngBytes);
+        bw.Flush();
+        return ms.ToArray();
+    }
+
     public async Task BrandingUpdated()
     {
         try
         {
-            if (!OperatingSystem.IsMacOS()) return;
-
             var connInfo = _configService.GetConnectionInfo();
             if (string.IsNullOrWhiteSpace(connInfo?.Host)) return;
 
@@ -738,126 +776,283 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 : $"{baseUrl}/api/Branding/{Uri.EscapeDataString(connInfo.OrganizationID)}";
 
             using var handler = new HttpClientHandler();
+#if DEBUG
+            handler.ServerCertificateCustomValidationCallback = (sender, cert, chain, errors) => true;
+#endif
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
             var json = await http.GetStringAsync(url);
             var branding = System.Text.Json.JsonSerializer.Deserialize<Zepwire.Shared.Entities.BrandingInfo>(
                 json,
                 new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (branding?.Icon is { Length: > 0 })
+
+            var productName = string.IsNullOrWhiteSpace(branding?.Product) ? "Zepwire" : branding.Product.Trim();
+            var iconBytes = branding?.Icon ?? Array.Empty<byte>();
+            var hashInput = new List<byte>(Encoding.UTF8.GetBytes(productName));
+            hashInput.Add((byte)0);
+            hashInput.AddRange(iconBytes);
+            var currentHash = Convert.ToHexString(SHA256.HashData(hashInput.ToArray())).ToLowerInvariant();
+
+            var brandDir = GetBrandingDirectory();
+            Directory.CreateDirectory(brandDir);
+            var hashPath = Path.Combine(brandDir, "brand.sha256");
+            if (File.Exists(hashPath))
             {
-                var tmpPng = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.png";
-                var tmpIconset = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.iconset";
-                var tmpIcns = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.icns";
-
-                try
+                var previousHash = (await File.ReadAllTextAsync(hashPath)).Trim();
+                if (string.Equals(previousHash, currentHash, StringComparison.OrdinalIgnoreCase))
                 {
-                    await File.WriteAllBytesAsync(tmpPng, branding.Icon);
-                    Directory.CreateDirectory(tmpIconset);
+                    return;
+                }
+            }
 
-                    var sizes = new (int px, string name)[]
-                    {
-                        (16, "icon_16x16.png"),
-                        (32, "icon_16x16@2x.png"),
-                        (32, "icon_32x32.png"),
-                        (64, "icon_32x32@2x.png"),
-                        (128, "icon_128x128.png"),
-                        (256, "icon_128x128@2x.png"),
-                        (256, "icon_256x256.png"),
-                        (512, "icon_256x256@2x.png"),
-                        (512, "icon_512x512.png"),
-                        (1024, "icon_512x512@2x.png"),
-                    };
+            var pngPath = Path.Combine(brandDir, "brand-icon.png");
+            var icoPath = Path.Combine(brandDir, "brand-icon.ico");
+            var metaPath = Path.Combine(brandDir, "brand.json");
+            await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(new { product = productName }));
 
-                    foreach (var (px, name) in sizes)
-                    {
-                        var outPath = Path.Combine(tmpIconset, name);
-                        using var sips = Process.Start(new ProcessStartInfo
-                        {
-                            FileName = "/usr/bin/sips",
-                            Arguments = $"-z {px} {px} \"{tmpPng}\" --out \"{outPath}\"",
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        });
-                        if (sips != null) await sips.WaitForExitAsync();
-                    }
+            if (iconBytes.Length > 0)
+            {
+                await File.WriteAllBytesAsync(pngPath, iconBytes);
+            }
+            else
+            {
+                try { if (File.Exists(pngPath)) File.Delete(pngPath); } catch { }
+                try { if (File.Exists(icoPath)) File.Delete(icoPath); } catch { }
+            }
 
-                    using var iconutil = Process.Start(new ProcessStartInfo
+            if (OperatingSystem.IsMacOS())
+            {
+                await ApplyMacOsBrandingAsync(iconBytes);
+            }
+            else if (OperatingSystem.IsWindows())
+            {
+                await ApplyWindowsBrandingAsync(iconBytes, icoPath);
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                await ApplyLinuxBrandingAsync(iconBytes, productName);
+            }
+
+            await File.WriteAllTextAsync(hashPath, currentHash);
+            _logger.LogInformation("Applied OTA branding update for product {Product} (hasIcon={HasIcon}).", productName, iconBytes.Length > 0);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to apply OTA branding update.");
+        }
+    }
+
+    private async Task ApplyMacOsBrandingAsync(byte[] iconBytes)
+    {
+        if (iconBytes.Length > 0)
+        {
+            var tmpPng = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.png";
+            var tmpIconset = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.iconset";
+            var tmpIcns = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.icns";
+
+            try
+            {
+                await File.WriteAllBytesAsync(tmpPng, iconBytes);
+                Directory.CreateDirectory(tmpIconset);
+
+                var sizes = new (int px, string name)[]
+                {
+                    (16, "icon_16x16.png"),
+                    (32, "icon_16x16@2x.png"),
+                    (32, "icon_32x32.png"),
+                    (64, "icon_32x32@2x.png"),
+                    (128, "icon_128x128.png"),
+                    (256, "icon_128x128@2x.png"),
+                    (256, "icon_256x256.png"),
+                    (512, "icon_256x256@2x.png"),
+                    (512, "icon_512x512.png"),
+                    (1024, "icon_512x512@2x.png"),
+                };
+
+                foreach (var (px, name) in sizes)
+                {
+                    var outPath = Path.Combine(tmpIconset, name);
+                    using var sips = Process.Start(new ProcessStartInfo
                     {
-                        FileName = "/usr/bin/iconutil",
-                        Arguments = $"-c icns \"{tmpIconset}\" -o \"{tmpIcns}\"",
+                        FileName = "/usr/bin/sips",
+                        Arguments = $"-z {px} {px} \"{tmpPng}\" --out \"{outPath}\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
                         UseShellExecute = false,
                         CreateNoWindow = true
                     });
-                    if (iconutil != null) await iconutil.WaitForExitAsync();
-
-                    if (File.Exists(tmpIcns))
-                    {
-                        var appBundles = new[]
-                        {
-                            "/Applications/Zepwire Agent.app",
-                            "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app"
-                        };
-
-                        foreach (var appPath in appBundles)
-                        {
-                            if (!Directory.Exists(appPath)) continue;
-                            var resDir = Path.Combine(appPath, "Contents", "Resources");
-                            Directory.CreateDirectory(resDir);
-                            var destIcns = Path.Combine(resDir, "AppIcon.icns");
-                            File.Copy(tmpIcns, destIcns, overwrite: true);
-
-                            using var touch = Process.Start(new ProcessStartInfo
-                            {
-                                FileName = "/usr/bin/touch",
-                                Arguments = $"\"{appPath}\"",
-                                UseShellExecute = false,
-                                CreateNoWindow = true
-                            });
-                            if (touch != null) await touch.WaitForExitAsync();
-
-                            using var lsreg = Process.Start(new ProcessStartInfo
-                            {
-                                FileName = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
-                                Arguments = $"-f \"{appPath}\"",
-                                UseShellExecute = false,
-                                CreateNoWindow = true
-                            });
-                            if (lsreg != null) await lsreg.WaitForExitAsync();
-                        }
-                    }
+                    if (sips != null) await sips.WaitForExitAsync();
                 }
-                finally
-                {
-                    try { if (File.Exists(tmpPng)) File.Delete(tmpPng); } catch { }
-                    try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
-                    try { if (Directory.Exists(tmpIconset)) Directory.Delete(tmpIconset, true); } catch { }
-                }
-            }
 
-            // Restart Zepwire_Tray so LaunchAgent respawns it with the updated tray & Dock icon immediately
-            try
-            {
-                using var pkill = Process.Start(new ProcessStartInfo
+                using var iconutil = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "/usr/bin/pkill",
-                    Arguments = "-x Zepwire_Tray",
+                    FileName = "/usr/bin/iconutil",
+                    Arguments = $"-c icns \"{tmpIconset}\" -o \"{tmpIcns}\"",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 });
-                if (pkill != null) await pkill.WaitForExitAsync();
-            }
-            catch { }
+                if (iconutil != null) await iconutil.WaitForExitAsync();
 
-            _logger.LogInformation("Applied live macOS branding update (AppIcon.icns + Tray).");
+                if (File.Exists(tmpIcns))
+                {
+                    var appBundles = new[]
+                    {
+                        "/Applications/Zepwire Agent.app",
+                        "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app"
+                    };
+
+                    foreach (var appPath in appBundles)
+                    {
+                        if (!Directory.Exists(appPath)) continue;
+                        var resDir = Path.Combine(appPath, "Contents", "Resources");
+                        Directory.CreateDirectory(resDir);
+                        var destIcns = Path.Combine(resDir, "AppIcon.icns");
+                        File.Copy(tmpIcns, destIcns, overwrite: true);
+
+                        using var touch = Process.Start(new ProcessStartInfo
+                        {
+                            FileName = "/usr/bin/touch",
+                            Arguments = $"\"{appPath}\"",
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        if (touch != null) await touch.WaitForExitAsync();
+
+                        using var lsreg = Process.Start(new ProcessStartInfo
+                        {
+                            FileName = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+                            Arguments = $"-f \"{appPath}\"",
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        if (lsreg != null) await lsreg.WaitForExitAsync();
+                    }
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(tmpPng)) File.Delete(tmpPng); } catch { }
+                try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
+                try { if (Directory.Exists(tmpIconset)) Directory.Delete(tmpIconset, true); } catch { }
+            }
         }
-        catch (Exception ex)
+
+        try
         {
-            _logger.LogWarning(ex, "Failed to apply live macOS branding update.");
+            using var pkill = Process.Start(new ProcessStartInfo
+            {
+                FileName = "/usr/bin/pkill",
+                Arguments = "-x Zepwire_Tray",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (pkill != null) await pkill.WaitForExitAsync();
         }
+        catch { }
+    }
+
+    private async Task ApplyWindowsBrandingAsync(byte[] iconBytes, string icoPath)
+    {
+        if (iconBytes.Length > 0)
+        {
+            var icoBytes = WrapPngAsIco(iconBytes);
+            await File.WriteAllBytesAsync(icoPath, icoBytes);
+        }
+
+        var escapedIco = icoPath.Replace("'", "''");
+        var psScript = iconBytes.Length > 0
+            ? $"$ws=New-Object -ComObject WScript.Shell; $paths=@([Environment]::GetFolderPath('CommonDesktopDirectory'),[Environment]::GetFolderPath('CommonPrograms')); foreach($p in $paths){{ if(Test-Path $p){{ Get-ChildItem -Path $p -Filter '*Zepwire*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {{ $s=$ws.CreateShortcut($_.FullName); $s.IconLocation='{escapedIco},0'; $s.Save() }} }} }}"
+            : $"$ws=New-Object -ComObject WScript.Shell; $paths=@([Environment]::GetFolderPath('CommonDesktopDirectory'),[Environment]::GetFolderPath('CommonPrograms')); foreach($p in $paths){{ if(Test-Path $p){{ Get-ChildItem -Path $p -Filter '*Zepwire*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {{ $s=$ws.CreateShortcut($_.FullName); $s.IconLocation=''; $s.Save() }} }} }}";
+
+        try
+        {
+            using var ps = Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{psScript}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (ps != null) await ps.WaitForExitAsync();
+        }
+        catch { }
+
+        try
+        {
+            using var ie = Process.Start(new ProcessStartInfo
+            {
+                FileName = "ie4uinit.exe",
+                Arguments = "-show",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (ie != null) await ie.WaitForExitAsync();
+        }
+        catch { }
+    }
+
+    private async Task ApplyLinuxBrandingAsync(byte[] iconBytes, string productName)
+    {
+        const string pixmapPath = "/usr/share/pixmaps/zepwire.png";
+        try
+        {
+            if (iconBytes.Length > 0)
+            {
+                if (Directory.Exists("/usr/share/pixmaps"))
+                {
+                    await File.WriteAllBytesAsync(pixmapPath, iconBytes);
+                }
+            }
+            else if (File.Exists(pixmapPath))
+            {
+                File.Delete(pixmapPath);
+            }
+        }
+        catch { }
+
+        const string appsDir = "/usr/share/applications";
+        if (Directory.Exists(appsDir))
+        {
+            foreach (var desktopFile in Directory.GetFiles(appsDir, "*zepwire*.desktop"))
+            {
+                try
+                {
+                    var lines = await File.ReadAllLinesAsync(desktopFile);
+                    var updated = lines.Select(line =>
+                    {
+                        if (line.StartsWith("Name=", StringComparison.Ordinal))
+                        {
+                            return $"Name={productName}";
+                        }
+                        if (line.StartsWith("Icon=", StringComparison.Ordinal) && iconBytes.Length > 0)
+                        {
+                            return $"Icon={pixmapPath}";
+                        }
+                        return line;
+                    }).ToArray();
+                    await File.WriteAllLinesAsync(desktopFile, updated);
+                }
+                catch { }
+            }
+        }
+
+        try
+        {
+            using var cache = Process.Start(new ProcessStartInfo
+            {
+                FileName = "gtk-update-icon-cache",
+                Arguments = "-f /usr/share/icons/hicolor",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (cache != null) await cache.WaitForExitAsync();
+        }
+        catch { }
     }
 
     public async Task ReinstallAgent()
@@ -2218,6 +2413,62 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
     // server-generated. Retrieve it from the authenticated hub session and
     // persist it so subsequent reconnects (and the HMAC server verification)
     // use the server-issued secret rather than any locally invented value.
+    private async Task<bool> TryEnrollWithTokenAsync(string host)
+    {
+        if (_connectionInfo is null || string.IsNullOrWhiteSpace(_connectionInfo.EnrollmentToken))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var handler = new HttpClientHandler();
+#if DEBUG
+            handler.ServerCertificateCustomValidationCallback = (sender, cert, chain, errors) => true;
+#endif
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+            var payload = JsonSerializer.Serialize(new
+            {
+                enrollmentToken = _connectionInfo.EnrollmentToken,
+                deviceId = _connectionInfo.DeviceID,
+                deviceName = Environment.MachineName
+            });
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync($"{host.TrimEnd('/')}/api/Devices/enroll", content).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogError("Enrollment token exchange failed ({StatusCode}): {Body}", (int)response.StatusCode, body);
+                return false;
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            var deviceId = root.TryGetProperty("deviceId", out var idProp) ? idProp.GetString() : null;
+            var orgId = root.TryGetProperty("organizationId", out var orgProp) ? orgProp.GetString() : null;
+            var secret = root.TryGetProperty("enrollmentSecret", out var secProp) ? secProp.GetString() : null;
+
+            if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(orgId) || string.IsNullOrWhiteSpace(secret))
+            {
+                _logger.LogError("Enrollment token response was missing required fields.");
+                return false;
+            }
+
+            _connectionInfo.DeviceID = deviceId;
+            _connectionInfo.OrganizationID = orgId;
+            _connectionInfo.ServerVerificationToken = secret;
+            _connectionInfo.EnrollmentToken = null;
+            _configService.SaveConnectionInfo(_connectionInfo);
+            _logger.LogInformation("Successfully enrolled device {DeviceId} into organization {OrgId}.", deviceId, orgId);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error during enrollment token exchange.");
+            return false;
+        }
+    }
+
     private async Task RefreshServerVerificationTokenAsync()
     {
         try

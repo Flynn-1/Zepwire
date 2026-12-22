@@ -4,6 +4,7 @@
 /* eslint-disable react-hooks/immutability */
 /* eslint-disable react-hooks/exhaustive-deps */
 
+import { PageSkeleton, getSavedSubTab, saveSubTab } from './PageSkeleton';
 import { useState, useEffect } from 'react';
 import { api } from '../lib/api';
 import { AdminUser } from '../types';
@@ -34,8 +35,16 @@ export default function OrganizationView({
   const [activeSubTab, setActiveSubTab] = useState<OrgSubTab>(() => {
     if (initialSubTab === 'branding' && !canAccessBranding) return 'general';
     if (initialSubTab === 'api-keys' && !canAccessApiKeys) return 'general';
-    return initialSubTab || 'general';
+    if (initialSubTab) return initialSubTab;
+    const saved = getSavedSubTab('organization') as OrgSubTab | undefined;
+    if (saved === 'branding' && !canAccessBranding) return 'general';
+    if (saved === 'api-keys' && !canAccessApiKeys) return 'general';
+    return saved || 'general';
   });
+
+  useEffect(() => {
+    saveSubTab('organization', activeSubTab);
+  }, [activeSubTab]);
 
   useEffect(() => {
     if (initialSubTab === 'branding' && canAccessBranding) {
@@ -529,7 +538,7 @@ export default function OrganizationView({
     return (u.userName || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q) || (u.id || '').toLowerCase().includes(q);
   });
 
- if (loading) return <div className="p-8 text-center font-sans text-[var(--text-muted)]">Loading organization details...</div>;
+ if (loading) return <PageSkeleton tab="organization" subTab={activeSubTab} />;
 
   return (
  <div className="w-full space-y-6 pb-12 font-sans">

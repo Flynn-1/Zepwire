@@ -53,8 +53,25 @@ public class DeviceInfoGeneratorWin : DeviceInfoGeneratorBase, IDeviceInformatio
                     device.Motherboard = string.IsNullOrWhiteSpace(mbMfg) ? mbProd : $"{mbMfg} {mbProd}";
 
                     // BIOS info
-                    device.BiosVersion = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "BIOSVersion", "")?.ToString()?.Trim() ?? "";
-                    device.BiosReleaseDate = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "BIOSReleaseDate", "")?.ToString()?.Trim() ?? "";
+                    var biosVersionRaw = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "BIOSVersion", null);
+                    var biosVersion = biosVersionRaw is string[] arr
+                        ? string.Join(" ", arr.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()))
+                        : biosVersionRaw?.ToString()?.Trim() ?? "";
+                    if (string.IsNullOrWhiteSpace(biosVersion))
+                    {
+                        var sysBiosRaw = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System", "SystemBiosVersion", null);
+                        biosVersion = sysBiosRaw is string[] sArr
+                            ? sArr.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s))?.Trim() ?? ""
+                            : sysBiosRaw?.ToString()?.Trim() ?? "";
+                    }
+                    device.BiosVersion = biosVersion;
+
+                    var biosDate = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "BIOSReleaseDate", "")?.ToString()?.Trim() ?? "";
+                    if (string.IsNullOrWhiteSpace(biosDate))
+                    {
+                        biosDate = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System", "SystemBiosDate", "")?.ToString()?.Trim() ?? "";
+                    }
+                    device.BiosReleaseDate = biosDate;
 
                     // Processor
                     device.ProcessorName = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "")?.ToString()?.Trim() ?? "";

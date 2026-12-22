@@ -47,14 +47,15 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
             {
                 var user = userResult.Value;
 
-                if (!user.TwoFactorEnabled)
+                var requestPath = http.Request.Path.Value ?? string.Empty;
+                if (!user.TwoFactorEnabled && !IsTwoFactorEnrollmentOrSessionPath(requestPath))
                 {
                     var settings = await _dataService.GetSettings();
                     var require2Fa = settings.Require2FA;
                     if (!require2Fa && !string.IsNullOrWhiteSpace(user.OrganizationID))
                     {
-                        var orgConfig = await _dataService.GetOrganizationConfig(user.OrganizationID);
-                        require2Fa = orgConfig.Require2FA;
+                        var effectivePolicy = await _dataService.GetEffectiveAuthPolicy(user.OrganizationID, user.Id);
+                        require2Fa = effectivePolicy.Require2FA;
                     }
                     if (require2Fa)
                     {
@@ -379,7 +380,7 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
         if (p.StartsWith("/api/teammembers")) return "organization";
         if (p.StartsWith("/api/organizationmanagement"))
         {
-            if (p.Contains("getorganizationusers") || p.Contains("registeruser") || p.Contains("deleteuser") || p.Contains("updateuserrole") || p.Contains("resetusertwofactor") || p.Contains("generatereseturl"))
+            if (p.Contains("getorganizationusers") || p.Contains("registeruser") || p.Contains("deleteuser") || p.Contains("updateuserrole") || p.Contains("resetusertwofactor") || p.Contains("revokeusersessions") || p.Contains("generatereseturl"))
                 return "user-management";
             if (p.Contains("saverolepermissions"))
                 return "user-management";
@@ -402,6 +403,20 @@ public class ApiAuthorizationFilter : IAsyncAuthorizationFilter
     {
         var p = path.TrimEnd('/').ToLowerInvariant();
         return p == "/api/organizationmanagement/getrolepermissions";
+    }
+
+    private static bool IsTwoFactorEnrollmentOrSessionPath(string path)
+    {
+        var p = path.TrimEnd('/').ToLowerInvariant();
+        return p == "/api/login/me" ||
+               p == "/api/login/logout" ||
+               p == "/api/login/twofactorsetup" ||
+               p == "/api/login/twofactorenable" ||
+               p == "/api/login/twofactormethods" ||
+               p == "/api/login/sendemailtwofactorcode" ||
+               p == "/api/login/verifyemailtwofactor" ||
+               p == "/api/login/passkeyregisteroptions" ||
+               p == "/api/login/passkeyregistercomplete";
     }
 
     internal static ApiTokenScope MapPathToScope(string path, string method)

@@ -6,6 +6,7 @@
  
  
 
+import { getSavedSubTab, saveSubTab } from './PageSkeleton';
 import React, { useState, useEffect } from 'react';
 import { Lock, User, CheckCircle2, AlertCircle, Palette, Check, Download, Mail, ShieldCheck, Database } from 'lucide-react';
 import { AdminUser } from '../types';
@@ -111,7 +112,17 @@ const ThemeSwatch: React.FC<{
 }
 
 export default function SettingsView({ loggedInUser, activeThemeId, onThemeChange }: SettingsViewProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'email' | 'password' | '2fa' | 'personal-data' | 'appearance'>('profile');
+  const [activeSubTab, setActiveSubTab] = useState<'profile' | 'email' | 'password' | '2fa' | 'personal-data' | 'appearance'>(() => {
+    const saved = getSavedSubTab('account');
+    if (saved === 'profile' || saved === 'email' || saved === 'password' || saved === '2fa' || saved === 'personal-data' || saved === 'appearance') {
+      return saved;
+    }
+    return 'profile';
+  });
+
+  useEffect(() => {
+    saveSubTab('account', activeSubTab);
+  }, [activeSubTab]);
   
   // Password State
   const [newPassword, setNewPassword] = useState('');

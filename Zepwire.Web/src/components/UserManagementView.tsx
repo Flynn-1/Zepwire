@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { getSavedSubTab, saveSubTab } from './PageSkeleton';
 import React, { useState, useMemo, useEffect } from 'react';
 import { api } from '../lib/api';
 import { PERMISSIONS, canModifyUserRole, getRoleRank } from '../lib/permissions';
@@ -268,7 +269,17 @@ export default function UserManagementView({
   loggedInUser,
   onPermissionsChanged
 }: UserManagementViewProps) {
-  const [activeTab, setActiveTab] = useState<'members' | 'rbac' | 'policies' | 'events'>('members');
+  const [activeTab, setActiveTab] = useState<'members' | 'rbac' | 'policies' | 'events'>(() => {
+    const saved = getSavedSubTab('user-management');
+    if (saved === 'members' || saved === 'rbac' || saved === 'policies' || saved === 'events') {
+      return saved;
+    }
+    return 'members';
+  });
+
+  useEffect(() => {
+    saveSubTab('user-management', activeTab);
+  }, [activeTab]);
   const [eventsSearch, setEventsSearch] = useState('');
   const [eventsStatusFilter, setEventsStatusFilter] = useState<'ALL' | 'FAILED' | 'SUCCESS' | 'PENDING'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -325,7 +336,29 @@ export default function UserManagementView({
     credentialId?: string;
     methodLabel?: string;
   } | null>(null);
+  const [revokeSessionsOnReset, setRevokeSessionsOnReset] = useState(true);
   const [isResetting2FA, setIsResetting2FA] = useState(false);
+
+  const isResettingSelf = Boolean(
+    twoFactorUserToReset &&
+    (
+      (loggedInUser?.id && twoFactorUserToReset.id && loggedInUser.id === twoFactorUserToReset.id) ||
+      (loggedInUser?.email && twoFactorUserToReset.email.toLowerCase() === loggedInUser.email.toLowerCase())
+    )
+  );
+
+  useEffect(() => {
+    if (!twoFactorUserToReset) return;
+    const isSelf =
+      (loggedInUser?.id && twoFactorUserToReset.id && loggedInUser.id === twoFactorUserToReset.id) ||
+      (loggedInUser?.email && twoFactorUserToReset.email.toLowerCase() === loggedInUser.email.toLowerCase());
+    if (isSelf) {
+      setRevokeSessionsOnReset(false);
+    } else {
+      const method = twoFactorUserToReset.method || 'all';
+      setRevokeSessionsOnReset(method === 'all');
+    }
+  }, [twoFactorUserToReset, loggedInUser?.id, loggedInUser?.email]);
 
   // Reset Password Modal State
   const [isResetPasswordModalOpen, setIsResetPasswordModalOpen] = useState(false);
@@ -493,11 +526,14 @@ export default function UserManagementView({
     try {
       const resetMethod = twoFactorUserToReset.method || 'all';
       const label = twoFactorUserToReset.methodLabel || 'All Two-Factor Authentication methods';
+      const shouldRevoke = !isResettingSelf && revokeSessionsOnReset;
+      let resetResponse: any = null;
       if ((api as any).resetUserTwoFactor) {
-        await (api as any).resetUserTwoFactor(
+        resetResponse = await (api as any).resetUserTwoFactor(
           twoFactorUserToReset.id || twoFactorUserToReset.email,
           resetMethod,
-          twoFactorUserToReset.credentialId
+          twoFactorUserToReset.credentialId,
+          shouldRevoke
         );
       }
 
@@ -511,7 +547,7 @@ export default function UserManagementView({
 
       await safeLogActivity({
         type: 'maintenance',
-        text: `Reset ${label} for technician account: ${twoFactorUserToReset.email}`,
+        text: `Reset ${label} for technician account: ${twoFactorUserToReset.email}${shouldRevoke ? ' (sessions revoked)' : ' (sessions kept)'}`,
         entityName: twoFactorUserToReset.email,
         statusLabel: '2FA Reset',
         timeAgo: 'Just now'
@@ -522,8 +558,13 @@ export default function UserManagementView({
         [twoFactorUserToReset.email.toLowerCase()]: stillHas2FA
       }));
 
-      setSuccessMessage(`${label} reset and active sessions revoked for ${twoFactorUserToReset.email}.`);
-      setTimeout(() => setSuccessMessage(null), 5000);
+      setSuccessMessage(
+        resetResponse?.message ||
+        (shouldRevoke
+          ? `${label} reset and active sessions revoked for ${twoFactorUserToReset.email}.`
+          : `${label} reset for ${twoFactorUserToReset.email}. Active sessions remain open.`)
+      );
+      setTimeout(() => setSuccessMessage(null), 6000);
       setTwoFactorUserToReset(null);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to reset two-factor authentication.');
@@ -2441,10 +2482,32 @@ export default function UserManagementView({
               .
             </p>
             <div className="p-3 rounded-lg bg-[var(--input-bg)] border border-[var(--border)] text-[11px] text-[var(--text-muted)] space-y-1">
-              <p>• The selected authentication method will be revoked immediately.</p>
-              <p>• Any active portal sessions for this user will be revoked.</p>
-              <p>• If no other 2FA method remains and policy requires 2FA, they will be prompted to re-enroll on next sign-in.</p>
+              <p>• The selected authentication method will be removed immediately.</p>
+              <p>• If no other 2FA method remains and policy requires 2FA, recovery codes are cleared and re-enrollment is required on next sign-in.</p>
+              {isResettingSelf ? (
+                <p className="text-amber-600 dark:text-amber-400 font-medium">
+                  • You are resetting your own account. Your active session will remain open so you are not locked out — please re-enroll a 2FA method in Settings before signing out.
+                </p>
+              ) : (
+                <p>• Choose below whether to immediately revoke active portal sessions for this user.</p>
+              )}
             </div>
+            {!isResettingSelf && (
+              <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card-bg)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={revokeSessionsOnReset}
+                  onChange={(e) => setRevokeSessionsOnReset(e.target.checked)}
+                  className="mt-0.5 rounded border-[var(--border)] text-amber-600 focus:ring-amber-600"
+                />
+                <span className="text-xs text-[var(--text-primary)] leading-snug">
+                  Revoke active sessions and sign user out immediately
+                  <span className="block text-[11px] text-[var(--text-muted)] mt-0.5">
+                    Recommended when a device is lost or compromised. Leave unchecked for routine single-method cleanup.
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
         </Modal>
       )}

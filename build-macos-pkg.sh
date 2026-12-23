@@ -1044,11 +1044,22 @@ EOF
 
     cat > "$UNINSTALL_APP/Contents/MacOS/uninstall-launcher" <<'UNINSTALL_LAUNCHER'
 #!/bin/bash
-set -euo pipefail
+set -uo pipefail
 
 UNINSTALL_META="/Library/Application Support/Zepwire/Branding/uninstall-meta.json"
 CONN_INFO="/Library/Application Support/Zepwire/Agent/ConnectionInfo.json"
 UNINSTALL_SCRIPT="/Library/Application Support/Zepwire/Agent/uninstall-mac.sh"
+
+read_json_key() {
+    local file="$1" key="$2"
+    /usr/bin/plutil -extract "$key" raw -o - "$file" 2>/dev/null || \
+        /usr/bin/sed -n "s/.*\"$key\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$file" | head -n 1
+}
+
+show_error() {
+    local msg="$1"
+    /usr/bin/osascript -e "display dialog \"$msg\" buttons {\"OK\"} default button \"OK\" with icon stop with title \"Uninstall Zepwire\"" >/dev/null 2>&1 || true
+}
 
 META_FILE=""
 if [ -r "$UNINSTALL_META" ]; then
@@ -1057,32 +1068,59 @@ elif [ -r "$CONN_INFO" ]; then
     META_FILE="$CONN_INFO"
 fi
 
-HOST=""
-ORG_ID=""
-if [ -n "$META_FILE" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
-    HOST="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d.get("Host") or "").rstrip("/"))' "$META_FILE" 2>/dev/null || echo "")"
-    ORG_ID="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("OrganizationID") or "")' "$META_FILE" 2>/dev/null || echo "")"
+if [ -z "$META_FILE" ]; then
+    show_error "Cannot read Zepwire organization configuration. Removal was cancelled."
+    exit 1
 fi
 
-if [ -n "$HOST" ] && [ -n "$ORG_ID" ]; then
-    CHECK_JSON="$(curl -fsS --max-time 8 -X POST -H "Content-Type: application/json" \
-        -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"\"}" \
-        "$HOST/api/UninstallProtection/verify" 2>/dev/null || echo "")"
-    REQUIRED="$(/usr/bin/python3 -c 'import json,sys; print("true" if json.loads(sys.argv[1]).get("required") else "false")' "$CHECK_JSON" 2>/dev/null || echo "false")"
-    if [ "$REQUIRED" = "true" ]; then
-        USER_TOKEN="$(/usr/bin/osascript -e 'text returned of (display dialog "Enter your organization uninstall password/token to remove Zepwire Agent:" default answer "" with hidden answer buttons {"Cancel", "Continue"} default button "Continue" with title "Uninstall Zepwire")' 2>/dev/null || exit 0)"
-        VERIFY_JSON="$(curl -fsS --max-time 8 -X POST -H "Content-Type: application/json" \
-            -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"$USER_TOKEN\"}" \
-            "$HOST/api/UninstallProtection/verify" 2>/dev/null || echo "")"
-        VALID="$(/usr/bin/python3 -c 'import json,sys; print("true" if json.loads(sys.argv[1]).get("valid") else "false")' "$VERIFY_JSON" 2>/dev/null || echo "false")"
-        if [ "$VALID" != "true" ]; then
-            /usr/bin/osascript -e 'display dialog "Invalid uninstall password/token. Removal was cancelled." buttons {"OK"} default button "OK" with icon stop with title "Uninstall Zepwire"' >/dev/null 2>&1 || true
-            exit 1
-        fi
+HOST="$(read_json_key "$META_FILE" "Host" | sed 's:/*$::')"
+ORG_ID="$(read_json_key "$META_FILE" "OrganizationID")"
+
+if [ -z "$HOST" ] || [ -z "$ORG_ID" ]; then
+    show_error "Zepwire organization configuration is incomplete. Removal was cancelled."
+    exit 1
+fi
+
+TMP_RESP="$(mktemp /tmp/zepwire_uninstall_resp.XXXXXX)"
+HTTP_CODE="$(curl -sS --max-time 8 -o "$TMP_RESP" -w "%{http_code}" \
+    -X POST -H "Content-Type: application/json" \
+    -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"\"}" \
+    "$HOST/api/UninstallProtection/verify" 2>/dev/null || echo "000")"
+CHECK_JSON="$(cat "$TMP_RESP" 2>/dev/null || echo "")"
+rm -f "$TMP_RESP"
+
+if [ "$HTTP_CODE" != "200" ]; then
+    show_error "Could not verify uninstall protection with $HOST (HTTP $HTTP_CODE). Removal was cancelled."
+    exit 1
+fi
+
+COMPACT_CHECK="$(printf '%s' "$CHECK_JSON" | tr -d '[:space:]')"
+if printf '%s' "$COMPACT_CHECK" | grep -q '"required":true'; then
+    USER_TOKEN="$(/usr/bin/osascript -e 'text returned of (display dialog "Enter your organization uninstall password/token to remove Zepwire Agent:" default answer "" with hidden answer buttons {"Cancel", "Continue"} default button "Continue" with title "Uninstall Zepwire")' 2>/dev/null || exit 0)"
+    if [ -z "$USER_TOKEN" ]; then
+        show_error "Uninstall password/token is required. Removal was cancelled."
+        exit 1
     fi
+
+    TMP_VER="$(mktemp /tmp/zepwire_uninstall_ver.XXXXXX)"
+    VER_CODE="$(curl -sS --max-time 8 -o "$TMP_VER" -w "%{http_code}" \
+        -X POST -H "Content-Type: application/json" \
+        -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"$USER_TOKEN\"}" \
+        "$HOST/api/UninstallProtection/verify" 2>/dev/null || echo "000")"
+    VERIFY_JSON="$(cat "$TMP_VER" 2>/dev/null || echo "")"
+    rm -f "$TMP_VER"
+
+    COMPACT_VERIFY="$(printf '%s' "$VERIFY_JSON" | tr -d '[:space:]')"
+    if [ "$VER_CODE" != "200" ] || ! printf '%s' "$COMPACT_VERIFY" | grep -q '"valid":true'; then
+        show_error "Invalid uninstall password/token. Removal was cancelled."
+        exit 1
+    fi
+elif ! printf '%s' "$COMPACT_CHECK" | grep -q '"required":false'; then
+    show_error "Unexpected response while verifying uninstall protection. Removal was cancelled."
+    exit 1
 fi
 
-/usr/bin/osascript -e "do shell script \"bash '$UNINSTALL_SCRIPT' && rm -rf '/Applications/Uninstall Zepwire.app'\" with administrator privileges"
+/usr/bin/osascript -e "do shell script \"bash '$UNINSTALL_SCRIPT' && rm -rf '/Applications/Uninstall Zepwire.app'\" with administrator privileges" || exit 1
 /usr/bin/osascript -e 'display dialog "Zepwire Agent has been completely removed." buttons {"OK"} default button "OK" with title "Uninstall Zepwire"' >/dev/null 2>&1 || true
 UNINSTALL_LAUNCHER
     chmod +x "$UNINSTALL_APP/Contents/MacOS/uninstall-launcher"

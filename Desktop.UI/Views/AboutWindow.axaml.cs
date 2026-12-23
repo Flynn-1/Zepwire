@@ -73,6 +73,36 @@ public partial class AboutWindow : Window, INotifyPropertyChanged
         }
         catch { }
 
+        if (OperatingSystem.IsMacOS())
+        {
+            try
+            {
+                const string localBrandPng = "/Library/Application Support/Zepwire/Branding/brand-icon.png";
+                if (System.IO.File.Exists(localBrandPng))
+                {
+                    var brandBytes = System.IO.File.ReadAllBytes(localBrandPng);
+                    if (brandBytes.Length > 0)
+                    {
+                        using var ms = new System.IO.MemoryStream(brandBytes);
+                        Icon = new Avalonia.Controls.WindowIcon(ms);
+                        ms.Position = 0;
+                        BrandingLogo = new Avalonia.Media.Imaging.Bitmap(ms);
+                    }
+                }
+                const string localBrandJson = "/Library/Application Support/Zepwire/Branding/brand.json";
+                if (System.IO.File.Exists(localBrandJson))
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(localBrandJson));
+                    if (doc.RootElement.TryGetProperty("product", out var prod) && !string.IsNullOrWhiteSpace(prod.GetString()))
+                    {
+                        ProductName = prod.GetString()!;
+                        Title = $"About {ProductName}";
+                    }
+                }
+            }
+            catch { }
+        }
+
         try
         {
             var brandingProvider = Zepwire.Desktop.Shared.StaticServiceProvider.Instance?.GetService(typeof(Zepwire.Desktop.Shared.Services.IBrandingProvider)) as Zepwire.Desktop.Shared.Services.IBrandingProvider;

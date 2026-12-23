@@ -885,6 +885,59 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     }
                     catch { }
                 }
+
+                const string uninstallApp = "/Applications/Uninstall Zepwire.app";
+                if (Directory.Exists(uninstallApp))
+                {
+                    var tmpIconset = $"/tmp/zepwire_uninstall_brand_{Guid.NewGuid():N}.iconset";
+                    var tmpIcns = $"/tmp/zepwire_uninstall_brand_{Guid.NewGuid():N}.icns";
+                    try
+                    {
+                        Directory.CreateDirectory(tmpIconset);
+                        foreach (var (px, name) in new (int, string)[]
+                        {
+                            (16, "icon_16x16.png"), (32, "icon_16x16@2x.png"),
+                            (32, "icon_32x32.png"), (64, "icon_32x32@2x.png"),
+                            (128, "icon_128x128.png"), (256, "icon_128x128@2x.png"),
+                            (256, "icon_256x256.png"), (512, "icon_256x256@2x.png"),
+                            (512, "icon_512x512.png"), (1024, "icon_512x512@2x.png")
+                        })
+                        {
+                            using var sips = Process.Start(new ProcessStartInfo
+                            {
+                                FileName = "/usr/bin/sips",
+                                Arguments = $"-s format png -z {px} {px} \"{pngPath}\" --out \"{Path.Combine(tmpIconset, name)}\"",
+                                RedirectStandardOutput = true,
+                                RedirectStandardError = true,
+                                UseShellExecute = false,
+                                CreateNoWindow = true
+                            });
+                            if (sips != null) await sips.WaitForExitAsync();
+                        }
+                        using var iconutil = Process.Start(new ProcessStartInfo
+                        {
+                            FileName = "/usr/bin/iconutil",
+                            Arguments = $"-c icns \"{tmpIconset}\" -o \"{tmpIcns}\"",
+                            RedirectStandardOutput = true,
+                            RedirectStandardError = true,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        if (iconutil != null) await iconutil.WaitForExitAsync();
+                        if (File.Exists(tmpIcns))
+                        {
+                            var resDir = Path.Combine(uninstallApp, "Contents", "Resources");
+                            Directory.CreateDirectory(resDir);
+                            File.Copy(tmpIcns, Path.Combine(resDir, "AppIcon.icns"), overwrite: true);
+                            await RefreshMacOsBundleIconAsync(uninstallApp);
+                        }
+                    }
+                    finally
+                    {
+                        try { if (Directory.Exists(tmpIconset)) Directory.Delete(tmpIconset, true); } catch { }
+                        try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
+                    }
+                }
             }
             else if (File.Exists(pngPath))
             {

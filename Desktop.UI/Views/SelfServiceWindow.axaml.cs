@@ -512,6 +512,40 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         RefreshCommand = new AsyncRelayCommand(async () => await LoadAppsFromServer());
         RestartCommand = new RelayCommand(() => OnRestartNowClick(null, null!));
 
+        var autoRefreshTimer = new Avalonia.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(30)
+        };
+        autoRefreshTimer.Tick += async (_, _) =>
+        {
+            if (!IsAnyInstalling)
+            {
+                await LoadAppsFromServer();
+            }
+        };
+        autoRefreshTimer.Start();
+        Closed += (_, _) => autoRefreshTimer.Stop();
+
+        if (OperatingSystem.IsMacOS())
+        {
+            try
+            {
+                const string localBrandPng = "/Library/Application Support/Zepwire/Branding/brand-icon.png";
+                if (File.Exists(localBrandPng))
+                {
+                    var brandBytes = File.ReadAllBytes(localBrandPng);
+                    if (brandBytes.Length > 0)
+                    {
+                        using var ms = new MemoryStream(brandBytes);
+                        Icon = new Avalonia.Controls.WindowIcon(ms);
+                        ms.Position = 0;
+                        BrandingLogo = new Avalonia.Media.Imaging.Bitmap(ms);
+                    }
+                }
+            }
+            catch { }
+        }
+
         // Fetch Branding
         try
         {

@@ -19,6 +19,16 @@ public class AppLauncherMac : IAppLauncher
     private readonly ILogger<AppLauncherMac> _logger;
 
     private readonly string _primaryRcBinaryPath = "/Applications/Zepwire Agent.app/Contents/MacOS/Zepwire_Agent";
+    private readonly string _trayBinaryPath = "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app/Contents/MacOS/Zepwire_Tray";
+
+    private string ResolveTrayBinaryPath()
+    {
+        if (File.Exists(_trayBinaryPath))
+        {
+            return _trayBinaryPath;
+        }
+        return ResolveAgentBinaryPath();
+    }
 
     public AppLauncherMac(
         IConfigService configService,
@@ -105,6 +115,8 @@ public class AppLauncherMac : IAppLauncher
             psi.ArgumentList.Add("sudo");
             psi.ArgumentList.Add("-u");
             psi.ArgumentList.Add(activeUser);
+            psi.ArgumentList.Add("/usr/bin/env");
+            psi.ArgumentList.Add($"DOTNET_BUNDLE_EXTRACT_BASE_DIR=/Users/{activeUser}/Library/Caches/zepwire-bundle");
             psi.ArgumentList.Add(binaryPath);
             foreach (var arg in appArgs)
             {
@@ -132,7 +144,7 @@ public class AppLauncherMac : IAppLauncher
     {
         try
         {
-            var binaryPath = ResolveAgentBinaryPath();
+            var binaryPath = ResolveTrayBinaryPath();
             var subArgs = new[]
             {
                 "--mode", "Chat",

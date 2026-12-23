@@ -1,0 +1,35 @@
+# Oracle VPS #2 (1 GB RAM, 2 vCPU, 38 GB disk) — Dedicated Redis 7
+# Prerequisites:
+#   1. Add 2 GB swap on the host VM (see README.md).
+#   2. Create .env next to this file with REDIS_PASSWORD.
+#   3. Restrict port 6379 to Altare #1 and #2 outbound IPs in Oracle Security List + ufw.
+
+volumes:
+  redis_data:
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: zepwire-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5

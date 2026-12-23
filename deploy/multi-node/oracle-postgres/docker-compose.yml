@@ -1,0 +1,54 @@
+# Oracle VPS #1 (1 GB RAM, 2 vCPU, 38 GB disk) — Dedicated PostgreSQL 15
+# Prerequisites:
+#   1. Add 2 GB swap on the host VM (see README.md).
+#   2. Create ./certs/server.crt and ./certs/server.key (TLS required over public IP).
+#   3. Create .env next to this file with POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD.
+#   4. Restrict port 5432 to Altare #1 and #2 outbound IPs in Oracle Security List + ufw.
+
+volumes:
+  postgres_data:
+
+services:
+  postgres:
+    image: postgres:15.12-alpine
+    container_name: zepwire-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zepwire}
+      POSTGRES_USER: ${POSTGRES_USER:-zepwire}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./certs/server.crt:/var/lib/postgresql/server.crt:ro
+      - ./certs/server.key:/var/lib/postgresql/server.key:ro
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/var/lib/postgresql/server.crt
+      - -c
+      - ssl_key_file=/var/lib/postgresql/server.key
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=60
+      - -c
+      - wal_buffers=8MB
+      - -c
+      - min_wal_size=64MB
+      - -c
+      - max_wal_size=512MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zepwire} -d ${POSTGRES_DB:-zepwire}"]
+      interval: 15s
+      timeout: 5s
+      retries: 5

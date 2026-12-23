@@ -858,145 +858,27 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
     private static bool MacOsBrandingIconsExist()
     {
-        var anyBundleExists = false;
-        foreach (var appPath in new[] { "/Applications/Zepwire Agent.app", "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app" })
-        {
-            if (!Directory.Exists(appPath)) continue;
-            anyBundleExists = true;
-            if (!File.Exists(Path.Combine(appPath, "Contents", "Resources", "AppIcon.icns")))
-            {
-                return false;
-            }
-        }
-        return !anyBundleExists || true;
+        return File.Exists(Path.Combine(GetBrandingDirectory(), "brand-icon.png"));
     }
 
     private async Task<bool> ApplyMacOsBrandingAsync(byte[] iconBytes, string brandDir)
     {
-        var appBundles = new[]
+        try
         {
-            "/Applications/Zepwire Agent.app",
-            "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app"
-        };
-
-        var defaultIcnsBackup = Path.Combine(brandDir, "default-AppIcon.icns");
-        var succeeded = true;
-
-        if (iconBytes.Length > 0)
-        {
-            var tmpPng = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.png";
-            var tmpIconset = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.iconset";
-            var tmpIcns = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.icns";
-
-            try
+            var pngPath = Path.Combine(brandDir, "brand-icon.png");
+            if (iconBytes.Length > 0)
             {
-                await File.WriteAllBytesAsync(tmpPng, iconBytes);
-                Directory.CreateDirectory(tmpIconset);
-
-                var sizes = new (int px, string name)[]
-                {
-                    (16, "icon_16x16.png"),
-                    (32, "icon_16x16@2x.png"),
-                    (32, "icon_32x32.png"),
-                    (64, "icon_32x32@2x.png"),
-                    (128, "icon_128x128.png"),
-                    (256, "icon_128x128@2x.png"),
-                    (256, "icon_256x256.png"),
-                    (512, "icon_256x256@2x.png"),
-                    (512, "icon_512x512.png"),
-                    (1024, "icon_512x512@2x.png"),
-                };
-
-                foreach (var (px, name) in sizes)
-                {
-                    var outPath = Path.Combine(tmpIconset, name);
-                    using var sips = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "/usr/bin/sips",
-                        Arguments = $"-s format png -z {px} {px} \"{tmpPng}\" --out \"{outPath}\"",
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    });
-                    if (sips != null)
-                    {
-                        await sips.WaitForExitAsync();
-                        if (sips.ExitCode != 0)
-                        {
-                            var stderr = await sips.StandardError.ReadToEndAsync();
-                            _logger.LogWarning("sips failed ({Code}) for {Name}: {Err}", sips.ExitCode, name, stderr);
-                            succeeded = false;
-                        }
-                    }
-                }
-
-                using var iconutil = Process.Start(new ProcessStartInfo
-                {
-                    FileName = "/usr/bin/iconutil",
-                    Arguments = $"-c icns \"{tmpIconset}\" -o \"{tmpIcns}\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-                if (iconutil != null)
-                {
-                    await iconutil.WaitForExitAsync();
-                    if (iconutil.ExitCode != 0)
-                    {
-                        var stderr = await iconutil.StandardError.ReadToEndAsync();
-                        _logger.LogWarning("iconutil failed ({Code}): {Err}", iconutil.ExitCode, stderr);
-                        succeeded = false;
-                    }
-                }
-
-                if (succeeded && File.Exists(tmpIcns))
-                {
-                    foreach (var appPath in appBundles)
-                    {
-                        if (!Directory.Exists(appPath)) continue;
-                        var resDir = Path.Combine(appPath, "Contents", "Resources");
-                        Directory.CreateDirectory(resDir);
-                        var destIcns = Path.Combine(resDir, "AppIcon.icns");
-
-                        if (!File.Exists(defaultIcnsBackup) && File.Exists(destIcns))
-                        {
-                            try { File.Copy(destIcns, defaultIcnsBackup, overwrite: false); } catch { }
-                        }
-
-                        File.Copy(tmpIcns, destIcns, overwrite: true);
-                        await RefreshMacOsBundleIconAsync(appPath);
-                    }
-                }
-                else
-                {
-                    succeeded = false;
-                }
+                await File.WriteAllBytesAsync(pngPath, iconBytes);
             }
-            catch (Exception ex)
+            else if (File.Exists(pngPath))
             {
-                _logger.LogWarning(ex, "ApplyMacOsBrandingAsync failed while generating AppIcon.icns.");
-                succeeded = false;
-            }
-            finally
-            {
-                try { if (File.Exists(tmpPng)) File.Delete(tmpPng); } catch { }
-                try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
-                try { if (Directory.Exists(tmpIconset)) Directory.Delete(tmpIconset, true); } catch { }
+                File.Delete(pngPath);
             }
         }
-        else if (File.Exists(defaultIcnsBackup))
+        catch (Exception ex)
         {
-            foreach (var appPath in appBundles)
-            {
-                if (!Directory.Exists(appPath)) continue;
-                var resDir = Path.Combine(appPath, "Contents", "Resources");
-                Directory.CreateDirectory(resDir);
-                var destIcns = Path.Combine(resDir, "AppIcon.icns");
-                File.Copy(defaultIcnsBackup, destIcns, overwrite: true);
-                await RefreshMacOsBundleIconAsync(appPath);
-            }
+            _logger.LogWarning(ex, "ApplyMacOsBrandingAsync failed while saving brand-icon.png.");
+            return false;
         }
 
         try
@@ -1012,7 +894,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
         catch { }
 
-        return succeeded;
+        return true;
     }
 
     private static async Task RefreshMacOsBundleIconAsync(string appPath)

@@ -171,7 +171,14 @@ public class ConfigService : IConfigService
             // 3. Save sanitized non-secret metadata to local ConnectionInfo.json (for unprivileged Tray/Branding discovery)
             try
             {
-                var connectionInfoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ConnectionInfo.json");
+                var connectionInfoPath = OperatingSystem.IsMacOS()
+                    ? "/Library/Application Support/Zepwire/Agent/ConnectionInfo.json"
+                    : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ConnectionInfo.json");
+                var connectionInfoDir = Path.GetDirectoryName(connectionInfoPath);
+                if (!string.IsNullOrEmpty(connectionInfoDir))
+                {
+                    Directory.CreateDirectory(connectionInfoDir);
+                }
                 var sanitizedInfo = new ConnectionInfo
                 {
                     DeviceID = connectionInfo.DeviceID,

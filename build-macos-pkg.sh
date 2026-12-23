@@ -1237,11 +1237,9 @@ with open(path, 'w', encoding='utf-8') as f:
 PYEOF
     cp -f "$CONN_INFO" "$IDENTITY_FILE" 2>/dev/null || true
 fi
-chmod 600 "$IDENTITY_FILE" "$CONN_INFO" 2>/dev/null || true
-cp -f "$CONN_INFO" "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
-chmod 644 "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
-rm -f "$APP_DIR/Contents/MacOS/ConnectionInfo.json" 2>/dev/null || true
-ln -sf "../Resources/ConnectionInfo.json" "$APP_DIR/Contents/MacOS/ConnectionInfo.json" 2>/dev/null || true
+chmod 644 "$CONN_INFO" 2>/dev/null || true
+chmod 600 "$IDENTITY_FILE" 2>/dev/null || true
+rm -f "$APP_DIR/Contents/MacOS/ConnectionInfo.json" "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
 
 for bundle in "$APP_DIR" "$TRAY_APP"; do
     rm -rf "$bundle/Contents/MacOS/runtimes/win" "$bundle/Contents/MacOS/runtimes/linux" "$bundle/Contents/MacOS/BuildHost-net472" 2>/dev/null || true
@@ -1313,7 +1311,7 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
         set isAx to false
         set isSr to false
         try
-            set axCheck to do shell script "TD=$(mktemp -d /tmp/zepwire_chk.XXXXXX) && DOTNET_BUNDLE_EXTRACT_BASE_DIR=\"$TD\" '/Applications/Zepwire Agent.app/Contents/MacOS/Zepwire_Agent' --check-permissions-file \"$TD/perms.txt\" >/dev/null 2>&1 || true; cat \"$TD/perms.txt\" 2>/dev/null || true; rm -rf \"$TD\""
+            set axCheck to do shell script "TD=$(mktemp -d /tmp/zepwire_chk.XXXXXX) && chmod 777 \"$TD\" && open -W -n --env DOTNET_BUNDLE_EXTRACT_BASE_DIR=\"$TD\" -a '/Applications/Zepwire Agent.app' --args --check-permissions-file \"$TD/perms.txt\" >/dev/null 2>&1 || true; cat \"$TD/perms.txt\" 2>/dev/null || true; rm -rf \"$TD\""
             if axCheck contains "[2] Accessibility Permission    : GRANTED" then set isAx to true
             if axCheck contains "[1] Screen Recording Permission : GRANTED" then set isSr to true
         end try

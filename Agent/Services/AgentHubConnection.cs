@@ -869,6 +869,22 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             if (iconBytes.Length > 0)
             {
                 await File.WriteAllBytesAsync(pngPath, iconBytes);
+                if (!OperatingSystem.IsWindows())
+                {
+                    try
+                    {
+                        File.SetUnixFileMode(
+                            brandDir,
+                            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                            UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                        File.SetUnixFileMode(
+                            pngPath,
+                            UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                            UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                    }
+                    catch { }
+                }
             }
             else if (File.Exists(pngPath))
             {

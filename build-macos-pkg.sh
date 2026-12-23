@@ -1287,7 +1287,7 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
 
     TD_POST="$(mktemp -d /tmp/zepwire_perms_post.XXXXXX)"
     chmod 777 "$TD_POST" 2>/dev/null || true
-    launchctl asuser "$ACTIVE_UID" env DOTNET_BUNDLE_EXTRACT_BASE_DIR="$TD_POST" "$APP_DIR/Contents/MacOS/Zepwire_Agent" --check-permissions-file "$TD_POST/perms.txt" >/dev/null 2>&1 || true
+    launchctl asuser "$ACTIVE_UID" open -W -n --env DOTNET_BUNDLE_EXTRACT_BASE_DIR="$TD_POST" -a "$APP_DIR" --args --check-permissions-file "$TD_POST/perms.txt" >/dev/null 2>&1 || true
 
     HAS_SR=0
     HAS_AX=0
@@ -1302,7 +1302,7 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
     else
         TD_REQ="$(mktemp -d /tmp/zepwire_req.XXXXXX)"
         chmod 777 "$TD_REQ" 2>/dev/null || true
-        launchctl asuser "$ACTIVE_UID" env DOTNET_BUNDLE_EXTRACT_BASE_DIR="$TD_REQ" "$APP_DIR/Contents/MacOS/Zepwire_Agent" --request-permissions >/dev/null 2>&1 &
+        launchctl asuser "$ACTIVE_UID" open -n --env DOTNET_BUNDLE_EXTRACT_BASE_DIR="$TD_REQ" -a "$APP_DIR" --args --request-permissions >/dev/null 2>&1 || true
 
         WIZARD_SCRIPT="$INSTALL_DIR/ZepwireSetupWizard.scpt"
         cat > "$WIZARD_SCRIPT" <<'EOF'

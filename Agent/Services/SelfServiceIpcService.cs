@@ -129,7 +129,8 @@ public class SelfServiceIpcService : BackgroundService
                 File.SetUnixFileMode(
                     parentDir,
                     UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
-                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
             }
             catch { }
         }
@@ -153,7 +154,8 @@ public class SelfServiceIpcService : BackgroundService
             File.SetUnixFileMode(
                 endpoint,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite |
-                UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
+                UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
         }
         catch { }
 

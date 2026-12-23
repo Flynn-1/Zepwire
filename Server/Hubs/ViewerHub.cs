@@ -614,9 +614,22 @@ public class ViewerHub : Hub<IViewerHubClient>
         if (!string.IsNullOrWhiteSpace(SessionInfo.DeviceId))
         {
             var deviceResult = await _dataService.GetDevice(SessionInfo.DeviceId);
-            if (deviceResult.IsSuccess && !string.IsNullOrEmpty(deviceResult.Value.Platform))
+            if (deviceResult.IsSuccess)
             {
-                platform = deviceResult.Value.Platform;
+                var dev = deviceResult.Value;
+                var osDesc = dev.OSDescription ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(dev.Platform) && !string.Equals(dev.Platform, "Unix", StringComparison.OrdinalIgnoreCase))
+                {
+                    platform = dev.Platform;
+                }
+                else if (osDesc.Contains("mac", StringComparison.OrdinalIgnoreCase) || osDesc.Contains("darwin", StringComparison.OrdinalIgnoreCase))
+                {
+                    platform = "macOS";
+                }
+                else if (osDesc.Contains("linux", StringComparison.OrdinalIgnoreCase) || osDesc.Contains("ubuntu", StringComparison.OrdinalIgnoreCase))
+                {
+                    platform = "Linux";
+                }
             }
         }
 

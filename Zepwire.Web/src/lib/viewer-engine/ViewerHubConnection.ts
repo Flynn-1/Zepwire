@@ -163,10 +163,16 @@ export class ViewerHubConnection {
         const settings = GetSettings();
 
         try {
-            settings.ViewerOptions = await this.Connection.invoke<RemoteControlViewerOptions>("GetViewerOptions");
+            const rawOptions = await this.Connection.invoke<Record<string, unknown>>("GetViewerOptions");
+            const shouldRecord = Boolean(rawOptions?.ShouldRecordSession ?? rawOptions?.shouldRecordSession ?? false);
+            const platform = String(rawOptions?.Platform ?? rawOptions?.platform ?? "");
+            settings.ViewerOptions = {
+                ShouldRecordSession: shouldRecord,
+                Platform: platform
+            };
             SetSettings(settings);
-            if (settings.ViewerOptions?.Platform) {
-                UI.ApplyPlatformAdjustments(settings.ViewerOptions.Platform);
+            if (platform) {
+                UI.ApplyPlatformAdjustments(platform);
             }
             return settings.ViewerOptions;
         }

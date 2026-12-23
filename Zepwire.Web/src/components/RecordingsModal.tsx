@@ -37,12 +37,14 @@ interface RecordingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   selectedDevice?: { id: string; name?: string; serial?: string } | null;
+  variant?: 'modal' | 'tab';
 }
 
 export default function RecordingsModal({
   isOpen,
   onClose,
-  selectedDevice
+  selectedDevice,
+  variant = 'modal'
 }: RecordingsModalProps) {
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -169,10 +171,67 @@ export default function RecordingsModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden text-[var(--text-primary)]">
+  const isTab = variant === 'tab';
 
+  const content = (
+      <div className={isTab
+        ? 'w-full space-y-4 text-[var(--text-primary)]'
+        : 'bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden text-[var(--text-primary)]'
+      }>
+
+        {isTab ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-xs font-semibold pb-1 select-none text-[var(--text-muted)]">
+              <button
+                type="button"
+                onClick={onClose}
+                className="hover:underline transition-colors cursor-pointer text-[var(--accent)] font-bold"
+              >
+                Devices
+              </button>
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">\</span>
+              <span className="font-bold text-[var(--text-primary)]">Recordings</span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-[var(--accent-bg)] text-[var(--accent)] border border-[var(--accent-border)] shrink-0">
+                  <Film size={18} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)] truncate">Remote Control Recordings</h2>
+                    <span className="px-2 py-0.5 text-[11px] font-medium tabular-nums rounded-md bg-[var(--bg-surface)] text-[var(--text-muted)] border border-[var(--border)] shrink-0">
+                      {filteredRecordings.length}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
+                    Encrypted remote sessions with in-browser streaming and direct download
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={loadRecordings}
+                  className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                >
+                  <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+                  <span>Refresh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-9 px-3.5 flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-primary)] text-xs font-medium rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                >
+                  <X size={14} />
+                  <span>Back to Devices</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between bg-[var(--bg-surface)] shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-[var(--accent-bg)] text-[var(--accent)] border border-[var(--accent-border)] shrink-0">
@@ -208,6 +267,7 @@ export default function RecordingsModal({
             </button>
           </div>
         </div>
+        )}
 
         {selectedDevice && (
           <div className="px-6 py-2.5 bg-[var(--bg-app)] border-b border-[var(--border)] flex items-center justify-between gap-4 text-xs shrink-0">
@@ -357,20 +417,43 @@ export default function RecordingsModal({
           </div>
         )}
 
-        <div className="px-6 py-3 border-b border-[var(--border)] bg-[var(--bg-surface)] flex items-center gap-3 shrink-0">
-          <div className="relative flex-1">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-            <input
-              type="text"
-              placeholder="Search by device name, serial, or technician..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 text-xs bg-[var(--bg-app)] border border-[var(--border)] rounded-lg focus:outline-none focus:border-[var(--accent)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
-            />
+        {!isTab && (
+          <div className="px-6 py-3 border-b border-[var(--border)] bg-[var(--bg-surface)] flex items-center gap-3 shrink-0">
+            <div className="relative flex-1">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                placeholder="Search by device name, serial, or technician..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-4 py-2 text-xs bg-[var(--bg-app)] border border-[var(--border)] rounded-lg focus:outline-none focus:border-[var(--accent)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
+              />
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="flex-1 overflow-y-auto px-6 py-4 bg-[var(--bg-app)]">
+        <div className={isTab
+          ? 'bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg overflow-hidden'
+          : 'flex-1 overflow-y-auto px-6 py-4 bg-[var(--bg-app)]'
+        }>
+          {isTab && (
+            <div className="px-4 py-3 border-b border-[var(--border)] bg-[var(--bg-surface)] flex items-center gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  placeholder="Search by device name, serial, or technician..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 text-xs bg-[var(--bg-app)] border border-[var(--border)] rounded-lg focus:outline-none focus:border-[var(--accent)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
+                />
+              </div>
+              <span className="ml-auto hidden sm:flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                <HardDrive size={12} />
+                <span>Encrypted at rest with AES-256 (60-day auto-retention)</span>
+              </span>
+            </div>
+          )}
           {error && (
             <div className="mb-3 p-3 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-2 text-xs text-red-400">
               <AlertCircle size={15} className="shrink-0" />
@@ -483,19 +566,30 @@ export default function RecordingsModal({
           )}
         </div>
 
-        <div className="px-6 py-3 border-t border-[var(--border)] bg-[var(--bg-surface)] flex items-center justify-between text-xs text-[var(--text-muted)] shrink-0">
-          <span className="flex items-center gap-1.5">
-            <HardDrive size={13} />
-            <span>Encrypted at rest with AES-256 (60-day auto-retention)</span>
-          </span>
-          <button
-            onClick={onClose}
-            className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--bg-app)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
-          >
-            Close
-          </button>
-        </div>
+        {!isTab && (
+          <div className="px-6 py-3 border-t border-[var(--border)] bg-[var(--bg-surface)] flex items-center justify-between text-xs text-[var(--text-muted)] shrink-0">
+            <span className="flex items-center gap-1.5">
+              <HardDrive size={13} />
+              <span>Encrypted at rest with AES-256 (60-day auto-retention)</span>
+            </span>
+            <button
+              onClick={onClose}
+              className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--bg-app)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        )}
       </div>
+  );
+
+  if (isTab) {
+    return content;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+      {content}
     </div>
   );
 }

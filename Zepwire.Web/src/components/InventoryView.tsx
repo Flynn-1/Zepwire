@@ -834,6 +834,20 @@ export default function InventoryView({
     }
   };
 
+  if (showRecordingsModal) {
+    return (
+      <RecordingsModal
+        variant="tab"
+        isOpen={showRecordingsModal}
+        onClose={() => {
+          setShowRecordingsModal(false);
+          setSelectedRecordingDevice(null);
+        }}
+        selectedDevice={selectedRecordingDevice}
+      />
+    );
+  }
+
   return (
  <div className="w-full space-y-4">
 
@@ -1731,18 +1745,6 @@ export default function InventoryView({
         <ExportCSVModal
           assets={filteredAssets}
           onClose={() => setShowExportModal(false)}
-        />
-      )}
-
-      {/* Remote Control Session Recordings Modal */}
-      {showRecordingsModal && (
-        <RecordingsModal
-          isOpen={showRecordingsModal}
-          onClose={() => {
-            setShowRecordingsModal(false);
-            setSelectedRecordingDevice(null);
-          }}
-          selectedDevice={selectedRecordingDevice}
         />
       )}
 

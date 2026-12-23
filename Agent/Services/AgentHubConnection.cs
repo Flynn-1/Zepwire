@@ -940,6 +940,29 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                         try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
                     }
                 }
+
+                const string agentApp = "/Applications/Zepwire Agent.app";
+                if (Directory.Exists(agentApp))
+                {
+                    try
+                    {
+                        using var jxa = Process.Start(new ProcessStartInfo
+                        {
+                            FileName = "/usr/bin/osascript",
+                            ArgumentList =
+                            {
+                                "-l", "JavaScript", "-e",
+                                $"ObjC.import('AppKit'); var img = $.NSImage.alloc.initWithContentsOfFile('{pngPath}'); if (img) {{ $.NSWorkspace.sharedWorkspace.setIconForFileOptions(img, '{agentApp}', 0); }}"
+                            },
+                            RedirectStandardOutput = true,
+                            RedirectStandardError = true,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        if (jxa != null) await jxa.WaitForExitAsync();
+                    }
+                    catch { }
+                }
             }
             else if (File.Exists(pngPath))
             {

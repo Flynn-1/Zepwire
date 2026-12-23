@@ -73,6 +73,33 @@ public partial class AboutWindow : Window, INotifyPropertyChanged
         }
         catch { }
 
+        try
+        {
+            var brandingProvider = Zepwire.Desktop.Shared.StaticServiceProvider.Instance?.GetService(typeof(Zepwire.Desktop.Shared.Services.IBrandingProvider)) as Zepwire.Desktop.Shared.Services.IBrandingProvider;
+            if (brandingProvider != null)
+            {
+                var branding = brandingProvider.CurrentBranding;
+                if (!string.IsNullOrWhiteSpace(branding?.Product))
+                {
+                    ProductName = branding.Product;
+                    Title = $"About {branding.Product}";
+                }
+                
+                if (branding?.Icon?.Length > 0)
+                {
+                    try
+                    {
+                        using var ms = new System.IO.MemoryStream(branding.Icon);
+                        this.Icon = new Avalonia.Controls.WindowIcon(ms);
+                        ms.Position = 0;
+                        BrandingLogo = new Avalonia.Media.Imaging.Bitmap(ms);
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+
         if (OperatingSystem.IsMacOS())
         {
             try
@@ -102,33 +129,6 @@ public partial class AboutWindow : Window, INotifyPropertyChanged
             }
             catch { }
         }
-
-        try
-        {
-            var brandingProvider = Zepwire.Desktop.Shared.StaticServiceProvider.Instance?.GetService(typeof(Zepwire.Desktop.Shared.Services.IBrandingProvider)) as Zepwire.Desktop.Shared.Services.IBrandingProvider;
-            if (brandingProvider != null)
-            {
-                var branding = brandingProvider.CurrentBranding;
-                if (!string.IsNullOrWhiteSpace(branding?.Product))
-                {
-                    ProductName = branding.Product;
-                    Title = $"About {branding.Product}";
-                }
-                
-                if (branding?.Icon?.Length > 0)
-                {
-                    try
-                    {
-                        using var ms = new System.IO.MemoryStream(branding.Icon);
-                        this.Icon = new Avalonia.Controls.WindowIcon(ms);
-                        ms.Position = 0;
-                        BrandingLogo = new Avalonia.Media.Imaging.Bitmap(ms);
-                    }
-                    catch { }
-                }
-            }
-        }
-        catch { }
     }
 
     private void OpenPortal_Click(object? sender, RoutedEventArgs e)

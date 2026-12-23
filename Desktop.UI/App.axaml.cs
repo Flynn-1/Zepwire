@@ -105,6 +105,7 @@ public partial class App : Application
 
         if (Mode == AppMode.Chat)
         {
+            ApplyLocalBrandingIcon();
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;

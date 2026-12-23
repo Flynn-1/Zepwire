@@ -12,7 +12,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { api } from '../lib/api';
 import { PERMISSIONS, canModifyUserRole, getRoleRank } from '../lib/permissions';
 import CustomSelect from './CustomSelect';
-import { Button, Badge, Input, Modal } from './ui';
+import { Button, Badge, Input, Modal, ToggleSwitch } from './ui';
 import {
   Search,
   Trash2,
@@ -234,29 +234,6 @@ const PERMISSION_CATEGORIES = [
     implicitPerms: [PERMISSIONS.REMEDIATION_EDIT, PERMISSIONS.REMEDIATION_DELETE]
   }
 ];
-
-const ToggleSwitch = ({ isOn, onToggle, disabled = false }: { isOn: boolean; onToggle: () => void; disabled?: boolean }) => (
-  <button
-    onClick={onToggle}
-    disabled={disabled}
-    type="button"
- className={`relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out cursor-pointer ${
-      disabled ? 'opacity-40 cursor-not-allowed' : ''
-    } ${
-      isOn 
-        ? 'bg-[var(--accent)]' 
-        : 'bg-[var(--input-bg)] border border-[var(--border)]'
-    }`}
-  >
-    <span
- className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full shadow-xs transition duration-200 ease-in-out ${
-        isOn 
-          ? 'translate-x-3.5 bg-[var(--accent-fg)]' 
-          : 'translate-x-0.5 bg-[var(--text-muted)]'
-      }`}
-    />
-  </button>
-);
 
 export default function UserManagementView({
   assets,

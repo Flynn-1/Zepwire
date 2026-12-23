@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ShieldAlert, Check, Trash2 } from 'lucide-react';
-import { Button, Card } from './ui';
+import { Button, Card, ToggleSwitch } from './ui';
 
 interface UninstallProtectionState {
   enabled: boolean;
@@ -116,16 +116,15 @@ export default function UninstallProtectionCard() {
             </p>
           </div>
         </div>
-        <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer shrink-0">
-          <input
-            type="checkbox"
-            checked={state.enabled}
+        <div className="inline-flex items-center gap-2.5 text-xs font-medium text-[var(--text-primary)] shrink-0">
+          <ToggleSwitch
+            isOn={state.enabled}
             disabled={loading || saving}
-            onChange={(e) => setState(prev => ({ ...prev, enabled: e.target.checked }))}
-            className="rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--ring)] w-4 h-4"
+            ariaLabel="Enable Agent Uninstall Protection"
+            onToggle={() => setState(prev => ({ ...prev, enabled: !prev.enabled }))}
           />
           <span>{state.enabled ? 'Enabled' : 'Disabled'}</span>
-        </label>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto] items-end">

@@ -549,6 +549,7 @@ public class AgentHub : Hub<IAgentHubClient>
                     }
                 }
                 else if (!string.IsNullOrEmpty(existingDevice.EnrollmentSecretHash) &&
+                         !string.IsNullOrEmpty(verificationToken) &&
                          FixedTimeTokenEquals(existingDevice.EnrollmentSecretHash, HashEnrollmentSecret(verificationToken)))
                 {
                     // 2b. Pre-provisioned device proving possession of its one-time

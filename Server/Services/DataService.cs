@@ -2737,10 +2737,34 @@ public class DataService : IDataService
             return Result.Fail<(Device, string)>("Pending request not found.");
         }
 
-        var issued = await IssueDeviceEnrollmentSecret(pending.ClaimedDeviceID, pending.ClaimedOrganizationID);
+        var issued = await IssueDeviceEnrollmentSecret(
+            pending.ClaimedDeviceID,
+            pending.ClaimedOrganizationID,
+            DateTimeOffset.UtcNow.AddHours(24));
         if (!issued.IsSuccess)
         {
             return issued;
+        }
+
+        var approvedDevice = await dbContext.Devices.FindAsync(pending.ClaimedDeviceID);
+        if (approvedDevice is not null)
+        {
+            if (string.IsNullOrWhiteSpace(approvedDevice.DeviceName) && !string.IsNullOrWhiteSpace(pending.DeviceName))
+            {
+                approvedDevice.DeviceName = pending.DeviceName;
+            }
+            if (string.IsNullOrWhiteSpace(approvedDevice.Manufacturer) && !string.IsNullOrWhiteSpace(pending.Manufacturer))
+            {
+                approvedDevice.Manufacturer = pending.Manufacturer;
+            }
+            if (string.IsNullOrWhiteSpace(approvedDevice.SerialNumber) && !string.IsNullOrWhiteSpace(pending.SerialNumber))
+            {
+                approvedDevice.SerialNumber = pending.SerialNumber;
+            }
+            if (approvedDevice.Platform == default && pending.Platform != default)
+            {
+                approvedDevice.Platform = pending.Platform;
+            }
         }
 
         pending.Status = "Approved";

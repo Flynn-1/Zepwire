@@ -60,7 +60,9 @@ public class Program
                 {
                     outFile = args[fIdx + 1];
                 }
-                RequestMacOSPermissions(wait: false, outFilePath: outFile);
+                bool shouldPrompt = args.Contains("--request-permissions") ||
+                    (args.Length == 0 && Environment.UserInteractive && Environment.UserName != "root");
+                RequestMacOSPermissions(wait: false, outFilePath: outFile, prompt: shouldPrompt);
                 return;
             }
             if (args.Contains("--wait-for-permissions"))
@@ -439,7 +441,7 @@ public class Program
         return AXIsProcessTrusted();
     }
 
-    private static void RequestMacOSPermissions(bool wait = false, string? outFilePath = null)
+    private static void RequestMacOSPermissions(bool wait = false, string? outFilePath = null, bool prompt = true)
     {
         Console.WriteLine("==================================================");
         Console.WriteLine("  Zepwire Agent — macOS Permission Setup");
@@ -457,7 +459,7 @@ public class Program
             string screenStr = $"[1] Screen Recording Permission : {(screenOk ? "GRANTED" : "NOT GRANTED")}";
             Console.WriteLine(screenStr);
 
-            if (!screenOk && !hasPromptedScreen)
+            if (prompt && !screenOk && !hasPromptedScreen)
             {
                 Console.WriteLine("    Requesting Screen Recording permission prompt from macOS...");
                 CGRequestScreenCaptureAccess();
@@ -481,7 +483,7 @@ public class Program
             {
                 try { System.IO.File.WriteAllText(outFilePath, $"{screenStr}\n{axStr}\n"); } catch { }
             }
-            if (!axOk && !hasPromptedAx)
+            if (prompt && !axOk && !hasPromptedAx)
             {
                 Console.WriteLine("    Requesting Accessibility permission prompt from macOS...");
                 RequestAccessibilityWithPrompt();

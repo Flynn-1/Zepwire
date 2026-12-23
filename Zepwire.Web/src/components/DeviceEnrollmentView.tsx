@@ -9,16 +9,22 @@ interface PendingDeviceItem {
   ClaimedDeviceID?: string;
   deviceName?: string;
   DeviceName?: string;
-  platform?: string;
-  Platform?: string;
+  manufacturer?: string;
+  Manufacturer?: string;
+  serialNumber?: string;
+  SerialNumber?: string;
+  platform?: string | number;
+  Platform?: string | number;
   sourceIP?: string;
   SourceIP?: string;
   reason?: string;
   Reason?: string;
-  firstSeen?: string;
-  FirstSeen?: string;
-  lastSeen?: string;
-  LastSeen?: string;
+  firstSeenAt?: string;
+  FirstSeenAt?: string;
+  lastSeenAt?: string;
+  LastSeenAt?: string;
+  attemptCount?: number;
+  AttemptCount?: number;
 }
 
 export default function DeviceEnrollmentView() {
@@ -275,14 +281,21 @@ export default function DeviceEnrollmentView() {
                   const id = item.id || item.ID || '';
                   const deviceId = item.claimedDeviceID || item.ClaimedDeviceID || '';
                   const name = item.deviceName || item.DeviceName || 'Unknown Device';
-                  const platform = item.platform || item.Platform || '—';
+                  const manufacturer = item.manufacturer || item.Manufacturer || '';
+                  const serial = item.serialNumber || item.SerialNumber || '';
+                  const platform = String(item.platform ?? item.Platform ?? '—');
                   const ip = item.sourceIP || item.SourceIP || '—';
-                  const seen = item.lastSeen || item.LastSeen || item.firstSeen || item.FirstSeen;
+                  const seen = item.lastSeenAt || item.LastSeenAt || item.firstSeenAt || item.FirstSeenAt;
                   return (
                     <tr key={id}>
                       <td className="py-3 pr-3">
                         <div className="font-semibold text-[var(--text-primary)]">{name}</div>
                         <div className="font-mono text-[10px] text-[var(--text-muted)]">{deviceId}</div>
+                        {(manufacturer || serial) && (
+                          <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                            {[manufacturer, serial ? `S/N: ${serial}` : ''].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 pr-3 text-[var(--text-secondary)]">{platform}</td>
                       <td className="py-3 pr-3 font-mono text-[var(--text-secondary)]">{ip}</td>

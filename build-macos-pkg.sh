@@ -1231,11 +1231,24 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
           || launchctl asuser "$ACTIVE_UID" launchctl load -w "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
     fi
 
-    launchctl asuser "$ACTIVE_UID" open -n -a "$APP_DIR" --args --request-permissions 2>/dev/null || true
-
-    WIZARD_SCRIPT="$INSTALL_DIR/ZepwireSetupWizard.scpt"
     PERMS_TMP="$(mktemp -d)"
-    cat > "$WIZARD_SCRIPT" <<EOF
+    chmod 755 "$PERMS_TMP" 2>/dev/null || true
+    launchctl asuser "$ACTIVE_UID" open -W -n -a "$APP_DIR" --args --check-permissions-file "$PERMS_TMP/zep_perms.txt" 2>/dev/null || true
+
+    HAS_SR=0
+    HAS_AX=0
+    if [ -f "$PERMS_TMP/zep_perms.txt" ]; then
+        grep -q "\[1\] Screen Recording Permission : GRANTED" "$PERMS_TMP/zep_perms.txt" && HAS_SR=1 || true
+        grep -q "\[2\] Accessibility Permission    : GRANTED" "$PERMS_TMP/zep_perms.txt" && HAS_AX=1 || true
+    fi
+
+    if [ "$HAS_SR" -eq 1 ] && [ "$HAS_AX" -eq 1 ]; then
+        rm -rf "$PERMS_TMP" 2>/dev/null || true
+    else
+        launchctl asuser "$ACTIVE_UID" open -n -a "$APP_DIR" --args --request-permissions 2>/dev/null || true
+
+        WIZARD_SCRIPT="$INSTALL_DIR/ZepwireSetupWizard.scpt"
+        cat > "$WIZARD_SCRIPT" <<EOF
     delay 2
     repeat
         set isAx to false
@@ -1276,8 +1289,9 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
         end if
     end repeat
 EOF
-    chmod 644 "$WIZARD_SCRIPT"
-    launchctl asuser "$ACTIVE_UID" osascript "$WIZARD_SCRIPT" >/dev/null 2>&1 &
+        chmod 644 "$WIZARD_SCRIPT"
+        launchctl asuser "$ACTIVE_UID" osascript "$WIZARD_SCRIPT" >/dev/null 2>&1 &
+    fi
 fi
 
 exit 0

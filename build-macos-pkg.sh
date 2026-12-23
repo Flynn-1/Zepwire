@@ -1046,14 +1046,22 @@ EOF
 #!/bin/bash
 set -euo pipefail
 
+UNINSTALL_META="/Library/Application Support/Zepwire/Branding/uninstall-meta.json"
 CONN_INFO="/Library/Application Support/Zepwire/Agent/ConnectionInfo.json"
 UNINSTALL_SCRIPT="/Library/Application Support/Zepwire/Agent/uninstall-mac.sh"
 
+META_FILE=""
+if [ -r "$UNINSTALL_META" ]; then
+    META_FILE="$UNINSTALL_META"
+elif [ -r "$CONN_INFO" ]; then
+    META_FILE="$CONN_INFO"
+fi
+
 HOST=""
 ORG_ID=""
-if [ -f "$CONN_INFO" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
-    HOST="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d.get("Host") or "").rstrip("/"))' "$CONN_INFO" 2>/dev/null || echo "")"
-    ORG_ID="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("OrganizationID") or "")' "$CONN_INFO" 2>/dev/null || echo "")"
+if [ -n "$META_FILE" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
+    HOST="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d.get("Host") or "").rstrip("/"))' "$META_FILE" 2>/dev/null || echo "")"
+    ORG_ID="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("OrganizationID") or "")' "$META_FILE" 2>/dev/null || echo "")"
 fi
 
 if [ -n "$HOST" ] && [ -n "$ORG_ID" ]; then
@@ -1236,6 +1244,19 @@ with open(path, 'w', encoding='utf-8') as f:
     json.dump(d, f, indent=2)
 PYEOF
     cp -f "$CONN_INFO" "$IDENTITY_FILE" 2>/dev/null || true
+fi
+mkdir -p "$INSTALL_DIR/Branding"
+chmod 755 "$INSTALL_DIR/Branding" 2>/dev/null || true
+if [ -f "$CONN_INFO" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
+    /usr/bin/python3 - "$CONN_INFO" "$INSTALL_DIR/Branding/uninstall-meta.json" <<'PYEOF' 2>/dev/null || true
+import json, sys
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, 'r', encoding='utf-8') as f:
+    d = json.load(f)
+with open(dst, 'w', encoding='utf-8') as f:
+    json.dump({'Host': d.get('Host', ''), 'OrganizationID': d.get('OrganizationID', '')}, f, indent=2)
+PYEOF
+    chmod 644 "$INSTALL_DIR/Branding/uninstall-meta.json" 2>/dev/null || true
 fi
 chmod 644 "$CONN_INFO" 2>/dev/null || true
 chmod 600 "$IDENTITY_FILE" 2>/dev/null || true

@@ -1169,30 +1169,6 @@ chown root:wheel "$LAUNCH_DAEMONS/com.zepwire.agent.plist" "$LAUNCH_AGENTS/com.z
 
 xattr -rd com.apple.quarantine "$APP_DIR" "$INSTALL_DIR" "$UNINSTALL_APP" 2>/dev/null || true
 
-for bundle in "$APP_DIR" "$TRAY_APP"; do
-    rm -rf "$bundle/Contents/MacOS/runtimes/win" "$bundle/Contents/MacOS/runtimes/linux" 2>/dev/null || true
-    rm -f "$bundle/Contents/MacOS/"*.pdb 2>/dev/null || true
-    if [ -d "$bundle/Contents/MacOS/runtimes" ] && [ ! -L "$bundle/Contents/MacOS/runtimes" ]; then
-        mv "$bundle/Contents/MacOS/runtimes" "$bundle/Contents/Resources/runtimes" 2>/dev/null || true
-        ln -sf "../Resources/runtimes" "$bundle/Contents/MacOS/runtimes" 2>/dev/null || true
-    fi
-    for f in "$bundle/Contents/MacOS/"*.json "$bundle/Contents/MacOS/"*.xml "$bundle/Contents/MacOS/"*.txt; do
-        if [ -f "$f" ] && [ ! -L "$f" ]; then
-            fname=$(basename "$f")
-            mv -f "$f" "$bundle/Contents/Resources/$fname" 2>/dev/null || true
-            ln -sf "../Resources/$fname" "$bundle/Contents/MacOS/$fname" 2>/dev/null || true
-        fi
-    done
-    find "$bundle/Contents/MacOS" -type f -name "*.dylib" -exec codesign --force --sign - {} \; 2>/dev/null || true
-done
-codesign --force --sign - --identifier "com.zepwire.agent" -r '=designated => identifier "com.zepwire.agent"' "$APP_DIR" 2>/dev/null || true
-codesign --force --sign - --identifier "com.zepwire.tray" -r '=designated => identifier "com.zepwire.tray"' "$TRAY_APP" 2>/dev/null || true
-codesign --force --sign - --identifier "com.zepwire.agent.uninstaller" "$UNINSTALL_APP" 2>/dev/null || true
-
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DIR" 2>/dev/null || true
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$TRAY_APP" 2>/dev/null || true
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$UNINSTALL_APP" 2>/dev/null || true
-
 CONN_INFO="$AGENT_DIR/ConnectionInfo.json"
 IDENTITY_FILE="$INSTALL_DIR/identity.json"
 PKG_SOURCE="${1:-}"
@@ -1262,9 +1238,38 @@ PYEOF
     cp -f "$CONN_INFO" "$IDENTITY_FILE" 2>/dev/null || true
 fi
 chmod 600 "$IDENTITY_FILE" "$CONN_INFO" 2>/dev/null || true
-cp -f "$CONN_INFO" "$APP_DIR/Contents/MacOS/ConnectionInfo.json" 2>/dev/null || true
 cp -f "$CONN_INFO" "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
-chmod 644 "$APP_DIR/Contents/MacOS/ConnectionInfo.json" "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
+chmod 644 "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
+rm -f "$APP_DIR/Contents/MacOS/ConnectionInfo.json" 2>/dev/null || true
+ln -sf "../Resources/ConnectionInfo.json" "$APP_DIR/Contents/MacOS/ConnectionInfo.json" 2>/dev/null || true
+
+for bundle in "$APP_DIR" "$TRAY_APP"; do
+    rm -rf "$bundle/Contents/MacOS/runtimes/win" "$bundle/Contents/MacOS/runtimes/linux" "$bundle/Contents/MacOS/BuildHost-net472" 2>/dev/null || true
+    rm -f "$bundle/Contents/MacOS/"*.pdb 2>/dev/null || true
+    for dir in runtimes BuildHost-netcore; do
+        if [ -d "$bundle/Contents/MacOS/$dir" ] && [ ! -L "$bundle/Contents/MacOS/$dir" ]; then
+            mv "$bundle/Contents/MacOS/$dir" "$bundle/Contents/Resources/$dir" 2>/dev/null || true
+            ln -sf "../Resources/$dir" "$bundle/Contents/MacOS/$dir" 2>/dev/null || true
+        fi
+    done
+    for f in "$bundle/Contents/MacOS/"*.json "$bundle/Contents/MacOS/"*.xml "$bundle/Contents/MacOS/"*.txt; do
+        if [ -f "$f" ] && [ ! -L "$f" ]; then
+            fname=$(basename "$f")
+            mv -f "$f" "$bundle/Contents/Resources/$fname" 2>/dev/null || true
+            ln -sf "../Resources/$fname" "$bundle/Contents/MacOS/$fname" 2>/dev/null || true
+        fi
+    done
+    find "$bundle/Contents/MacOS" -type f -name "*.dylib" -exec codesign --force --sign - {} \; 2>/dev/null || true
+done
+codesign --force --sign - --identifier "com.zepwire.agent" -r '=designated => identifier "com.zepwire.agent"' "$APP_DIR/Contents/MacOS/Zepwire_Agent" 2>/dev/null || true
+codesign --force --sign - --identifier "com.zepwire.agent" -r '=designated => identifier "com.zepwire.agent"' "$APP_DIR" 2>/dev/null || true
+codesign --force --sign - --identifier "com.zepwire.tray" -r '=designated => identifier "com.zepwire.tray"' "$TRAY_APP/Contents/MacOS/Zepwire_Tray" 2>/dev/null || true
+codesign --force --sign - --identifier "com.zepwire.tray" -r '=designated => identifier "com.zepwire.tray"' "$TRAY_APP" 2>/dev/null || true
+codesign --force --sign - --identifier "com.zepwire.agent.uninstaller" "$UNINSTALL_APP" 2>/dev/null || true
+
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DIR" 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$TRAY_APP" 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$UNINSTALL_APP" 2>/dev/null || true
 
 if [ -f "$LAUNCH_DAEMONS/com.zepwire.agent.plist" ]; then
     launchctl bootout system "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null || true

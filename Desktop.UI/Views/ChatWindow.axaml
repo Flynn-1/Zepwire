@@ -15,13 +15,12 @@
     MinHeight="460"
     x:CompileBindings="True"
     x:DataType="vm:IChatWindowViewModel"
-    Background="{DynamicResource MacWindowBackgroundBrush}"
+    Background="#111217"
     Closed="ChatWindow_Closed"
     ExtendClientAreaChromeHints="PreferSystemChrome, OSXThickTitleBar"
-    ExtendClientAreaTitleBarHeightHint="44"
+    ExtendClientAreaTitleBarHeightHint="40"
     ExtendClientAreaToDecorationsHint="True"
     Opened="ChatWindow_Opened"
-    TransparencyLevelHint="Mica, AcrylicBlur"
     WindowStartupLocation="CenterScreen"
     mc:Ignorable="d">
 
@@ -29,51 +28,78 @@
         <fakes:FakeChatWindowViewModel />
     </Design.DataContext>
 
+    <Window.Styles>
+        <Style Selector="TextBox.composer">
+            <Setter Property="Background" Value="#111217" />
+            <Setter Property="BorderBrush" Value="#272A32" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#F4F4F5" />
+            <Setter Property="CaretBrush" Value="#FACC15" />
+            <Setter Property="SelectionBrush" Value="#4DFACC15" />
+        </Style>
+        <Style Selector="TextBox.composer:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="#111217" />
+            <Setter Property="BorderBrush" Value="#3F3F46" />
+        </Style>
+        <Style Selector="TextBox.composer:focus /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="#111217" />
+            <Setter Property="BorderBrush" Value="#FACC15" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button.sendBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#EAB308" />
+        </Style>
+        <Style Selector="Button.sendBtn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#CA8A04" />
+        </Style>
+    </Window.Styles>
+
     <Window.Resources>
         <DataTemplate x:Key="OutgoingMessageTemplate" x:DataType="models:ChatMessage">
             <StackPanel
-                Margin="52,4,0,4"
+                Margin="56,5,0,5"
                 HorizontalAlignment="Right"
                 Spacing="3">
                 <Border
                     Padding="13,9"
-                    Background="{DynamicResource MacAccentBrush}"
-                    CornerRadius="16,16,4,16">
+                    Background="#FACC15"
+                    CornerRadius="12,4,12,12">
                     <TextBlock
                         FontSize="13"
-                        Foreground="{DynamicResource MacAccentTextBrush}"
+                        FontWeight="Medium"
+                        Foreground="#18181B"
                         Text="{Binding Message}"
                         TextWrapping="Wrap" />
                 </Border>
                 <TextBlock
-                    Margin="0,0,4,0"
+                    Margin="0,0,2,0"
                     HorizontalAlignment="Right"
                     FontSize="10"
-                    Foreground="{DynamicResource MacTertiaryTextBrush}"
+                    Foreground="#71717A"
                     Text="You" />
             </StackPanel>
         </DataTemplate>
 
         <DataTemplate x:Key="IncomingMessageTemplate" x:DataType="models:ChatMessage">
             <StackPanel
-                Margin="0,4,52,4"
+                Margin="0,5,56,5"
                 HorizontalAlignment="Left"
                 Spacing="3">
                 <TextBlock
-                    Margin="4,0,0,0"
+                    Margin="2,0,0,0"
                     FontSize="10"
-                    FontWeight="SemiBold"
-                    Foreground="{DynamicResource MacSecondaryTextBrush}"
+                    FontWeight="Medium"
+                    Foreground="#A1A1AA"
                     Text="{Binding SenderName}" />
                 <Border
                     Padding="13,9"
-                    Background="{DynamicResource MacCardBackgroundBrush}"
-                    BorderBrush="{DynamicResource MacCardBorderBrush}"
+                    Background="#181A20"
+                    BorderBrush="#272A32"
                     BorderThickness="1"
-                    CornerRadius="16,16,16,4">
+                    CornerRadius="4,12,12,12">
                     <TextBlock
                         FontSize="13"
-                        Foreground="{DynamicResource MacPrimaryTextBrush}"
+                        Foreground="#F4F4F5"
                         Text="{Binding Message}"
                         TextWrapping="Wrap" />
                 </Border>
@@ -83,16 +109,16 @@
         <DataTemplate x:Key="DisconnectedMessageTemplate" x:DataType="models:ChatMessage">
             <Border
                 Margin="16,8"
-                Padding="12,5"
+                Padding="12,6"
                 HorizontalAlignment="Center"
-                Background="{DynamicResource MacCardBackgroundBrush}"
-                BorderBrush="{DynamicResource MacCardBorderBrush}"
+                Background="#181A20"
+                BorderBrush="#272A32"
                 BorderThickness="1"
-                CornerRadius="12">
+                CornerRadius="8">
                 <TextBlock
                     FontSize="11"
                     FontStyle="Italic"
-                    Foreground="{DynamicResource MacSecondaryTextBrush}"
+                    Foreground="#A1A1AA"
                     Text="{Binding Message}"
                     TextAlignment="Center"
                     TextWrapping="Wrap" />
@@ -106,95 +132,92 @@
             OutgoingTemplate="{StaticResource OutgoingMessageTemplate}" />
     </Window.Resources>
 
-    <Grid RowDefinitions="44, Auto, *, Auto">
-        <!--  Seamless glass titlebar  -->
+    <Grid RowDefinitions="40, Auto, *, Auto">
         <Border
             Grid.Row="0"
-            Background="Transparent"
-            BorderBrush="{DynamicResource MacDividerBrush}"
+            Background="#111217"
+            BorderBrush="#272A32"
             BorderThickness="0,0,0,1"
             IsHitTestVisible="False">
             <TextBlock
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
-                FontSize="13"
+                FontSize="12"
                 FontWeight="SemiBold"
-                Foreground="{DynamicResource MacPrimaryTextBrush}"
+                Foreground="#E4E4E7"
                 Text="Support Chat" />
         </Border>
 
-        <!--  Technician / Session Card  -->
         <Border
             Grid.Row="1"
-            Margin="16,12,16,8"
-            Padding="14,12"
-            Background="{DynamicResource MacCardBackgroundBrush}"
-            BorderBrush="{DynamicResource MacCardBorderBrush}"
-            BorderThickness="1"
-            CornerRadius="12">
+            Padding="16,12"
+            Background="#FACC15">
             <Grid ColumnDefinitions="Auto, *, Auto">
                 <Border
                     Grid.Column="0"
-                    Width="36"
-                    Height="36"
-                    Margin="0,0,12,0"
-                    Background="{DynamicResource MacAccentBrush}"
-                    CornerRadius="18">
-                    <TextBlock
+                    Width="32"
+                    Height="32"
+                    Margin="0,0,11,0"
+                    Background="#1F18181B"
+                    CornerRadius="8">
+                    <Path
+                        Width="15"
+                        Height="15"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        FontSize="12"
-                        FontWeight="SemiBold"
-                        Foreground="{DynamicResource MacAccentTextBrush}"
-                        Text="IT" />
+                        Data="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"
+                        Fill="Transparent"
+                        Stretch="Uniform"
+                        Stroke="#18181B"
+                        StrokeThickness="1.8" />
                 </Border>
 
                 <StackPanel
                     Grid.Column="1"
                     VerticalAlignment="Center"
-                    Spacing="2">
+                    Spacing="1">
                     <TextBlock
-                        FontSize="14"
+                        FontSize="13"
                         FontWeight="SemiBold"
-                        Foreground="{DynamicResource MacPrimaryTextBrush}"
+                        Foreground="#18181B"
                         Text="{Binding SenderName}"
                         TextTrimming="CharacterEllipsis" />
                     <TextBlock
-                        FontSize="12"
-                        Foreground="{DynamicResource MacSecondaryTextBrush}"
+                        FontSize="11"
+                        Foreground="#B318181B"
                         Text="{Binding OrganizationName}"
                         TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
                 <Border
                     Grid.Column="2"
-                    Margin="12,0,0,0"
-                    Padding="10,4"
+                    Margin="10,0,0,0"
+                    Padding="9,4"
                     VerticalAlignment="Center"
-                    Background="{DynamicResource MacStatusInstalledBgBrush}"
-                    CornerRadius="12">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
+                    Background="#1F18181B"
+                    CornerRadius="10">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
                         <Ellipse
-                            Width="7"
-                            Height="7"
+                            Width="6"
+                            Height="6"
                             VerticalAlignment="Center"
-                            Fill="#34C759" />
+                            Fill="#16A34A" />
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="11"
                             FontWeight="SemiBold"
-                            Foreground="{DynamicResource MacStatusInstalledFgBrush}"
+                            Foreground="#18181B"
                             Text="Connected" />
                     </StackPanel>
                 </Border>
             </Grid>
         </Border>
 
-        <!--  Messages List  -->
         <ScrollViewer
             x:Name="MessagesScrollViewer"
             Grid.Row="2"
-            Padding="16,6"
+            Padding="16,12"
+            Background="#111217"
             HorizontalScrollBarVisibility="Disabled"
             VerticalScrollBarVisibility="Auto">
             <ItemsControl
@@ -204,12 +227,11 @@
                 ItemsSource="{Binding ChatMessages}" />
         </ScrollViewer>
 
-        <!--  Bottom Message Composer  -->
         <Border
             Grid.Row="3"
-            Padding="16,12,16,16"
-            Background="{DynamicResource MacWindowBackgroundBrush}"
-            BorderBrush="{DynamicResource MacDividerBrush}"
+            Padding="14,12"
+            Background="#181A20"
+            BorderBrush="#272A32"
             BorderThickness="0,1,0,0">
             <Grid ColumnDefinitions="*, Auto">
                 <TextBox
@@ -220,12 +242,9 @@
                     Padding="14,9"
                     VerticalContentAlignment="Center"
                     AcceptsReturn="True"
-                    Background="{DynamicResource MacSearchBgBrush}"
-                    BorderBrush="{DynamicResource MacSearchBorderBrush}"
-                    BorderThickness="1"
+                    Classes="composer"
                     CornerRadius="18"
                     FontSize="13"
-                    Foreground="{DynamicResource MacPrimaryTextBrush}"
                     Text="{Binding InputText, Mode=TwoWay}"
                     TextWrapping="Wrap"
                     Watermark="Type a message..." />
@@ -233,20 +252,28 @@
                 <Button
                     x:Name="SendButton"
                     Grid.Column="1"
+                    Width="36"
                     Height="36"
-                    Padding="16,0"
+                    Padding="0"
                     VerticalAlignment="Bottom"
-                    Background="{DynamicResource MacAccentBrush}"
+                    Background="#FACC15"
+                    Classes="sendBtn"
                     Click="SendButton_Click"
                     CornerRadius="18"
                     Cursor="Hand"
-                    Foreground="{DynamicResource MacAccentTextBrush}">
-                    <TextBlock
+                    Foreground="#18181B">
+                    <Path
+                        Width="15"
+                        Height="15"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        FontSize="13"
-                        FontWeight="SemiBold"
-                        Text="Send" />
+                        Data="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
+                        Fill="Transparent"
+                        Stretch="Uniform"
+                        Stroke="#18181B"
+                        StrokeLineCap="Round"
+                        StrokeJoin="Round"
+                        StrokeThickness="1.9" />
                 </Button>
             </Grid>
         </Border>

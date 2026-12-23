@@ -1080,6 +1080,24 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         {
             var config = GetServerConfig();
             var (localOs, localArch) = GetLocalOsAndArch();
+
+            if (Apps.Count == 0)
+            {
+                var cachePath = GetCatalogCachePath();
+                if (File.Exists(cachePath))
+                {
+                    try
+                    {
+                        var cachedJson = await File.ReadAllTextAsync(cachePath);
+                        if (!string.IsNullOrWhiteSpace(cachedJson))
+                        {
+                            PopulateAppsFromJson(cachedJson, config, localOs, localArch, offline: true);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
             var ipcResponse = await SendSelfServiceIpcAsync(new
             {
                 Action = "list",
@@ -1098,137 +1116,27 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                 });
             }
 
-            string? content = null;
-            var offline = false;
-
             if (ipcResponse.Ok && !string.IsNullOrWhiteSpace(ipcResponse.Body))
             {
-                content = ipcResponse.Body;
                 try
                 {
-                    await File.WriteAllTextAsync(GetCatalogCachePath(), content);
+                    await File.WriteAllTextAsync(GetCatalogCachePath(), ipcResponse.Body);
                 }
                 catch { }
+                PopulateAppsFromJson(ipcResponse.Body, config, localOs, localArch, offline: false);
             }
-            else
+            else if (Apps.Count == 0)
             {
-                // Offline fallback: load last synced catalog from disk so installed apps stay visible
                 var cachePath = GetCatalogCachePath();
                 if (File.Exists(cachePath))
                 {
-                    content = await File.ReadAllTextAsync(cachePath);
-                    offline = true;
-                }
-            }
-
-            if (!string.IsNullOrWhiteSpace(content))
-            {
-                using var doc = System.Text.Json.JsonDocument.Parse(content);
-                var loadedApps = new List<AppModelItem>();
-                foreach (var element in doc.RootElement.EnumerateArray())
-                {
-                    var targetOs = element.TryGetProperty("targetOS", out var tos) || element.TryGetProperty("TargetOS", out tos) ? tos.GetString() : "All";
-                    var targetArch = element.TryGetProperty("targetArchitecture", out var tarch) || element.TryGetProperty("TargetArchitecture", out tarch) ? tarch.GetString() : "All";
-                    if (!IsAppCompatibleLocally(targetOs, targetArch, localOs, localArch))
+                    var cached = await File.ReadAllTextAsync(cachePath);
+                    if (!string.IsNullOrWhiteSpace(cached))
                     {
-                        continue;
-                    }
-
-                    var name = element.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                    var description = element.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "";
-                    var downloadUrl = element.TryGetProperty("downloadUrl", out var u) ? u.GetString() ?? "" : "";
-                    var uninstallPath = element.TryGetProperty("uninstallPath", out var up) ? up.GetString() ?? "" : "";
-                    var uninstallArguments = element.TryGetProperty("uninstallArguments", out var ua) ? ua.GetString() ?? "" : "";
-                    var sha256Hash = element.TryGetProperty("sha256Hash", out var sh) || element.TryGetProperty("shA256Hash", out sh) ? sh.GetString() ?? "" : "";
-                    var serverVersion = element.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "";
-                    var rawCategory = element.TryGetProperty("category", out var c) ? c.GetString()?.Trim() ?? "" : "";
-                    
-                    if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(downloadUrl))
-                    {
-                        var installInfo = IsApplicationInstalled(name);
-                        string category = rawCategory;
-                        string version = !string.IsNullOrEmpty(installInfo.Version) && installInfo.Version != "Unknown" 
-                            ? installInfo.Version 
-                            : serverVersion;
-                        if (string.IsNullOrEmpty(version))
-                        {
-                            version = installInfo.IsInstalled ? "1.0.0" : "";
-                        }
-                        
-                        // Compare versions if both are present
-                        string initialStatus = installInfo.IsInstalled ? "Installed" : "Idle";
-                        if (!offline && installInfo.IsInstalled && !string.IsNullOrEmpty(serverVersion) && !string.IsNullOrEmpty(installInfo.Version))
-                        {
-                            if (Version.TryParse(serverVersion.Trim('v', 'V'), out var sv) && Version.TryParse(installInfo.Version.Trim('v', 'V'), out var iv))
-                            {
-                                if (sv > iv) initialStatus = "Update Available";
-                            }
-                        }
-
-                        if (string.IsNullOrEmpty(uninstallPath) && installInfo.IsInstalled)
-                        {
-                            uninstallPath = installInfo.UninstallString;
-                        }
-
-                        string size = !string.IsNullOrEmpty(installInfo.Size) && installInfo.Size != "N/A"
-                            ? installInfo.Size 
-                            : GetAdvertisedAppSize(name);
-                        string lastUpdated = offline ? "Cached" : "Recent";
-
-                        var appId = element.TryGetProperty("id", out var idProp) || element.TryGetProperty("ID", out idProp) ? idProp.GetString() ?? "" : "";
-                        var iconUrl = element.TryGetProperty("iconUrl", out var iuProp) || element.TryGetProperty("IconUrl", out iuProp) ? iuProp.GetString() ?? "" : "";
-
-                        var appItem = new AppModelItem(name, description, downloadUrl, uninstallPath, uninstallArguments, sha256Hash, config.Host, config.DeviceId, category, version, size, lastUpdated, initialStatus, iconUrl, appId, installInfo.InstallLocation);
-                        loadedApps.Add(appItem);
+                        PopulateAppsFromJson(cached, config, localOs, localArch, offline: true);
+                        return;
                     }
                 }
-
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    IsOfflineMode = offline;
-                    Apps.Clear();
-                    foreach (var app in loadedApps)
-                    {
-                        AddAppItem(app);
-                    }
-
-                    // Dynamically build categories from organization's actual published apps
-                    Categories.Clear();
-                    var categoryGroups = loadedApps
-                        .Where(a => !string.IsNullOrWhiteSpace(a.Category))
-                        .GroupBy(a => a.Category.Trim(), StringComparer.OrdinalIgnoreCase)
-                        .OrderBy(g => g.Key)
-                        .ToList();
-
-                    int colorIdx = 0;
-                    foreach (var group in categoryGroups)
-                    {
-                        var catName = group.Key;
-                        var catCount = group.Count();
-                        var color = CategoryDotColors[colorIdx % CategoryDotColors.Length];
-                        colorIdx++;
-
-                        var catItem = new SelfServiceCategoryItem
-                        {
-                            Name = catName,
-                            Count = catCount,
-                            DotBrush = Brush.Parse(color),
-                            IsSelected = string.Equals(SelectedCategory, catName, StringComparison.OrdinalIgnoreCase)
-                        };
-                        catItem.SelectCommand = new RelayCommand(() => SelectCategory(catName));
-                        Categories.Add(catItem);
-                    }
-
-                    OnPropertyChanged(nameof(HasCategories));
-                    LastUpdated = offline
-                        ? $"{DateTime.Now:MM/dd/yyyy hh:mm:ss tt} (Offline Cache)"
-                        : DateTime.Now.ToString("MM/dd/yyyy hh:mm:ss tt");
-                    UpdateTabCounts();
-                    RefreshFilteredList();
-                });
-            }
-            else
-            {
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => IsOfflineMode = true);
             }
         }
@@ -1237,6 +1145,115 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             Debug.WriteLine($"Failed to load apps dynamically: {ex.Message}");
             Avalonia.Threading.Dispatcher.UIThread.Post(() => IsOfflineMode = true);
         }
+    }
+
+    private void PopulateAppsFromJson(
+        string content,
+        (string Host, string DeviceId, string OrganizationId) config,
+        string localOs,
+        string localArch,
+        bool offline)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(content);
+        var loadedApps = new List<AppModelItem>();
+        foreach (var element in doc.RootElement.EnumerateArray())
+        {
+            var targetOs = element.TryGetProperty("targetOS", out var tos) || element.TryGetProperty("TargetOS", out tos) ? tos.GetString() : "All";
+            var targetArch = element.TryGetProperty("targetArchitecture", out var tarch) || element.TryGetProperty("TargetArchitecture", out tarch) ? tarch.GetString() : "All";
+            if (!IsAppCompatibleLocally(targetOs, targetArch, localOs, localArch))
+            {
+                continue;
+            }
+
+            var name = element.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+            var description = element.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "";
+            var downloadUrl = element.TryGetProperty("downloadUrl", out var u) ? u.GetString() ?? "" : "";
+            var uninstallPath = element.TryGetProperty("uninstallPath", out var up) ? up.GetString() ?? "" : "";
+            var uninstallArguments = element.TryGetProperty("uninstallArguments", out var ua) ? ua.GetString() ?? "" : "";
+            var sha256Hash = element.TryGetProperty("sha256Hash", out var sh) || element.TryGetProperty("shA256Hash", out sh) ? sh.GetString() ?? "" : "";
+            var serverVersion = element.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "";
+            var rawCategory = element.TryGetProperty("category", out var c) ? c.GetString()?.Trim() ?? "" : "";
+
+            if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(downloadUrl))
+            {
+                var installInfo = IsApplicationInstalled(name);
+                string version = !string.IsNullOrEmpty(installInfo.Version) && installInfo.Version != "Unknown"
+                    ? installInfo.Version
+                    : serverVersion;
+                if (string.IsNullOrEmpty(version))
+                {
+                    version = installInfo.IsInstalled ? "1.0.0" : "";
+                }
+
+                string initialStatus = installInfo.IsInstalled ? "Installed" : "Idle";
+                if (!offline && installInfo.IsInstalled && !string.IsNullOrEmpty(serverVersion) && !string.IsNullOrEmpty(installInfo.Version))
+                {
+                    if (Version.TryParse(serverVersion.Trim('v', 'V'), out var sv) && Version.TryParse(installInfo.Version.Trim('v', 'V'), out var iv))
+                    {
+                        if (sv > iv) initialStatus = "Update Available";
+                    }
+                }
+
+                if (string.IsNullOrEmpty(uninstallPath) && installInfo.IsInstalled)
+                {
+                    uninstallPath = installInfo.UninstallString;
+                }
+
+                string size = !string.IsNullOrEmpty(installInfo.Size) && installInfo.Size != "N/A"
+                    ? installInfo.Size
+                    : GetAdvertisedAppSize(name);
+                string lastUpdated = offline ? "Cached" : "Recent";
+
+                var appId = element.TryGetProperty("id", out var idProp) || element.TryGetProperty("ID", out idProp) ? idProp.GetString() ?? "" : "";
+                var iconUrl = element.TryGetProperty("iconUrl", out var iuProp) || element.TryGetProperty("IconUrl", out iuProp) ? iuProp.GetString() ?? "" : "";
+
+                var appItem = new AppModelItem(name, description, downloadUrl, uninstallPath, uninstallArguments, sha256Hash, config.Host, config.DeviceId, rawCategory, version, size, lastUpdated, initialStatus, iconUrl, appId, installInfo.InstallLocation);
+                loadedApps.Add(appItem);
+            }
+        }
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            IsOfflineMode = offline;
+            Apps.Clear();
+            foreach (var app in loadedApps)
+            {
+                AddAppItem(app);
+            }
+
+            Categories.Clear();
+            var categoryGroups = loadedApps
+                .Where(a => !string.IsNullOrWhiteSpace(a.Category))
+                .GroupBy(a => a.Category.Trim(), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g.Key)
+                .ToList();
+
+            int colorIdx = 0;
+            foreach (var group in categoryGroups)
+            {
+                var catName = group.Key;
+                var catCount = group.Count();
+                var color = CategoryDotColors[colorIdx % CategoryDotColors.Length];
+                colorIdx++;
+
+                var catItem = new SelfServiceCategoryItem
+                {
+                    Name = catName,
+                    Count = catCount,
+                    DotBrush = Brush.Parse(color),
+                    IsSelected = string.Equals(SelectedCategory, catName, StringComparison.OrdinalIgnoreCase)
+                };
+                catItem.SelectCommand = new RelayCommand(() => SelectCategory(catName));
+                Categories.Add(catItem);
+            }
+
+            OnPropertyChanged(nameof(HasCategories));
+            LastUpdated = offline
+                ? $"{DateTime.Now:MM/dd/yyyy hh:mm:ss tt} (Offline Cache)"
+                : DateTime.Now.ToString("MM/dd/yyyy hh:mm:ss tt");
+            UpdateTabCounts();
+            RefreshFilteredList();
+        });
     }
 
     public void SelectCategory(string catName)

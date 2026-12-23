@@ -253,6 +253,8 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     _configService.SaveConnectionInfo(_connectionInfo);
                 }
 
+                _ = Task.Run(BrandingUpdated);
+
                 if (!string.IsNullOrEmpty(result.DeviceId) &&
                     (result.DeviceId != _connectionInfo.DeviceID || result.OrganizationId != _connectionInfo.OrganizationID))
                 {

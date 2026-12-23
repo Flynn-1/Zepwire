@@ -15,6 +15,7 @@ namespace Zepwire.Agent.Services.MacOS;
 
 public class AppLauncherMac : IAppLauncher
 {
+    private readonly IConfigService _configService;
     private readonly ConnectionInfo _connectionInfo;
     private readonly ILogger<AppLauncherMac> _logger;
 
@@ -34,6 +35,7 @@ public class AppLauncherMac : IAppLauncher
         IConfigService configService,
         ILogger<AppLauncherMac> logger)
     {
+        _configService = configService;
         _connectionInfo = configService.GetConnectionInfo();
         _logger = logger;
     }
@@ -145,14 +147,17 @@ public class AppLauncherMac : IAppLauncher
         try
         {
             var binaryPath = ResolveTrayBinaryPath();
+            var connInfo = _configService.GetConnectionInfo() ?? _connectionInfo;
             var subArgs = new[]
             {
                 "--mode", "Chat",
-                "--host", ValidateArg(_connectionInfo.Host, nameof(_connectionInfo.Host)),
+                "--host", ValidateArg(connInfo.Host, nameof(connInfo.Host)),
                 "--pipe-name", ValidateArg(pipeName, nameof(pipeName)),
                 "--requester-name", ValidateArg(requesterName, nameof(requesterName)),
                 "--org-name", ValidateArg(orgName, nameof(orgName)),
-                "--org-id", ValidateArg(orgId, nameof(orgId))
+                "--org-id", ValidateArg(orgId, nameof(orgId)),
+                "--device-id", ValidateArg(connInfo.DeviceID, nameof(connInfo.DeviceID)),
+                "--device-token", ValidateArg(connInfo.ServerVerificationToken, nameof(connInfo.ServerVerificationToken))
             };
             var psi = BuildProcessStartInfo(binaryPath, subArgs);
             var proc = Process.Start(psi);

@@ -47,8 +47,8 @@
           <SolidColorBrush x:Key="MacSecondaryBtnBgBrush" Color="#F2F2F7" />
           <SolidColorBrush x:Key="MacSecondaryBtnBorderBrush" Color="#D1D1D6" />
           <SolidColorBrush x:Key="MacSecondaryBtnFgBrush" Color="#1D1D1F" />
-          <SolidColorBrush x:Key="MacSidebarHoverBrush" Color="#0000000C" />
-          <SolidColorBrush x:Key="MacTableRowHoverBrush" Color="#00000008" />
+          <SolidColorBrush x:Key="MacSidebarHoverBrush" Color="#0C000000" />
+          <SolidColorBrush x:Key="MacTableRowHoverBrush" Color="#08000000" />
           <SolidColorBrush x:Key="MacSidebarActiveBrush" Color="#007AFF" />
           <SolidColorBrush x:Key="MacSidebarActiveFgBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="MacScrollBarThumbBrush" Color="#33000000" />
@@ -91,8 +91,8 @@
           <SolidColorBrush x:Key="MacSecondaryBtnBgBrush" Color="#2C2C2E" />
           <SolidColorBrush x:Key="MacSecondaryBtnBorderBrush" Color="#3A3A3C" />
           <SolidColorBrush x:Key="MacSecondaryBtnFgBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="MacSidebarHoverBrush" Color="#FFFFFF14" />
-          <SolidColorBrush x:Key="MacTableRowHoverBrush" Color="#FFFFFF0A" />
+          <SolidColorBrush x:Key="MacSidebarHoverBrush" Color="#14FFFFFF" />
+          <SolidColorBrush x:Key="MacTableRowHoverBrush" Color="#0DFFFFFF" />
           <SolidColorBrush x:Key="MacSidebarActiveBrush" Color="#0A84FF" />
           <SolidColorBrush x:Key="MacSidebarActiveFgBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="MacScrollBarThumbBrush" Color="#44FFFFFF" />

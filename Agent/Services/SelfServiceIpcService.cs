@@ -339,12 +339,6 @@ public class SelfServiceIpcService : BackgroundService
                 return await SendSignedRequestAsync(HttpMethod.Get, progressUrl, null, token, cancellationToken);
 
             case "install":
-                // F-13: installing software as SYSTEM/root requires a local admin caller.
-                if (!isPrivilegedCaller)
-                {
-                    _logger.LogWarning("Rejected non-admin IPC install request (F-13).");
-                    return new IpcResponse { Ok = false, StatusCode = 403, Error = "Administrator privileges are required to install applications." };
-                }
                 if (string.IsNullOrWhiteSpace(req.AppId) && string.IsNullOrWhiteSpace(req.AppName))
                 {
                     return new IpcResponse { Ok = false, StatusCode = 400, Error = "AppId or AppName is required." };

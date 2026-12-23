@@ -506,6 +506,14 @@ export function ApplyPlatformAdjustments(platform: string) {
     const plat = (platform || "").toLowerCase();
     const isMac = plat.includes("mac") || plat.includes("darwin") || plat.includes("osx") || plat.includes("apple");
     const isLinux = plat.includes("linux") || plat.includes("ubuntu") || plat.includes("debian") || plat.includes("centos") || plat.includes("rhel") || plat.includes("arch");
+    const targetOs = isMac ? "macos" : isLinux ? "linux" : "windows";
+
+    document.querySelectorAll<HTMLElement>("[data-os]").forEach(el => {
+        const osAttr = (el.getAttribute("data-os") || "all").toLowerCase();
+        const osList = osAttr.split(/[,\s]+/).filter(Boolean);
+        const visible = osList.includes("all") || osList.includes(targetOs);
+        el.classList.toggle("d-none", !visible);
+    });
 
     if (isMac) {
         if (CmdPromptButtonText) CmdPromptButtonText.innerText = "Terminal";

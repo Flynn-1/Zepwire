@@ -1404,3 +1404,310 @@ body:has(.viewer-right-sidebar.open) #screenViewerWrapper {
 }
 
 
+
+.viewer-right-sidebar {
+  top: 10px !important;
+  right: 10px !important;
+  bottom: 10px !important;
+  height: calc(100% - 20px) !important;
+  border-radius: 20px !important;
+  overflow: hidden !important;
+  background: color-mix(in srgb, #262626 76%, color-mix(in srgb, #FACC15 4%, transparent)) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 12px 32px rgba(0, 0, 0, 0.42) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", sans-serif;
+  transform: translateX(calc(100% + 20px));
+}
+
+.viewer-right-sidebar.open {
+  transform: translateX(0) !important;
+}
+
+#workAreaGrid.sidebar-open #screenViewerWrapper,
+#workAreaGrid:has(.viewer-right-sidebar.open) #screenViewerWrapper,
+body:has(.viewer-right-sidebar.open) #screenViewerWrapper {
+  right: 0 !important;
+}
+
+.viewer-right-sidebar .sidebar-header {
+  padding: 14px 16px;
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.viewer-right-sidebar .sidebar-app-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #F4F4F4;
+  letter-spacing: -0.01em;
+}
+
+.viewer-right-sidebar .sidebar-status-tag {
+  font-size: 11px;
+  color: #A3A3A3;
+  font-weight: 500;
+}
+
+.viewer-right-sidebar .status-dot {
+  width: 6px;
+  height: 6px;
+  background-color: #22C55E;
+  box-shadow: none;
+}
+
+.viewer-right-sidebar .sidebar-header-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #A3A3A3;
+  border-radius: 8px;
+}
+
+.viewer-right-sidebar .sidebar-header-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: transparent;
+  color: #F4F4F4;
+}
+
+.viewer-right-sidebar .sidebar-quick-bar {
+  padding: 12px 14px;
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.viewer-right-sidebar .btn-sidebar-disconnect {
+  height: 32px;
+  background: rgba(220, 38, 38, 0.88) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #FFFFFF !important;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none !important;
+}
+
+.viewer-right-sidebar .btn-sidebar-disconnect:hover {
+  background: rgba(185, 28, 28, 0.95) !important;
+  box-shadow: none !important;
+}
+
+.viewer-right-sidebar .btn-sidebar-icon {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  color: #D4D4D4;
+}
+
+.viewer-right-sidebar .btn-sidebar-icon:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+}
+
+.viewer-right-sidebar .btn-sidebar-icon.toggled {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.45);
+  color: #FACC15;
+}
+
+.viewer-right-sidebar .sidebar-scrollable-content {
+  padding: 12px 10px;
+  gap: 16px;
+}
+
+.viewer-right-sidebar .sidebar-scrollable-content::-webkit-scrollbar {
+  width: 4px;
+}
+
+.viewer-right-sidebar .sidebar-scrollable-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+}
+
+.viewer-right-sidebar .sidebar-category {
+  gap: 4px;
+}
+
+.viewer-right-sidebar .category-header {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8D8D8D;
+  padding: 0 8px 4px 8px;
+  margin-left: 0;
+}
+
+.viewer-right-sidebar .category-header-title i {
+  color: #8D8D8D;
+  font-size: 10px;
+}
+
+.viewer-right-sidebar .category-dropdown-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #D4D4D4;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.viewer-right-sidebar .category-dropdown-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #F4F4F4;
+}
+
+.viewer-right-sidebar .me-search-container input {
+  height: 32px !important;
+  background: rgba(0, 0, 0, 0.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 8px !important;
+  color: #F4F4F4 !important;
+  font-size: 12px !important;
+}
+
+.viewer-right-sidebar .me-search-container input::placeholder {
+  color: #8D8D8D;
+}
+
+.viewer-right-sidebar .me-search-container input:focus {
+  border-color: #FACC15 !important;
+  box-shadow: none !important;
+  background: rgba(0, 0, 0, 0.36) !important;
+}
+
+.viewer-right-sidebar .category-list,
+.viewer-right-sidebar .me-accordion-wrapper {
+  gap: 2px !important;
+}
+
+.viewer-right-sidebar .me-accordion-group {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+}
+
+.viewer-right-sidebar .tool-list-btn,
+.viewer-right-sidebar .tool-submenu-btn,
+.viewer-right-sidebar .me-accordion-header,
+.viewer-right-sidebar .me-tool-item {
+  position: relative;
+  height: 34px;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  padding: 0 10px !important;
+  color: #E5E5E5 !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.viewer-right-sidebar .tool-list-btn i,
+.viewer-right-sidebar .tool-submenu-btn i,
+.viewer-right-sidebar .me-accordion-header .me-group-icon,
+.viewer-right-sidebar .me-tool-item i {
+  color: #A3A3A3 !important;
+  font-size: 12.5px !important;
+  width: 16px;
+}
+
+.viewer-right-sidebar .tool-list-btn:hover,
+.viewer-right-sidebar .tool-submenu-btn:hover,
+.viewer-right-sidebar .me-accordion-header:hover,
+.viewer-right-sidebar .me-tool-item:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: transparent !important;
+  color: #FFFFFF !important;
+}
+
+.viewer-right-sidebar .tool-list-btn:hover i,
+.viewer-right-sidebar .tool-submenu-btn:hover i,
+.viewer-right-sidebar .me-accordion-header:hover .me-group-icon,
+.viewer-right-sidebar .me-tool-item:hover i {
+  color: #FFFFFF !important;
+}
+
+.viewer-right-sidebar .tool-list-btn.toggled,
+.viewer-right-sidebar .tool-list-btn.active,
+.viewer-right-sidebar .tool-submenu-btn.toggled,
+.viewer-right-sidebar .me-accordion-group.open > .me-accordion-header {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border-color: transparent !important;
+  color: #FFFFFF !important;
+  box-shadow: inset 3px 0 0 #FACC15 !important;
+}
+
+.viewer-right-sidebar .tool-list-btn.toggled i,
+.viewer-right-sidebar .tool-list-btn.active i,
+.viewer-right-sidebar .tool-submenu-btn.toggled i,
+.viewer-right-sidebar .me-accordion-group.open > .me-accordion-header .me-group-icon,
+.viewer-right-sidebar .me-accordion-group.open > .me-accordion-header .me-chevron {
+  color: #FACC15 !important;
+}
+
+.viewer-right-sidebar .me-accordion-body,
+.viewer-right-sidebar .tool-submenu-panel {
+  background: rgba(0, 0, 0, 0.24) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 10px !important;
+  padding: 4px !important;
+  margin: 4px 0 6px 0 !important;
+  box-shadow: none !important;
+}
+
+.viewer-right-sidebar .me-context-pill {
+  background: rgba(0, 0, 0, 0.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 8px !important;
+  color: #E5E5E5 !important;
+}
+
+.viewer-right-sidebar .submenu-arrow,
+.viewer-right-sidebar .me-chevron {
+  color: #8D8D8D !important;
+}
+
+.viewer-right-sidebar .btn-label-inline {
+  background: rgba(255, 255, 255, 0.08);
+  color: #FACC15;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+}
+
+.viewer-right-sidebar .session-custom-select {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  color: #F4F4F4;
+}
+
+.viewer-right-sidebar .session-custom-select:focus {
+  border-color: #FACC15;
+  box-shadow: none;
+}
+
+.viewer-right-sidebar .sidebar-telemetry-hud {
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.viewer-right-sidebar .telemetry-lbl {
+  color: #8D8D8D;
+  font-size: 9.5px;
+}
+
+.viewer-right-sidebar .telemetry-val {
+  color: #F4F4F4;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-right-sidebar .val-cyan {
+  color: #FACC15 !important;
+}

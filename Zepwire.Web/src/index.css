@@ -568,7 +568,6 @@ body::-webkit-scrollbar,
 }
 
 @supports (animation-timeline: scroll()) {
-  .overflow-y-auto,
   .scroll-edge-y {
     --fade-y-size: 36px;
     --fade-y-top: 0px;
@@ -582,7 +581,6 @@ body::-webkit-scrollbar,
     animation-range: 0 var(--fade-y-size), calc(100% - var(--fade-y-size)) 100%;
   }
 
-  .overflow-x-auto,
   .scroll-edge-x {
     --fade-x-size: 20px;
     --fade-dir: right;
@@ -598,7 +596,6 @@ body::-webkit-scrollbar,
     animation-range: 0 var(--fade-x-size), calc(100% - var(--fade-x-size)) 100%;
   }
 
-  .overflow-x-auto:dir(rtl),
   .scroll-edge-x:dir(rtl) {
     --fade-dir: left;
     --fade-start-pos: 100%;

@@ -1276,7 +1276,7 @@ export default function App() {
 
         {/* Dynamic Context Canvas — ME-9: Suspense enables lazy chunk loading */}
         <main
-          className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:pt-[78px] md:pb-6 md:scroll-pt-[78px] scroll-edge-y"
+          className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:pt-[78px] md:pb-6 md:scroll-pt-[78px]"
         >
           <div className="max-w-[1600px] mx-auto w-full">
             <ErrorBoundary section="Main View">

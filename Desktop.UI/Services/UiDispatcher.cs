@@ -211,10 +211,20 @@ internal class UiDispatcher : IUiDispatcher
     public void Shutdown()
     {
         _appCts.Cancel();
-        if (CurrentApp?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime lifetime &&
-            lifetime.TryShutdown())
+        if (CurrentApp?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime lifetime)
         {
-            return;
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                if (lifetime.TryShutdown())
+                {
+                    return;
+                }
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(() => lifetime.TryShutdown());
+                return;
+            }
         }
 
         Environment.Exit(0);

@@ -114,6 +114,15 @@ public class ChatHostService : IChatHostService
         {
             baseDir = Path.Combine(xdgRuntimeDir, "zepwire", "run");
         }
+        else if (OperatingSystem.IsMacOS())
+        {
+            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (string.IsNullOrWhiteSpace(userProfile))
+            {
+                userProfile = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            }
+            baseDir = Path.Combine(userProfile, ".zepwire", "run");
+        }
         else
         {
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

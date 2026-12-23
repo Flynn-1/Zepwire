@@ -59,6 +59,10 @@ public class ChatUiService : IChatUiService
                 Zepwire.Desktop.Native.MacOS.AppKit.ActivateApp(true);
             }
             _dispatcher.ShowMainWindow(chatWindow);
+            if (OperatingSystem.IsMacOS())
+            {
+                chatWindow.Activate();
+            }
         });
     }
 

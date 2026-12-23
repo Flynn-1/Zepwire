@@ -80,6 +80,11 @@ public class UpdaterMac : IUpdater
             }
 
             var connectionInfo = _configService.GetConnectionInfo();
+            if (string.IsNullOrWhiteSpace(connectionInfo.ServerVerificationToken))
+            {
+                _logger.LogDebug("Skipping update check (macOS): device not yet enrolled.");
+                return;
+            }
             var serverUrl = connectionInfo.Host;
             var platform = GetMacPlatform();
 
@@ -136,6 +141,11 @@ public class UpdaterMac : IUpdater
             await _installLatestVersionLock.WaitAsync();
 
             var connectionInfo = _configService.GetConnectionInfo();
+            if (string.IsNullOrWhiteSpace(connectionInfo.ServerVerificationToken))
+            {
+                _logger.LogDebug("Skipping update install (macOS): device not yet enrolled.");
+                return;
+            }
             var serverUrl = connectionInfo.Host ?? string.Empty;
 
             _logger.LogInformation("Service Updater (macOS): Downloading install package.");

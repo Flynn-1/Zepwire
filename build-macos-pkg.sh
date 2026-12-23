@@ -1083,7 +1083,9 @@ fi
 
 TMP_RESP="$(mktemp /tmp/zepwire_uninstall_resp.XXXXXX)"
 HTTP_CODE="$(curl -sS --max-time 8 -o "$TMP_RESP" -w "%{http_code}" \
-    -X POST -H "Content-Type: application/json" \
+    -X POST \
+    -H "Content-Type: application/json" \
+    -H "X-Requested-With: XMLHttpRequest" \
     -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"\"}" \
     "$HOST/api/UninstallProtection/verify" 2>/dev/null || echo "000")"
 CHECK_JSON="$(cat "$TMP_RESP" 2>/dev/null || echo "")"
@@ -1102,10 +1104,13 @@ if printf '%s' "$COMPACT_CHECK" | grep -q '"required":true'; then
         exit 1
     fi
 
+    ESCAPED_TOKEN="$(printf '%s' "$USER_TOKEN" | /usr/bin/sed 's/\\/\\\\/g; s/"/\\"/g')"
     TMP_VER="$(mktemp /tmp/zepwire_uninstall_ver.XXXXXX)"
     VER_CODE="$(curl -sS --max-time 8 -o "$TMP_VER" -w "%{http_code}" \
-        -X POST -H "Content-Type: application/json" \
-        -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"$USER_TOKEN\"}" \
+        -X POST \
+        -H "Content-Type: application/json" \
+        -H "X-Requested-With: XMLHttpRequest" \
+        -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"$ESCAPED_TOKEN\"}" \
         "$HOST/api/UninstallProtection/verify" 2>/dev/null || echo "000")"
     VERIFY_JSON="$(cat "$TMP_VER" 2>/dev/null || echo "")"
     rm -f "$TMP_VER"

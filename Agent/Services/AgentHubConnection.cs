@@ -946,14 +946,34 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 {
                     try
                     {
+                        var jxaScript =
+                            "ObjC.import('AppKit');" +
+                            $"var src = $.NSImage.alloc.initWithContentsOfFile('{pngPath}');" +
+                            "if (src) {" +
+                            "  var size = 1024;" +
+                            "  var canvas = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size));" +
+                            "  canvas.lockFocus();" +
+                            "  var rect = $.NSMakeRect(100, 100, 824, 824);" +
+                            "  var path = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(rect, 185, 185);" +
+                            "  var topColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.92, 0.92, 0.93, 1.0);" +
+                            "  var botColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.76, 0.77, 0.79, 1.0);" +
+                            "  var grad = $.NSGradient.alloc.initWithStartingColorEndingColor(botColor, topColor);" +
+                            "  grad.drawInBezierPathAngle(path, 90);" +
+                            "  var srcSize = src.size;" +
+                            "  var maxInner = 580;" +
+                            "  var scale = Math.min(maxInner / srcSize.width, maxInner / srcSize.height);" +
+                            "  var dw = srcSize.width * scale;" +
+                            "  var dh = srcSize.height * scale;" +
+                            "  var dx = (size - dw) / 2;" +
+                            "  var dy = (size - dh) / 2;" +
+                            "  src.drawInRectFromRectOperationFraction($.NSMakeRect(dx, dy, dw, dh), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);" +
+                            "  canvas.unlockFocus();" +
+                            $"  $.NSWorkspace.sharedWorkspace.setIconForFileOptions(canvas, '{agentApp}', 0);" +
+                            "}";
                         using var jxa = Process.Start(new ProcessStartInfo
                         {
                             FileName = "/usr/bin/osascript",
-                            ArgumentList =
-                            {
-                                "-l", "JavaScript", "-e",
-                                $"ObjC.import('AppKit'); var img = $.NSImage.alloc.initWithContentsOfFile('{pngPath}'); if (img) {{ $.NSWorkspace.sharedWorkspace.setIconForFileOptions(img, '{agentApp}', 0); }}"
-                            },
+                            ArgumentList = { "-l", "JavaScript", "-e", jxaScript },
                             RedirectStandardOutput = true,
                             RedirectStandardError = true,
                             UseShellExecute = false,

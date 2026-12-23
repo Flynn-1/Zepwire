@@ -186,6 +186,15 @@ public class ChatClientService : IChatClientService
                 {
                     foreach (var homeDir in Directory.EnumerateDirectories(userHomeRoot))
                     {
+                        if (OperatingSystem.IsMacOS())
+                        {
+                            var macShortCandidate = Path.Combine(homeDir, ".zepwire", "run", socketFileName);
+                            if (File.Exists(macShortCandidate)) return macShortCandidate;
+
+                            var macAppSupportCandidate = Path.Combine(homeDir, "Library", "Application Support", "zepwire", "run", socketFileName);
+                            if (File.Exists(macAppSupportCandidate)) return macAppSupportCandidate;
+                        }
+
                         var localAppCandidate = Path.Combine(homeDir, ".local", "share", "zepwire", "run", socketFileName);
                         if (File.Exists(localAppCandidate)) return localAppCandidate;
 

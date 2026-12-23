@@ -146,22 +146,24 @@ export default function UninstallProtectionCard() {
           variant="primary"
           size="sm"
           type="button"
+          icon={Check}
+          loading={saving}
+          loadingText="Saving..."
           disabled={loading || saving}
           onClick={() => handleSave(state.enabled, false)}
         >
-          <Check size={13} className="mr-1.5" />
-          <span>{saving ? 'Saving...' : 'Save'}</span>
+          Save
         </Button>
         {state.hasToken && (
           <Button
             variant="outline"
             size="sm"
             type="button"
+            icon={Trash2}
             disabled={loading || saving}
             onClick={() => handleSave(false, true)}
           >
-            <Trash2 size={13} className="mr-1.5" />
-            <span>Clear</span>
+            Clear
           </Button>
         )}
       </div>

@@ -236,9 +236,8 @@ export default function DeviceEnrollmentView() {
             <code className="flex-1 px-3 py-1.5 rounded-lg bg-[var(--bg-primary)] border border-[var(--border)] text-[11px] font-mono break-all text-[var(--text-primary)]">
               {issuedSecret.secret}
             </code>
-            <Button variant="outline" size="sm" type="button" onClick={handleCopySecret}>
-              {copied ? <Check size={13} className="mr-1" /> : <Copy size={13} className="mr-1" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
+            <Button variant="outline" size="sm" type="button" icon={copied ? Check : Copy} onClick={handleCopySecret}>
+              {copied ? 'Copied' : 'Copy'}
             </Button>
           </div>
         </Card>
@@ -252,9 +251,8 @@ export default function DeviceEnrollmentView() {
               Pending Device Approvals ({pending.length})
             </h3>
           </div>
-          <Button variant="outline" size="sm" type="button" disabled={loading} onClick={loadAll}>
-            <RefreshCw size={13} className={`mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+          <Button variant="outline" size="sm" type="button" icon={RefreshCw} iconClassName={loading ? 'animate-spin' : undefined} disabled={loading} onClick={loadAll}>
+            Refresh
           </Button>
         </div>
 
@@ -306,21 +304,22 @@ export default function DeviceEnrollmentView() {
                             variant="primary"
                             size="sm"
                             type="button"
+                            icon={Check}
+                            loading={busyId === id}
                             disabled={busyId === id}
                             onClick={() => handleApprove(id)}
                           >
-                            <Check size={12} className="mr-1" />
-                            <span>Approve</span>
+                            Approve
                           </Button>
                           <Button
                             variant="outline"
                             size="sm"
                             type="button"
+                            icon={Trash2}
                             disabled={busyId === id}
                             onClick={() => handleDismiss(id)}
                           >
-                            <Trash2 size={12} className="mr-1" />
-                            <span>Dismiss</span>
+                            Dismiss
                           </Button>
                         </div>
                       </td>

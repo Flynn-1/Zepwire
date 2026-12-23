@@ -15,6 +15,7 @@ import { PERMISSIONS, isOrganizationAdmin } from '../lib/permissions';
 import BrandingView from './BrandingView';
 import ApiKeysView from './ApiKeysView';
 import { Button, Badge, Input, Modal, Card, cn } from './ui';
+import UninstallProtectionCard from './UninstallProtectionCard';
 
 export type OrgSubTab = 'general' | 'members' | 'branding' | 'api-keys';
 
@@ -1442,6 +1443,10 @@ export default function OrganizationView({
           </div>
         </div>
       </Modal>
+
+      <div className="mt-6">
+        <UninstallProtectionCard />
+      </div>
     </div>
   );
 }

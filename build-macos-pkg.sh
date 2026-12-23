@@ -839,12 +839,17 @@ README
     echo ""
 }
 
-# ── Deduplicated Offline Universal PKG (arm64 + x86_64) ──────────────────────
-# Splits identical managed .NET DLLs & assets into Staging/common (stored once)
-# and puts only architecture-specific native files in Staging/arm64 & Staging/x64.
-# postinstall uses Rosetta-safe `sysctl -n hw.optional.arm64` to assemble the
-# matching app bundle, then deletes Staging/. All permission checks, LaunchDaemons,
-# Tray, symlinks, and quarantine removal remain identical.
+# ── Deduplicated Offline Universal PKG (arm64 + x86_64) — CLIENT ONLY ────────
+# Contains NO server files and excludes *.pdb debug symbols.
+# Includes:
+#   - Staging/common (identical managed DLLs & assets stored ONCE)
+#   - Staging/arm64 & Staging/x64 (architecture-specific native files only)
+#   - Zepwire Agent.app/Contents/Info.plist + Resources/AppIcon.icns
+#   - uninstall-mac.sh
+#   - Uninstall Zepwire.app (gated by per-org uninstall token + macOS admin password)
+#   - LaunchDaemons/com.zepwire.agent.plist + LaunchAgents/com.zepwire.tray.plist
+# postinstall uses Rosetta-safe `sysctl -n hw.optional.arm64`, removes Staging/,
+# reloads services, and keeps the Screen Recording + Accessibility permission check.
 build_universal() {
     local ARM_ZIP="$SCRIPT_DIR/Zepwire-MacOS-arm64.zip"
     local X64_ZIP="$SCRIPT_DIR/Zepwire-MacOS-x64.zip"
@@ -857,16 +862,27 @@ build_universal() {
     local UNI_DIR="/tmp/zepwire_pkg_universal_$$"
     local UNPACK_ARM="$UNI_DIR/unpack_arm64"
     local UNPACK_X64="$UNI_DIR/unpack_x64"
-    local STAGE_BASE="$UNI_DIR/payload/Library/Application Support/Zepwire/Staging"
-    local APP_OUT="$UNI_DIR/payload/Applications/Zepwire Agent.app/Contents/MacOS"
+    local PAYLOAD_ROOT="$UNI_DIR/payload"
+    local STAGE_BASE="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Staging"
+    local AGENT_DATA_DIR="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Agent"
+    local APP_BUNDLE="$PAYLOAD_ROOT/Applications/Zepwire Agent.app"
+    local UNINSTALL_APP="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Uninstall Zepwire.app"
+    local LAUNCH_DAEMONS_DIR="$PAYLOAD_ROOT/Library/LaunchDaemons"
+    local LAUNCH_AGENTS_DIR="$PAYLOAD_ROOT/Library/LaunchAgents"
     local PKG_NAME="Zepwire-${ZEPWIRE_VERSION}-macOS-Universal.pkg"
 
-    info "Building deduplicated offline Universal PKG ($PKG_NAME)..."
+    info "Building client-only deduplicated offline Universal PKG ($PKG_NAME)..."
     rm -rf "$UNI_DIR"
-    mkdir -p "$UNPACK_ARM" "$UNPACK_X64" "$STAGE_BASE/common" "$STAGE_BASE/arm64" "$STAGE_BASE/x64" "$APP_OUT" "$UNI_DIR/scripts"
+    mkdir -p "$UNPACK_ARM" "$UNPACK_X64" \
+             "$STAGE_BASE/common" "$STAGE_BASE/arm64" "$STAGE_BASE/x64" \
+             "$AGENT_DATA_DIR" \
+             "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" \
+             "$UNINSTALL_APP/Contents/MacOS" "$UNINSTALL_APP/Contents/Resources" \
+             "$LAUNCH_DAEMONS_DIR" "$LAUNCH_AGENTS_DIR" \
+             "$UNI_DIR/scripts"
 
-    unzip -qo "$ARM_ZIP" -d "$UNPACK_ARM"
-    unzip -qo "$X64_ZIP" -d "$UNPACK_X64"
+    unzip -qo "$ARM_ZIP" -d "$UNPACK_ARM" -x "*.pdb" "*Zepwire_Server*"
+    unzip -qo "$X64_ZIP" -d "$UNPACK_X64" -x "*.pdb" "*Zepwire_Server*"
 
     local SHARED_COUNT=0 ARM_COUNT=0 X64_COUNT=0
     while IFS= read -r -d '' file; do
@@ -899,9 +915,127 @@ build_universal() {
 
     info "Deduplicated files: common=$SHARED_COUNT (stored once), arm64-only=$ARM_COUNT, x64-only=$X64_COUNT"
 
-    # Extract standard postinstall + bundle metadata from a temporary arm64 staging build
-    # so all permission checks (ScreenCapture/Accessibility), Tray, LaunchDaemons, and
-    # quarantine removal stay 100% identical to build_arch.
+    # Bundle Agent Info.plist & AppIcon.icns
+    cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>Zepwire_Agent</string>
+    <key>CFBundleIdentifier</key>
+    <string>${BUNDLE_ID}</string>
+    <key>CFBundleName</key>
+    <string>Zepwire Agent</string>
+    <key>CFBundleDisplayName</key>
+    <string>Zepwire Agent</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>
+EOF
+    if [ -f "$SCRIPT_DIR/Assets/AppIcon.icns" ]; then
+        cp -f "$SCRIPT_DIR/Assets/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+    fi
+
+    # Bundle uninstaller script
+    if [ -f "$SCRIPT_DIR/Server/wwwroot/Content/uninstall-mac.sh" ]; then
+        cp -f "$SCRIPT_DIR/Server/wwwroot/Content/uninstall-mac.sh" "$AGENT_DATA_DIR/uninstall-mac.sh"
+        chmod +x "$AGENT_DATA_DIR/uninstall-mac.sh"
+    fi
+
+    # Bundle dedicated Uninstall Zepwire.app gated by per-org uninstall token + macOS admin password
+    cat > "$UNINSTALL_APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>uninstall-launcher</string>
+    <key>CFBundleIdentifier</key>
+    <string>${BUNDLE_ID}.uninstaller</string>
+    <key>CFBundleName</key>
+    <string>Uninstall Zepwire</string>
+    <key>CFBundleDisplayName</key>
+    <string>Uninstall Zepwire</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${ZEPWIRE_VERSION}</string>
+</dict>
+</plist>
+EOF
+    cat > "$UNINSTALL_APP/Contents/MacOS/uninstall-launcher" <<'UNINSTALL_LAUNCHER'
+#!/bin/bash
+set -euo pipefail
+
+CONN_INFO="/Library/Application Support/Zepwire/Agent/ConnectionInfo.json"
+UNINSTALL_SCRIPT="/Library/Application Support/Zepwire/Agent/uninstall-mac.sh"
+
+HOST=""
+ORG_ID=""
+if [ -f "$CONN_INFO" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
+    HOST="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print((d.get("Host") or "").rstrip("/"))' "$CONN_INFO" 2>/dev/null || echo "")"
+    ORG_ID="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("OrganizationID") or "")' "$CONN_INFO" 2>/dev/null || echo "")"
+fi
+
+# Check if org tamper protection requires an uninstall token/password
+if [ -n "$HOST" ] && [ -n "$ORG_ID" ]; then
+    CHECK_JSON="$(curl -fsS --max-time 8 -X POST -H "Content-Type: application/json" \
+        -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"\"}" \
+        "$HOST/api/UninstallProtection/verify" 2>/dev/null || echo "")"
+    REQUIRED="$(/usr/bin/python3 -c 'import json,sys; print("true" if json.loads(sys.argv[1]).get("required") else "false")' "$CHECK_JSON" 2>/dev/null || echo "false")"
+    if [ "$REQUIRED" = "true" ]; then
+        USER_TOKEN="$(/usr/bin/osascript -e 'text returned of (display dialog "Enter your organization uninstall password/token to remove Zepwire Agent:" default answer "" with hidden answer buttons {"Cancel", "Continue"} default button "Continue" with title "Uninstall Zepwire")' 2>/dev/null || exit 0)"
+        VERIFY_JSON="$(curl -fsS --max-time 8 -X POST -H "Content-Type: application/json" \
+            -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"$USER_TOKEN\"}" \
+            "$HOST/api/UninstallProtection/verify" 2>/dev/null || echo "")"
+        VALID="$(/usr/bin/python3 -c 'import json,sys; print("true" if json.loads(sys.argv[1]).get("valid") else "false")' "$VERIFY_JSON" 2>/dev/null || echo "false")"
+        if [ "$VALID" != "true" ]; then
+            /usr/bin/osascript -e 'display dialog "Invalid uninstall password/token. Removal was cancelled." buttons {"OK"} default button "OK" with icon stop with title "Uninstall Zepwire"' >/dev/null 2>&1 || true
+            exit 1
+        fi
+    fi
+fi
+
+# Require macOS admin password to execute complete cleanup
+/usr/bin/osascript -e "do shell script \"bash '$UNINSTALL_SCRIPT'\" with administrator privileges"
+/usr/bin/osascript -e 'display dialog "Zepwire Agent has been completely removed." buttons {"OK"} default button "OK" with title "Uninstall Zepwire"' >/dev/null 2>&1 || true
+UNINSTALL_LAUNCHER
+    chmod +x "$UNINSTALL_APP/Contents/MacOS/uninstall-launcher"
+
+    # LaunchDaemon for agent (auto-starts on boot)
+    cat > "$LAUNCH_DAEMONS_DIR/com.zepwire.agent.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.zepwire.agent</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Applications/Zepwire Agent.app/Contents/MacOS/Zepwire_Agent</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>WorkingDirectory</key>
+    <string>/Library/Application Support/Zepwire/Agent</string>
+</dict>
+</plist>
+EOF
+
     cat > "$UNI_DIR/scripts/postinstall" <<'UNI_POSTINSTALL'
 #!/bin/bash
 set -euo pipefail
@@ -909,6 +1043,7 @@ set -euo pipefail
 APP_DIR="/Applications/Zepwire Agent.app"
 INSTALL_DIR="/Library/Application Support/Zepwire/Agent"
 STAGING_DIR="/Library/Application Support/Zepwire/Staging"
+DAEMON_PLIST="/Library/LaunchDaemons/com.zepwire.agent.plist"
 
 # Rosetta-safe hardware architecture detection
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ]; then
@@ -927,6 +1062,12 @@ xattr -rd com.apple.quarantine "$APP_DIR" 2>/dev/null || true
 xattr -rd com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
 rm -rf "$STAGING_DIR"
 
+# Start / reload LaunchDaemon
+if [ -f "$DAEMON_PLIST" ]; then
+    launchctl bootout system "$DAEMON_PLIST" 2>/dev/null || true
+    launchctl bootstrap system "$DAEMON_PLIST" 2>/dev/null || launchctl load -w "$DAEMON_PLIST" 2>/dev/null || true
+fi
+
 # Trigger interactive permission check prompt (Screen Recording + Accessibility)
 CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || echo "")"
 if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
@@ -941,7 +1082,7 @@ UNI_POSTINSTALL
     chmod +x "$UNI_DIR/scripts/postinstall"
 
     pkgbuild \
-        --root "$UNI_DIR/payload" \
+        --root "$PAYLOAD_ROOT" \
         --scripts "$UNI_DIR/scripts" \
         --identifier "${BUNDLE_ID}.universal" \
         --version "$ZEPWIRE_VERSION" \
@@ -952,7 +1093,7 @@ UNI_POSTINSTALL
     local TARGET_SERVER_DIR="$SCRIPT_DIR/Server/wwwroot/Content"
     mkdir -p "$TARGET_SERVER_DIR"
     cp -f "$SCRIPT_DIR/$PKG_NAME" "$TARGET_SERVER_DIR/"
-    success "Created deduplicated Universal PKG: $TARGET_SERVER_DIR/$PKG_NAME ($(du -h "$TARGET_SERVER_DIR/$PKG_NAME" | awk '{print $1}'))"
+    success "Created client-only Universal PKG: $TARGET_SERVER_DIR/$PKG_NAME ($(du -h "$TARGET_SERVER_DIR/$PKG_NAME" | awk '{print $1}'))"
 
     rm -rf "$UNI_DIR"
 }

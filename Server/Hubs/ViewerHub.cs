@@ -927,6 +927,7 @@ public class ViewerHub : Hub<IViewerHubClient>
             }
         }
 
+        AgentHub.RevokeChatViewer(Context.ConnectionId);
         SessionInfo.RemoveViewer(Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
@@ -1128,6 +1129,15 @@ public class ViewerHub : Hub<IViewerHubClient>
         var orgResult = await _dataService.GetOrganizationNameByUserName(Context.User?.Identity?.Name ?? string.Empty);
         var orgName = orgResult.IsSuccess ? orgResult.Value : string.Empty;
         var senderName = Context.User?.Identity?.Name ?? "Technician";
+
+        if (disconnected)
+        {
+            AgentHub.RevokeChatViewer(deviceId, Context.ConnectionId);
+        }
+        else
+        {
+            AgentHub.AuthorizeChatViewer(deviceId, Context.ConnectionId);
+        }
 
         await _agentHub.Clients.Client(connectionId).SendChatMessage(
             senderName,

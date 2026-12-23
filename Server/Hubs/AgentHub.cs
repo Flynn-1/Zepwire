@@ -25,6 +25,53 @@ namespace Zepwire.Server.Hubs;
 
 public class AgentHub : Hub<IAgentHubClient>
 {
+    private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _authorizedChatViewers = new(StringComparer.Ordinal);
+
+    public static void AuthorizeChatViewer(string deviceId, string viewerConnectionId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(viewerConnectionId))
+        {
+            return;
+        }
+        var viewers = _authorizedChatViewers.GetOrAdd(deviceId, _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal));
+        viewers[viewerConnectionId] = 0;
+    }
+
+    public static void RevokeChatViewer(string deviceId, string viewerConnectionId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(viewerConnectionId))
+        {
+            return;
+        }
+        if (_authorizedChatViewers.TryGetValue(deviceId, out var viewers))
+        {
+            viewers.TryRemove(viewerConnectionId, out _);
+            if (viewers.IsEmpty)
+            {
+                _authorizedChatViewers.TryRemove(deviceId, out _);
+            }
+        }
+    }
+
+    public static void RevokeChatViewer(string viewerConnectionId)
+    {
+        if (string.IsNullOrWhiteSpace(viewerConnectionId))
+        {
+            return;
+        }
+        foreach (var kv in _authorizedChatViewers)
+        {
+            if (kv.Value.TryRemove(viewerConnectionId, out _) && kv.Value.IsEmpty)
+            {
+                _authorizedChatViewers.TryRemove(kv.Key, out _);
+            }
+        }
+    }
+
+    private static bool IsAuthorizedChatViewer(string deviceId, string viewerConnectionId) =>
+        _authorizedChatViewers.TryGetValue(deviceId, out var viewers) &&
+        viewers.ContainsKey(viewerConnectionId);
+
     private readonly IDataService _dataService;
     private readonly ICircuitManager _circuitManager;
     private readonly IExpiringTokenService _expiringTokenService;
@@ -355,10 +402,14 @@ public class AgentHub : Hub<IAgentHubClient>
         }
         else
         {
-            if (!IsAuthorizedViewerConnection(browserConnectionId))
+            if (!IsAuthorizedViewerConnection(browserConnectionId) && !IsAuthorizedChatViewer(Device.ID, browserConnectionId))
             {
                 _logger.LogWarning("Rejected Chat from device {DeviceId} to unauthorized viewer {ConnectionId}.", Device.ID, browserConnectionId);
                 return;
+            }
+            if (disconnected)
+            {
+                RevokeChatViewer(Device.ID, browserConnectionId);
             }
             // Forward to ViewerHub connection (React client)
             await _viewerHubContext.Clients.Client(browserConnectionId).SendAsync("ChatReceived", Device.ID, $"{Device.DeviceName}", messageText, disconnected);

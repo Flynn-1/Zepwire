@@ -1087,6 +1087,7 @@ UNI_POSTINSTALL
         --identifier "${BUNDLE_ID}.universal" \
         --version "$ZEPWIRE_VERSION" \
         --install-location "$INSTALL_LOCATION" \
+        --min-os-version 12.0 \
         --compression latest \
         "$SCRIPT_DIR/$PKG_NAME"
 

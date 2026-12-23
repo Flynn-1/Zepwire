@@ -20,7 +20,6 @@
     ExtendClientAreaChromeHints="PreferSystemChrome, OSXThickTitleBar"
     ExtendClientAreaTitleBarHeightHint="44"
     ExtendClientAreaToDecorationsHint="True"
-    Icon="{Binding WindowIcon}"
     Opened="ChatWindow_Opened"
     TransparencyLevelHint="Mica, AcrylicBlur"
     WindowStartupLocation="CenterScreen"

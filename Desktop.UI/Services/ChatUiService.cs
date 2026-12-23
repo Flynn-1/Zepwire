@@ -1,5 +1,6 @@
 using Zepwire.Desktop.Shared.Abstractions;
 using System.ComponentModel;
+using Microsoft.Extensions.Logging;
 using Zepwire.Desktop.UI.Controls.Dialogs;
 using Zepwire.Shared.Models;
 
@@ -10,16 +11,19 @@ public class ChatUiService : IChatUiService
     private readonly IUiDispatcher _dispatcher;
     private readonly IDialogProvider _dialogProvider;
     private readonly IViewModelFactory _viewModelFactory;
+    private readonly ILogger<ChatUiService> _logger;
     private IChatWindowViewModel? _chatViewModel;
 
     public ChatUiService(
         IUiDispatcher dispatcher,
         IDialogProvider dialogProvider,
-        IViewModelFactory viewModelFactory)
+        IViewModelFactory viewModelFactory,
+        ILogger<ChatUiService> logger)
     {
         _dispatcher = dispatcher;
         _dialogProvider = dialogProvider;
         _viewModelFactory = viewModelFactory;
+        _logger = logger;
     }
 
     public event EventHandler? ChatWindowClosed;
@@ -28,17 +32,24 @@ public class ChatUiService : IChatUiService
     {
         await _dispatcher.InvokeAsync(async () =>
         {
-            if (chatMessage.Disconnected)
+            try
             {
-                await _dialogProvider.Show("Your partner has disconnected from the chat.", "Partner Disconnected", MessageBoxType.OK);
-                Environment.Exit(0);
-                return;
-            }
+                if (chatMessage.Disconnected)
+                {
+                    await _dialogProvider.Show("Your partner has disconnected from the chat.", "Partner Disconnected", MessageBoxType.OK);
+                    Environment.Exit(0);
+                    return;
+                }
 
-            if (_chatViewModel != null)
+                if (_chatViewModel != null)
+                {
+                    _chatViewModel.SenderName = chatMessage.SenderName;
+                    _chatViewModel.ChatMessages.Add(chatMessage);
+                }
+            }
+            catch (Exception ex)
             {
-                _chatViewModel.SenderName = chatMessage.SenderName;
-                _chatViewModel.ChatMessages.Add(chatMessage);
+                _logger.LogError(ex, "Error receiving chat message on UI thread.");
             }
         });
     }
@@ -47,21 +58,32 @@ public class ChatUiService : IChatUiService
     {
         await _dispatcher.InvokeAsync(() =>
         {
-            _chatViewModel = _viewModelFactory.CreateChatWindowViewModel(organizationName, writer);
-            var chatWindow = new ChatWindow()
+            try
             {
-                DataContext = _chatViewModel
-            };
+                _chatViewModel = _viewModelFactory.CreateChatWindowViewModel(organizationName, writer);
+                var chatWindow = new ChatWindow()
+                {
+                    DataContext = _chatViewModel
+                };
 
-            chatWindow.Closing += ChatWindow_Closing;
-            if (OperatingSystem.IsMacOS())
-            {
-                Zepwire.Desktop.Native.MacOS.AppKit.ActivateApp(true);
+                chatWindow.Closing += ChatWindow_Closing;
+                if (OperatingSystem.IsMacOS())
+                {
+                    Zepwire.Desktop.Native.MacOS.AppKit.ActivateApp(true);
+                }
+                _dispatcher.ShowMainWindow(chatWindow);
+                if (OperatingSystem.IsMacOS())
+                {
+                    chatWindow.Activate();
+                }
+                else if (_chatViewModel.WindowIcon is not null)
+                {
+                    chatWindow.Icon = _chatViewModel.WindowIcon;
+                }
             }
-            _dispatcher.ShowMainWindow(chatWindow);
-            if (OperatingSystem.IsMacOS())
+            catch (Exception ex)
             {
-                chatWindow.Activate();
+                _logger.LogError(ex, "Error displaying chat window.");
             }
         });
     }

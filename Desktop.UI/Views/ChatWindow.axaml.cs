@@ -74,8 +74,12 @@ public partial class ChatWindow : Window
 
     private void ChatWindow_Opened(object? sender, EventArgs e)
     {
-        Topmost = false;
-        InputTextBox.Focus();
+        try
+        {
+            Topmost = false;
+            InputTextBox.Focus();
+        }
+        catch { }
     }
 
     private void MessageListBox_Loaded(object? sender, RoutedEventArgs e)

@@ -951,8 +951,10 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                             $"var src = $.NSImage.alloc.initWithContentsOfFile('{pngPath}');" +
                             "if (src) {" +
                             "  var size = 1024;" +
-                            "  var canvas = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size));" +
-                            "  canvas.lockFocus();" +
+                            "  var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, size, size, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);" +
+                            "  var ctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep);" +
+                            "  $.NSGraphicsContext.saveGraphicsState;" +
+                            "  $.NSGraphicsContext.setCurrentContext(ctx);" +
                             "  var rect = $.NSMakeRect(100, 100, 824, 824);" +
                             "  var path = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(rect, 185, 185);" +
                             "  var topColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.92, 0.92, 0.93, 1.0);" +
@@ -967,8 +969,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                             "  var dx = (size - dw) / 2;" +
                             "  var dy = (size - dh) / 2;" +
                             "  src.drawInRectFromRectOperationFraction($.NSMakeRect(dx, dy, dw, dh), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);" +
-                            "  canvas.unlockFocus();" +
-                            $"  $.NSWorkspace.sharedWorkspace.setIconForFileOptions(canvas, '{agentApp}', 0);" +
+                            "  ctx.flushGraphics;" +
+                            "  $.NSGraphicsContext.restoreGraphicsState;" +
+                            "  var out = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size));" +
+                            "  out.addRepresentation(rep);" +
+                            $"  $.NSWorkspace.sharedWorkspace.setIconForFileOptions(out, '{agentApp}', 0);" +
                             "}";
                         using var jxa = Process.Start(new ProcessStartInfo
                         {
@@ -979,7 +984,15 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                             UseShellExecute = false,
                             CreateNoWindow = true
                         });
-                        if (jxa != null) await jxa.WaitForExitAsync();
+                        if (jxa != null)
+                        {
+                            var jxaErr = await jxa.StandardError.ReadToEndAsync();
+                            await jxa.WaitForExitAsync();
+                            if (jxa.ExitCode != 0)
+                            {
+                                _logger.LogWarning("Failed to update Zepwire Agent Finder icon (exit {ExitCode}): {Error}", jxa.ExitCode, jxaErr);
+                            }
+                        }
                     }
                     catch { }
                 }

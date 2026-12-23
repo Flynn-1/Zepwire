@@ -1195,6 +1195,42 @@ codesign --force --sign - --identifier "com.zepwire.agent.uninstaller" "$UNINSTA
 
 CONN_INFO="$AGENT_DIR/ConnectionInfo.json"
 IDENTITY_FILE="$INSTALL_DIR/identity.json"
+PKG_SOURCE="${1:-}"
+EMBEDDED_HOST=""
+EMBEDDED_ORG=""
+if [ -n "$PKG_SOURCE" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
+    PARSED="$(/usr/bin/python3 - "$PKG_SOURCE" <<'PYEOF' 2>/dev/null || true
+import base64, os, re, sys
+name = os.path.splitext(os.path.basename(sys.argv[1]))[0]
+s, e = name.rfind('['), name.rfind(']')
+if s == -1 or e <= s:
+    sys.exit(0)
+b64 = name[s+1:e].replace('_', '/').replace('-', '+')
+b64 += '=' * ((4 - len(b64) % 4) % 4)
+raw = base64.b64decode(b64)
+url_m = re.search(rb'https?://[^\x00-\x1f\x7f-\xff]+', raw)
+host = url_m.group(0).decode('utf-8', 'ignore') if url_m else ''
+idx = raw.find(b'OrganizationId')
+org = ''
+if idx != -1:
+    after = raw[idx + len(b'OrganizationId'):]
+    if after:
+        b = after[0]
+        if 0xa0 <= b <= 0xbf:
+            n = b & 0x1f
+            org = after[1:1+n].decode('utf-8', 'ignore')
+        elif b == 0xd9 and len(after) > 1:
+            n = after[1]
+            org = after[2:2+n].decode('utf-8', 'ignore')
+if host:
+    print(host)
+    print(org)
+PYEOF
+)"
+    EMBEDDED_HOST="$(printf '%s\n' "$PARSED" | sed -n '1p')"
+    EMBEDDED_ORG="$(printf '%s\n' "$PARSED" | sed -n '2p')"
+fi
+
 if [ -f "$IDENTITY_FILE" ]; then
     cp -f "$IDENTITY_FILE" "$CONN_INFO" 2>/dev/null || true
 elif [ -f "$CONN_INFO" ]; then
@@ -1204,10 +1240,25 @@ elif [ ! -f "$CONN_INFO" ]; then
     cat > "$CONN_INFO" <<EOF
 {
   "DeviceID": "$DEVICE_ID",
-  "Host": "http://localhost:5000",
-  "OrganizationID": "0"
+  "Host": "${EMBEDDED_HOST:-http://localhost:5000}",
+  "OrganizationID": "${EMBEDDED_ORG:-0}"
 }
 EOF
+    cp -f "$CONN_INFO" "$IDENTITY_FILE" 2>/dev/null || true
+fi
+
+if [ -n "$EMBEDDED_HOST" ] && [ -f "$CONN_INFO" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
+    /usr/bin/python3 - "$CONN_INFO" "$EMBEDDED_HOST" "$EMBEDDED_ORG" <<'PYEOF' 2>/dev/null || true
+import json, sys
+path, host, org = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(path, 'r', encoding='utf-8') as f:
+    d = json.load(f)
+d['Host'] = host
+if org:
+    d['OrganizationID'] = org
+with open(path, 'w', encoding='utf-8') as f:
+    json.dump(d, f, indent=2)
+PYEOF
     cp -f "$CONN_INFO" "$IDENTITY_FILE" 2>/dev/null || true
 fi
 chmod 600 "$IDENTITY_FILE" "$CONN_INFO" 2>/dev/null || true

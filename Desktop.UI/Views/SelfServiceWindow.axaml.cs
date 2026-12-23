@@ -1053,6 +1053,17 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                 Arch = localArch
             });
 
+            if (!ipcResponse.Ok)
+            {
+                await Task.Delay(400);
+                ipcResponse = await SendSelfServiceIpcAsync(new
+                {
+                    Action = "list",
+                    Os = localOs,
+                    Arch = localArch
+                });
+            }
+
             string? content = null;
             var offline = false;
 

@@ -73,6 +73,7 @@ public partial class App : Application
             }
 
             InitializeTrayIcon();
+            ApplyLocalBrandingIcon();
 
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
@@ -158,6 +159,35 @@ public partial class App : Application
             {
                 // CurrentBranding not initialized yet; RefreshAsync / OnBrandingChanged will apply it.
             }
+        }
+        catch { }
+    }
+
+    private void ApplyLocalBrandingIcon()
+    {
+        try
+        {
+            if (!OperatingSystem.IsMacOS()) return;
+            const string pngPath = "/Library/Application Support/Zepwire/Branding/brand-icon.png";
+            if (!System.IO.File.Exists(pngPath)) return;
+            var iconBytes = System.IO.File.ReadAllBytes(pngPath);
+            if (iconBytes.Length == 0) return;
+
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                try
+                {
+                    Zepwire.Desktop.Native.MacOS.AppKit.SetApplicationIconImage(iconBytes);
+                    using var ms = new System.IO.MemoryStream(iconBytes);
+                    var windowIcon = new WindowIcon(ms);
+                    var trayIcons = TrayIcon.GetIcons(this);
+                    if (trayIcons != null && trayIcons.Count > 0)
+                    {
+                        trayIcons[0].Icon = windowIcon;
+                    }
+                }
+                catch { }
+            });
         }
         catch { }
     }

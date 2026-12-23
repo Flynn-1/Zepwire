@@ -210,7 +210,11 @@ public partial class App : Application
 #endif
             };
             using var client = new HttpClient(handler);
-            var response = await client.GetAsync($"{config.Host}/api/Branding");
+            var baseHost = config.Host.TrimEnd('/');
+            var brandingUrl = string.IsNullOrWhiteSpace(config.OrganizationId)
+                ? $"{baseHost}/api/Branding"
+                : $"{baseHost}/api/Branding/{Uri.EscapeDataString(config.OrganizationId)}";
+            var response = await client.GetAsync(brandingUrl);
             if (response.IsSuccessStatusCode)
             {
                 var content = await response.Content.ReadAsStringAsync();

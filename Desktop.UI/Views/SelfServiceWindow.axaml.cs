@@ -327,28 +327,26 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         ? $"{Apps.Count} Available"
         : $"{_filteredCount} Available";
 
-    private bool _isGridView = false;
-    public bool IsGridView
+    private bool _isOfflineMode = false;
+    public bool IsOfflineMode
     {
-        get => _isGridView;
+        get => _isOfflineMode;
         set
         {
-            if (_isGridView != value)
+            if (_isOfflineMode != value)
             {
-                _isGridView = value;
+                _isOfflineMode = value;
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(IsListView));
             }
         }
     }
-    public bool IsListView
-    {
-        get => !_isGridView;
-        set => IsGridView = !value;
-    }
 
-    public void OnGridViewClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => IsGridView = true;
-    public void OnListViewClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => IsGridView = false;
+    private static string GetCatalogCachePath()
+    {
+        var cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".zepwire", "cache");
+        Directory.CreateDirectory(cacheDir);
+        return Path.Combine(cacheDir, "self-service-catalog.json");
+    }
 
     public AppModelItem? FeaturedApp => Apps.FirstOrDefault(a => a.IsUpdateAvailable) ?? Apps.FirstOrDefault();
     public bool HasFeaturedApp => !IsEmpty && FeaturedApp != null;
@@ -1055,9 +1053,31 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                 Arch = localArch
             });
 
+            string? content = null;
+            var offline = false;
+
             if (ipcResponse.Ok && !string.IsNullOrWhiteSpace(ipcResponse.Body))
             {
-                var content = ipcResponse.Body;
+                content = ipcResponse.Body;
+                try
+                {
+                    await File.WriteAllTextAsync(GetCatalogCachePath(), content);
+                }
+                catch { }
+            }
+            else
+            {
+                // Offline fallback: load last synced catalog from disk so installed apps stay visible
+                var cachePath = GetCatalogCachePath();
+                if (File.Exists(cachePath))
+                {
+                    content = await File.ReadAllTextAsync(cachePath);
+                    offline = true;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(content))
+            {
                 using var doc = System.Text.Json.JsonDocument.Parse(content);
                 var loadedApps = new List<AppModelItem>();
                 foreach (var element in doc.RootElement.EnumerateArray())
@@ -1092,7 +1112,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                         
                         // Compare versions if both are present
                         string initialStatus = installInfo.IsInstalled ? "Installed" : "Idle";
-                        if (installInfo.IsInstalled && !string.IsNullOrEmpty(serverVersion) && !string.IsNullOrEmpty(installInfo.Version))
+                        if (!offline && installInfo.IsInstalled && !string.IsNullOrEmpty(serverVersion) && !string.IsNullOrEmpty(installInfo.Version))
                         {
                             if (Version.TryParse(serverVersion.Trim('v', 'V'), out var sv) && Version.TryParse(installInfo.Version.Trim('v', 'V'), out var iv))
                             {
@@ -1108,7 +1128,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                         string size = !string.IsNullOrEmpty(installInfo.Size) && installInfo.Size != "N/A"
                             ? installInfo.Size 
                             : GetAdvertisedAppSize(name);
-                        string lastUpdated = "Recent";
+                        string lastUpdated = offline ? "Cached" : "Recent";
 
                         var appId = element.TryGetProperty("id", out var idProp) || element.TryGetProperty("ID", out idProp) ? idProp.GetString() ?? "" : "";
                         var iconUrl = element.TryGetProperty("iconUrl", out var iuProp) || element.TryGetProperty("IconUrl", out iuProp) ? iuProp.GetString() ?? "" : "";
@@ -1120,6 +1140,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
+                    IsOfflineMode = offline;
                     Apps.Clear();
                     foreach (var app in loadedApps)
                     {
@@ -1154,15 +1175,22 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                     }
 
                     OnPropertyChanged(nameof(HasCategories));
-                    LastUpdated = DateTime.Now.ToString("MM/dd/yyyy hh:mm:ss tt");
+                    LastUpdated = offline
+                        ? $"{DateTime.Now:MM/dd/yyyy hh:mm:ss tt} (Offline Cache)"
+                        : DateTime.Now.ToString("MM/dd/yyyy hh:mm:ss tt");
                     UpdateTabCounts();
                     RefreshFilteredList();
                 });
+            }
+            else
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => IsOfflineMode = true);
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to load apps dynamically: {ex.Message}");
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => IsOfflineMode = true);
         }
     }
 
@@ -1488,25 +1516,85 @@ public class AppModelItem : INotifyPropertyChanged
                 OnPropertyChanged(nameof(AppIconBitmap));
                 OnPropertyChanged(nameof(HasAppIconBitmap));
 
-                // If server doesn't already have this icon, sync it in the background so Laptop 2 and all other devices receive it!
+                // If server doesn't already have this icon, submit it to the global spoof-safe App Icon Library
                 if (string.IsNullOrEmpty(_iconUrl) && !string.IsNullOrEmpty(_host))
                 {
+                    var capturedAppPath = foundAppPath;
                     Task.Run(async () =>
                     {
                         try
                         {
+                            const int maxUploadBytes = 128 * 1024;
                             var bytes = await File.ReadAllBytesAsync(localCachePng);
+
+                            // Progressive resize fallback if a 128px PNG is still > 128 KB
+                            foreach (var fallbackPx in new[] { 96, 64 })
+                            {
+                                if (bytes.Length <= maxUploadBytes) break;
+                                var resizePsi = new System.Diagnostics.ProcessStartInfo
+                                {
+                                    FileName = "/usr/bin/sips",
+                                    ArgumentList = { "-s", "format", "png", icnsPath, "--resampleWidth", fallbackPx.ToString(), "--out", localCachePng },
+                                    RedirectStandardOutput = true,
+                                    RedirectStandardError = true,
+                                    UseShellExecute = false,
+                                    CreateNoWindow = true
+                                };
+                                using var resizeProc = System.Diagnostics.Process.Start(resizePsi);
+                                resizeProc?.WaitForExit(3000);
+                                if (File.Exists(localCachePng))
+                                {
+                                    bytes = await File.ReadAllBytesAsync(localCachePng);
+                                }
+                            }
+
+                            if (bytes.Length == 0 || bytes.Length > maxUploadBytes)
+                            {
+                                Debug.WriteLine($"Skipping global icon upload for '{_name}': resized PNG is {bytes.Length} bytes.");
+                                return;
+                            }
+
+                            string? bundleId = null;
+                            try
+                            {
+                                var plistPath = Path.Combine(capturedAppPath, "Contents", "Info.plist");
+                                if (File.Exists(plistPath))
+                                {
+                                    var plPsi = new System.Diagnostics.ProcessStartInfo
+                                    {
+                                        FileName = "/usr/bin/defaults",
+                                        ArgumentList = { "read", plistPath, "CFBundleIdentifier" },
+                                        RedirectStandardOutput = true,
+                                        RedirectStandardError = true,
+                                        UseShellExecute = false,
+                                        CreateNoWindow = true
+                                    };
+                                    using var plProc = System.Diagnostics.Process.Start(plPsi);
+                                    if (plProc != null)
+                                    {
+                                        var outText = await plProc.StandardOutput.ReadToEndAsync();
+                                        plProc.WaitForExit(2000);
+                                        if (plProc.ExitCode == 0 && !string.IsNullOrWhiteSpace(outText))
+                                        {
+                                            bundleId = outText.Trim();
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+
                             var base64 = Convert.ToBase64String(bytes);
                             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
                             var payload = new
                             {
-                                AppId = _appId,
                                 AppName = _name,
+                                BundleId = bundleId,
+                                SourceOS = "macOS",
                                 IconBase64 = base64
                             };
                             var json = System.Text.Json.JsonSerializer.Serialize(payload);
                             var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-                            var resp = await client.PostAsync($"{_host.TrimEnd('/')}/api/SelfServiceApps/sync-icon", content);
+                            var resp = await client.PostAsync($"{_host.TrimEnd('/')}/api/AppIcons/submit", content);
                             if (resp.IsSuccessStatusCode)
                             {
                                 var resJson = await resp.Content.ReadAsStringAsync();

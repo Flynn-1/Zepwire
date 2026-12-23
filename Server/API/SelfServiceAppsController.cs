@@ -766,19 +766,63 @@ public class SelfServiceAppsController : ControllerBase
         }
 
         var iconsDir = Path.Combine(webRoot, "Content", "AppIcons");
-        if (!Directory.Exists(iconsDir)) return;
+        var appList = apps.ToList();
+        var missingApps = new List<(SelfServiceApp App, Guid GlobalKey)>();
 
-        foreach (var app in apps)
+        foreach (var app in appList)
         {
-            // 1. By App ID: {app.ID}.png
-            var idPath = Path.Combine(iconsDir, $"{app.ID}.png");
-            if (System.IO.File.Exists(idPath))
+            // 1. Org-specific override by App ID: {app.ID}.png
+            if (Directory.Exists(iconsDir))
             {
-                app.IconUrl = $"/Content/AppIcons/{app.ID}.png";
-                continue;
+                var idPath = Path.Combine(iconsDir, $"{app.ID}.png");
+                if (System.IO.File.Exists(idPath))
+                {
+                    app.IconUrl = $"/Content/AppIcons/{app.ID}.png";
+                    continue;
+                }
             }
 
-            // 2. By clean Name: {cleanName}.png
+            // 2. Queue for single batched lookup against Global App Icon Library
+            var globalKey = AppIconsController.NormalizeKey(app.Name);
+            if (!string.IsNullOrEmpty(globalKey))
+            {
+                missingApps.Add((app, AppIconsController.ToDeterministicGuid(globalKey)));
+            }
+        }
+
+        if (missingApps.Count > 0)
+        {
+            try
+            {
+                using var db = _appDbFactory.GetContext();
+                var lookupKeys = missingApps.Select(x => x.GlobalKey).Distinct().ToList();
+                var foundKeys = db.KeyValueRecords
+                    .AsNoTracking()
+                    .Where(r => lookupKeys.Contains(r.Key))
+                    .Select(r => r.Key)
+                    .ToHashSet();
+
+                foreach (var (app, key) in missingApps)
+                {
+                    if (foundKeys.Contains(key))
+                    {
+                        app.IconUrl = $"/api/AppIcons/{key}";
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Global App Icon Library lookup failed during PopulateIconUrls.");
+            }
+        }
+
+        if (!Directory.Exists(iconsDir)) return;
+
+        foreach (var app in appList)
+        {
+            if (!string.IsNullOrEmpty(app.IconUrl)) continue;
+
+            // 3. Fallback: local clean Name: {cleanName}.png
             var cleanName = SanitizeFileName(app.Name);
             var namePath = Path.Combine(iconsDir, $"{cleanName}.png");
             if (System.IO.File.Exists(namePath))
@@ -787,7 +831,7 @@ public class SelfServiceAppsController : ControllerBase
                 continue;
             }
 
-            // 3. Match common enterprise aliases
+            // 4. Match common enterprise aliases
             var n = app.Name.ToLowerInvariant();
             string? alias = null;
             if (n.Contains("chrome")) alias = "chrome.png";

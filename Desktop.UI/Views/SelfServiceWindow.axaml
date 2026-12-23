@@ -56,40 +56,6 @@
     </Style>
 
 
-    <!-- Card Trash / Uninstall Action Button -->
-    <Style Selector="Button.cardTrashBtn">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Padding" Value="6"/>
-      <Setter Property="CornerRadius" Value="6"/>
-      <Setter Property="Cursor" Value="Hand"/>
-    </Style>
-    <Style Selector="Button.cardTrashBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#FEE2E2"/>
-    </Style>
-
-    <!-- Segmented Control Buttons (Grid vs List toggle) -->
-    <Style Selector="Button.SegmentBtn">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="CornerRadius" Value="6"/>
-      <Setter Property="Padding" Value="7, 4"/>
-      <Setter Property="Cursor" Value="Hand"/>
-    </Style>
-    <Style Selector="Button.SegmentBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource MacSidebarHoverBrush}"/>
-    </Style>
-    <Style Selector="Button.SegmentBtn.active">
-      <Setter Property="Background" Value="{DynamicResource MacCardBackgroundBrush}"/>
-    </Style>
-    <Style Selector="Button.SegmentBtn.active /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource MacCardBackgroundBrush}"/>
-    </Style>
-    <Style Selector="Button.SegmentBtn.active Path">
-      <Setter Property="Fill" Value="{DynamicResource MacPrimaryTextBrush}"/>
-      <Setter Property="Stroke" Value="{DynamicResource MacPrimaryTextBrush}"/>
-    </Style>
-
     <!-- Table row styles for List View -->
     <Style Selector="Border.listRow">
       <Setter Property="Background" Value="Transparent"/>
@@ -232,18 +198,9 @@
           <!-- Right Action Controls -->
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
             
-            <!-- Segmented View Switcher (Grid / List) -->
-            <Border Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="8" Padding="2" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="2">
-                <Button Classes="SegmentBtn" Classes.active="{Binding IsGridView}" Click="OnGridViewClick" ToolTip.Tip="Grid View">
-                  <Path Data="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" 
-                        Fill="{DynamicResource MacSecondaryTextBrush}" Width="12" Height="12" Stretch="Uniform"/>
-                </Button>
-                <Button Classes="SegmentBtn" Classes.active="{Binding IsListView}" Click="OnListViewClick" ToolTip.Tip="List View">
-                  <Path Data="M3 6h18M3 12h18M3 18h18" 
-                        Stroke="{DynamicResource MacSecondaryTextBrush}" StrokeThickness="2" StrokeLineCap="Round" Width="12" Height="12" Stretch="Uniform"/>
-                </Button>
-              </StackPanel>
+            <!-- Subtle Offline Indicator -->
+            <Border IsVisible="{Binding IsOfflineMode}" Background="#FEF3C7" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="8, 4" VerticalAlignment="Center">
+              <TextBlock Text="Offline — Cached Catalog" FontSize="11" FontWeight="SemiBold" Foreground="#92400E"/>
             </Border>
 
             <!-- Accurate Sync Button (Matching Apple Design Demo) -->
@@ -386,107 +343,8 @@
               </Grid>
             </Border>
 
-            <!-- VIEW MODE 1: GRID VIEW (Cards Responsive WrapPanel) -->
-            <ItemsControl ItemsSource="{Binding FilteredApps}" IsVisible="{Binding IsGridView}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <WrapPanel Orientation="Horizontal"/>
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="views:AppModelItem">
-                  <!-- App Card (HIG Specular Card) -->
-                  <Border Width="350" Margin="0, 0, 16, 16" 
-                          Background="{DynamicResource MacCardBackgroundBrush}" 
-                          BorderBrush="{DynamicResource MacCardBorderBrush}" 
-                          BorderThickness="1" 
-                          CornerRadius="12" 
-                          Padding="16"
-                          BoxShadow="0 2 8 0 #08000000">
-                    <StackPanel Spacing="12">
-                      
-                      <!-- Card Header Row: Icon + Name/Meta + Status Pill -->
-                      <Grid ColumnDefinitions="48, *, Auto">
-                        
-                        <!-- App Squircle Icon (22.37% continuous corner radius) -->
-                        <Border Grid.Column="0" Width="48" Height="48" CornerRadius="12" Background="{Binding IconBg}" BorderBrush="{DynamicResource MacCardBorderBrush}" BorderThickness="1" ClipToBounds="True">
-                          <Panel>
-                            <Image Source="{Binding AppIconBitmap}" Width="48" Height="48" Stretch="UniformToFill" IsVisible="{Binding HasAppIconBitmap}"/>
-                            <Path Data="{Binding IconData}" Fill="{Binding IconFill}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasAppIconBitmap}"/>
-                          </Panel>
-                        </Border>
-
-                        <!-- App Titles & Category -->
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12, 0, 8, 0" Spacing="2">
-                          <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource MacPrimaryTextBrush}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}" TextTrimming="CharacterEllipsis"/>
-                        </StackPanel>
-
-                        <!-- Semantic Status Pill Badge -->
-                        <Grid Grid.Column="2" VerticalAlignment="Top">
-                          <!-- Installed Pill -->
-                          <Border Background="{DynamicResource MacStatusInstalledBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsInstalled}">
-                            <TextBlock Text="● Installed" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusInstalledFgBrush}"/>
-                          </Border>
-                          <!-- Update Available Pill -->
-                          <Border Background="{DynamicResource MacStatusUpdateBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsUpdateAvailable}">
-                            <TextBlock Text="▲ Update Ready" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusUpdateFgBrush}"/>
-                          </Border>
-                          <!-- In Progress Pill -->
-                          <Border Background="{DynamicResource MacStatusAvailableBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsInstalling}">
-                            <TextBlock Text="{Binding InstallProgressText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusAvailableFgBrush}"/>
-                          </Border>
-                        </Grid>
-                      </Grid>
-
-                      <!-- Card Divider -->
-                      <Rectangle Height="1" Fill="{DynamicResource MacDividerBrush}"/>
-
-                      <!-- Card Footer Row: Version/Size + Action Buttons -->
-                      <Grid ColumnDefinitions="*, Auto">
-                        <!-- Version & Size -->
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Version}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
-                          <TextBlock Text="·" FontSize="11" Foreground="{DynamicResource MacTertiaryTextBrush}"/>
-                          <TextBlock Text="{Binding Size}" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
-                        </StackPanel>
-
-                        <!-- Action Buttons -->
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                          
-                          <!-- Case 1: Installed -> OPEN Pill -->
-                          <Button Classes="MacPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding IsInstalled}">
-                            <TextBlock Text="OPEN" FontSize="11" FontWeight="Bold"/>
-                          </Button>
-
-                          <!-- Case 2: Update Available -> UPDATE Pill -->
-                          <Button Classes="MacAccentPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding IsUpdateAvailable}">
-                            <TextBlock Text="UPDATE" FontSize="11" FontWeight="Bold"/>
-                          </Button>
-
-                          <!-- Case 3: Available for Install -> GET Pill -->
-                          <Button Classes="MacAccentPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding ShowInstallButton}">
-                            <TextBlock Text="GET" FontSize="11" FontWeight="Bold"/>
-                          </Button>
-
-                          <!-- Case 4: Downloading / Installing -> In-progress Pill -->
-                          <Border Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="14" Padding="12, 5" IsVisible="{Binding IsInstalling}">
-                            <TextBlock Text="Installing..." FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
-                          </Border>
-
-                        </StackPanel>
-                      </Grid>
-
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <!-- VIEW MODE 2: LIST VIEW (Table with Headers matching Demo Image 1) -->
-            <Border IsVisible="{Binding IsListView}" 
-                    Background="{DynamicResource MacCardBackgroundBrush}" 
+            <!-- LIST VIEW (Table with Headers) -->
+            <Border Background="{DynamicResource MacCardBackgroundBrush}" 
                     BorderBrush="{DynamicResource MacCardBorderBrush}" 
                     BorderThickness="1" 
                     CornerRadius="12" 

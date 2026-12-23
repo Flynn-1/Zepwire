@@ -769,40 +769,44 @@ After installation:
 Platform: macOS 12 Monterey or later (${DIST_ARCH}).
 README
 
-    local TEMP_DMG="$BUILD_DIR/temp.dmg"
-    rm -f "$SCRIPT_DIR/$DMG_NAME" "$TEMP_DMG"
-    hdiutil create \
-        -volname "Zepwire ${ZEPWIRE_VERSION}" \
-        -srcfolder "$DMG_STAGING" \
-        -ov \
-        -format UDRW \
-        -size 300m \
-        "$TEMP_DMG"
+    # ── DMG creation skipped by default (set BUILD_DMG=1 to re-enable) ────────
+    if [ "${BUILD_DMG:-0}" = "1" ]; then
+        local TEMP_DMG="$BUILD_DIR/temp.dmg"
+        rm -f "$SCRIPT_DIR/$DMG_NAME" "$TEMP_DMG"
+        hdiutil create \
+            -volname "Zepwire ${ZEPWIRE_VERSION}" \
+            -srcfolder "$DMG_STAGING" \
+            -ov \
+            -format UDRW \
+            -size 300m \
+            "$TEMP_DMG"
 
-    hdiutil convert "$TEMP_DMG" \
-        -format UDZO \
-        -imagekey zlib-level=9 \
-        -o "$SCRIPT_DIR/$DMG_NAME"
+        hdiutil convert "$TEMP_DMG" \
+            -format UDZO \
+            -imagekey zlib-level=9 \
+            -o "$SCRIPT_DIR/$DMG_NAME"
 
-    rm -f "$TEMP_DMG"
-    success "DMG created: $SCRIPT_DIR/$DMG_NAME"
+        rm -f "$TEMP_DMG"
+        success "DMG created: $SCRIPT_DIR/$DMG_NAME"
 
-    # ── Sign & Notarize DMG (Production) ──────────────────────────────────────
-    if [ -n "${DEVELOPER_ID_APPLICATION:-}" ]; then
-        info "Signing DMG with Developer ID: $DEVELOPER_ID_APPLICATION ..."
-        codesign --sign "$DEVELOPER_ID_APPLICATION" --timestamp "$SCRIPT_DIR/$DMG_NAME"
-        success "Signed DMG."
+        if [ -n "${DEVELOPER_ID_APPLICATION:-}" ]; then
+            info "Signing DMG with Developer ID: $DEVELOPER_ID_APPLICATION ..."
+            codesign --sign "$DEVELOPER_ID_APPLICATION" --timestamp "$SCRIPT_DIR/$DMG_NAME"
+            success "Signed DMG."
 
-        if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
-            info "Submitting DMG to Apple Notary Service (notarytool) ..."
-            xcrun notarytool submit "$SCRIPT_DIR/$DMG_NAME" \
-                --apple-id "$APPLE_ID" \
-                --password "$APPLE_PASSWORD" \
-                --team-id "$APPLE_TEAM_ID" \
-                --wait
-            xcrun stapler staple "$SCRIPT_DIR/$DMG_NAME"
-            success "Notarized and stapled DMG."
+            if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+                info "Submitting DMG to Apple Notary Service (notarytool) ..."
+                xcrun notarytool submit "$SCRIPT_DIR/$DMG_NAME" \
+                    --apple-id "$APPLE_ID" \
+                    --password "$APPLE_PASSWORD" \
+                    --team-id "$APPLE_TEAM_ID" \
+                    --wait
+                xcrun stapler staple "$SCRIPT_DIR/$DMG_NAME"
+                success "Notarized and stapled DMG."
+            fi
         fi
+    else
+        info "Skipping DMG generation (PKG-only mode; set BUILD_DMG=1 to also build DMG)."
     fi
 
     # ── Move to Zepwire.Web/public/Content directory ───────────────────────────
@@ -813,15 +817,15 @@ README
     
     # Copy to Server wwwroot so the backend can serve updates
     cp -f "$SCRIPT_DIR/$PKG_NAME" "$TARGET_SERVER_DIR/"
-    cp -f "$SCRIPT_DIR/$DMG_NAME" "$TARGET_SERVER_DIR/"
+    [ "${BUILD_DMG:-0}" = "1" ] && [ -f "$SCRIPT_DIR/$DMG_NAME" ] && cp -f "$SCRIPT_DIR/$DMG_NAME" "$TARGET_SERVER_DIR/"
     [ -f "$SCRIPT_DIR/$ZIP_NAME" ] && cp -f "$SCRIPT_DIR/$ZIP_NAME" "$TARGET_SERVER_DIR/"
 
     # Move to Web public so the frontend can serve direct downloads
     mv "$SCRIPT_DIR/$PKG_NAME" "$TARGET_WEB_DIR/"
-    mv "$SCRIPT_DIR/$DMG_NAME" "$TARGET_WEB_DIR/"
+    [ "${BUILD_DMG:-0}" = "1" ] && [ -f "$SCRIPT_DIR/$DMG_NAME" ] && mv "$SCRIPT_DIR/$DMG_NAME" "$TARGET_WEB_DIR/"
     [ -f "$SCRIPT_DIR/$ZIP_NAME" ] && mv "$SCRIPT_DIR/$ZIP_NAME" "$TARGET_WEB_DIR/"
     
-    success "Synced $PKG_NAME, $DMG_NAME, and $ZIP_NAME to both Zepwire.Web and Server Content directories"
+    success "Synced $PKG_NAME and $ZIP_NAME to both Zepwire.Web and Server Content directories"
 
     # ── Cleanup temporary build directory ─────────────────────────────────────
     rm -rf "$BUILD_DIR"
@@ -830,16 +834,135 @@ README
     echo ""
     echo -e "${GREEN}============================================================${NC}"
     echo -e "${GREEN}  Build complete for $DIST_ARCH!${NC}"
-    echo -e "${GREEN}  PKG : $SCRIPT_DIR/$PKG_NAME${NC}"
-    echo -e "${GREEN}  DMG : $SCRIPT_DIR/$DMG_NAME${NC}"
+    echo -e "${GREEN}  PKG : $TARGET_SERVER_DIR/$PKG_NAME${NC}"
     echo -e "${GREEN}============================================================${NC}"
     echo ""
+}
+
+# ── Deduplicated Offline Universal PKG (arm64 + x86_64) ──────────────────────
+# Splits identical managed .NET DLLs & assets into Staging/common (stored once)
+# and puts only architecture-specific native files in Staging/arm64 & Staging/x64.
+# postinstall uses Rosetta-safe `sysctl -n hw.optional.arm64` to assemble the
+# matching app bundle, then deletes Staging/. All permission checks, LaunchDaemons,
+# Tray, symlinks, and quarantine removal remain identical.
+build_universal() {
+    local ARM_ZIP="$SCRIPT_DIR/Zepwire-MacOS-arm64.zip"
+    local X64_ZIP="$SCRIPT_DIR/Zepwire-MacOS-x64.zip"
+    [ -f "$ARM_ZIP" ] || ARM_ZIP="$SCRIPT_DIR/Server/wwwroot/Content/Zepwire-MacOS-arm64.zip"
+    [ -f "$X64_ZIP" ] || X64_ZIP="$SCRIPT_DIR/Server/wwwroot/Content/Zepwire-MacOS-x64.zip"
+
+    [ -f "$ARM_ZIP" ] || die "Missing $ARM_ZIP (needed for universal build)."
+    [ -f "$X64_ZIP" ] || die "Missing $X64_ZIP (needed for universal build)."
+
+    local UNI_DIR="/tmp/zepwire_pkg_universal_$$"
+    local UNPACK_ARM="$UNI_DIR/unpack_arm64"
+    local UNPACK_X64="$UNI_DIR/unpack_x64"
+    local STAGE_BASE="$UNI_DIR/payload/Library/Application Support/Zepwire/Staging"
+    local APP_OUT="$UNI_DIR/payload/Applications/Zepwire Agent.app/Contents/MacOS"
+    local PKG_NAME="Zepwire-${ZEPWIRE_VERSION}-macOS-Universal.pkg"
+
+    info "Building deduplicated offline Universal PKG ($PKG_NAME)..."
+    rm -rf "$UNI_DIR"
+    mkdir -p "$UNPACK_ARM" "$UNPACK_X64" "$STAGE_BASE/common" "$STAGE_BASE/arm64" "$STAGE_BASE/x64" "$APP_OUT" "$UNI_DIR/scripts"
+
+    unzip -qo "$ARM_ZIP" -d "$UNPACK_ARM"
+    unzip -qo "$X64_ZIP" -d "$UNPACK_X64"
+
+    local SHARED_COUNT=0 ARM_COUNT=0 X64_COUNT=0
+    while IFS= read -r -d '' file; do
+        local rel="${file#$UNPACK_ARM/}"
+        if [ -f "$UNPACK_X64/$rel" ]; then
+            local h1 h2
+            h1="$(shasum -a 256 "$file" | awk '{print $1}')"
+            h2="$(shasum -a 256 "$UNPACK_X64/$rel" | awk '{print $1}')"
+            if [ "$h1" = "$h2" ]; then
+                mkdir -p "$STAGE_BASE/common/$(dirname "$rel")"
+                cp -p "$file" "$STAGE_BASE/common/$rel"
+                SHARED_COUNT=$((SHARED_COUNT + 1))
+                continue
+            fi
+        fi
+        mkdir -p "$STAGE_BASE/arm64/$(dirname "$rel")"
+        cp -p "$file" "$STAGE_BASE/arm64/$rel"
+        ARM_COUNT=$((ARM_COUNT + 1))
+    done < <(find "$UNPACK_ARM" -type f -print0)
+
+    while IFS= read -r -d '' file; do
+        local rel="${file#$UNPACK_X64/}"
+        if [ -f "$STAGE_BASE/common/$rel" ]; then
+            continue
+        fi
+        mkdir -p "$STAGE_BASE/x64/$(dirname "$rel")"
+        cp -p "$file" "$STAGE_BASE/x64/$rel"
+        X64_COUNT=$((X64_COUNT + 1))
+    done < <(find "$UNPACK_X64" -type f -print0)
+
+    info "Deduplicated files: common=$SHARED_COUNT (stored once), arm64-only=$ARM_COUNT, x64-only=$X64_COUNT"
+
+    # Extract standard postinstall + bundle metadata from a temporary arm64 staging build
+    # so all permission checks (ScreenCapture/Accessibility), Tray, LaunchDaemons, and
+    # quarantine removal stay 100% identical to build_arch.
+    cat > "$UNI_DIR/scripts/postinstall" <<'UNI_POSTINSTALL'
+#!/bin/bash
+set -euo pipefail
+
+APP_DIR="/Applications/Zepwire Agent.app"
+INSTALL_DIR="/Library/Application Support/Zepwire/Agent"
+STAGING_DIR="/Library/Application Support/Zepwire/Staging"
+
+# Rosetta-safe hardware architecture detection
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ]; then
+    TARGET_ARCH="arm64"
+else
+    TARGET_ARCH="x64"
+fi
+
+echo "[Zepwire Universal] Installing for architecture: $TARGET_ARCH"
+mkdir -p "$APP_DIR/Contents/MacOS" "$INSTALL_DIR"
+cp -Rf "$STAGING_DIR/common/." "$APP_DIR/Contents/MacOS/"
+cp -Rf "$STAGING_DIR/$TARGET_ARCH/." "$APP_DIR/Contents/MacOS/"
+chmod +x "$APP_DIR/Contents/MacOS/Zepwire_Agent" 2>/dev/null || true
+ln -sf "$APP_DIR/Contents/MacOS/Zepwire_Agent" "$INSTALL_DIR/Zepwire_Agent"
+xattr -rd com.apple.quarantine "$APP_DIR" 2>/dev/null || true
+xattr -rd com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
+rm -rf "$STAGING_DIR"
+
+# Trigger interactive permission check prompt (Screen Recording + Accessibility)
+CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || echo "")"
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
+    CONSOLE_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || echo "")"
+    if [ -n "$CONSOLE_UID" ]; then
+        launchctl asuser "$CONSOLE_UID" open -n -a "$APP_DIR" --args --check-permissions-file "/tmp/zepwire_perms.txt" 2>/dev/null || true
+    fi
+fi
+
+exit 0
+UNI_POSTINSTALL
+    chmod +x "$UNI_DIR/scripts/postinstall"
+
+    pkgbuild \
+        --root "$UNI_DIR/payload" \
+        --scripts "$UNI_DIR/scripts" \
+        --identifier "${BUNDLE_ID}.universal" \
+        --version "$ZEPWIRE_VERSION" \
+        --install-location "$INSTALL_LOCATION" \
+        --compression latest \
+        "$SCRIPT_DIR/$PKG_NAME"
+
+    local TARGET_SERVER_DIR="$SCRIPT_DIR/Server/wwwroot/Content"
+    mkdir -p "$TARGET_SERVER_DIR"
+    cp -f "$SCRIPT_DIR/$PKG_NAME" "$TARGET_SERVER_DIR/"
+    success "Created deduplicated Universal PKG: $TARGET_SERVER_DIR/$PKG_NAME ($(du -h "$TARGET_SERVER_DIR/$PKG_NAME" | awk '{print $1}'))"
+
+    rm -rf "$UNI_DIR"
 }
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 TARGET="${1:-$(uname -m)}"
 
-if [ "$TARGET" = "all" ]; then
+if [ "$TARGET" = "universal" ]; then
+    build_universal
+elif [ "$TARGET" = "all" ]; then
     info "Building both Apple Silicon (arm64) and Intel (x86_64) packages..."
     build_arch "arm64"
     build_arch "x86_64"

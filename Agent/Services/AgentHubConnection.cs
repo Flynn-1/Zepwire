@@ -795,7 +795,8 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             var brandDir = GetBrandingDirectory();
             Directory.CreateDirectory(brandDir);
             var hashPath = Path.Combine(brandDir, "brand.sha256");
-            if (File.Exists(hashPath))
+            var macIconApplied = !OperatingSystem.IsMacOS() || MacOsBrandingIconsExist();
+            if (File.Exists(hashPath) && macIconApplied)
             {
                 var previousHash = (await File.ReadAllTextAsync(hashPath)).Trim();
                 if (string.Equals(previousHash, currentHash, StringComparison.OrdinalIgnoreCase))
@@ -819,9 +820,10 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 try { if (File.Exists(icoPath)) File.Delete(icoPath); } catch { }
             }
 
+            var applied = true;
             if (OperatingSystem.IsMacOS())
             {
-                await ApplyMacOsBrandingAsync(iconBytes);
+                applied = await ApplyMacOsBrandingAsync(iconBytes, brandDir);
             }
             else if (OperatingSystem.IsWindows())
             {
@@ -832,8 +834,15 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 await ApplyLinuxBrandingAsync(iconBytes, productName);
             }
 
-            await File.WriteAllTextAsync(hashPath, currentHash);
-            _logger.LogInformation("Applied OTA branding update for product {Product} (hasIcon={HasIcon}).", productName, iconBytes.Length > 0);
+            if (applied)
+            {
+                await File.WriteAllTextAsync(hashPath, currentHash);
+                _logger.LogInformation("Applied OTA branding update for product {Product} (hasIcon={HasIcon}).", productName, iconBytes.Length > 0);
+            }
+            else
+            {
+                _logger.LogWarning("OTA branding update did not fully apply for product {Product}; hash not cached so it will retry.", productName);
+            }
         }
         catch (Exception ex)
         {
@@ -841,8 +850,32 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
     }
 
-    private async Task ApplyMacOsBrandingAsync(byte[] iconBytes)
+    private static bool MacOsBrandingIconsExist()
     {
+        var anyBundleExists = false;
+        foreach (var appPath in new[] { "/Applications/Zepwire Agent.app", "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app" })
+        {
+            if (!Directory.Exists(appPath)) continue;
+            anyBundleExists = true;
+            if (!File.Exists(Path.Combine(appPath, "Contents", "Resources", "AppIcon.icns")))
+            {
+                return false;
+            }
+        }
+        return !anyBundleExists || true;
+    }
+
+    private async Task<bool> ApplyMacOsBrandingAsync(byte[] iconBytes, string brandDir)
+    {
+        var appBundles = new[]
+        {
+            "/Applications/Zepwire Agent.app",
+            "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app"
+        };
+
+        var defaultIcnsBackup = Path.Combine(brandDir, "default-AppIcon.icns");
+        var succeeded = true;
+
         if (iconBytes.Length > 0)
         {
             var tmpPng = $"/tmp/zepwire_brand_{Guid.NewGuid():N}.png";
@@ -874,13 +907,22 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     using var sips = Process.Start(new ProcessStartInfo
                     {
                         FileName = "/usr/bin/sips",
-                        Arguments = $"-z {px} {px} \"{tmpPng}\" --out \"{outPath}\"",
+                        Arguments = $"-s format png -z {px} {px} \"{tmpPng}\" --out \"{outPath}\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
                         UseShellExecute = false,
                         CreateNoWindow = true
                     });
-                    if (sips != null) await sips.WaitForExitAsync();
+                    if (sips != null)
+                    {
+                        await sips.WaitForExitAsync();
+                        if (sips.ExitCode != 0)
+                        {
+                            var stderr = await sips.StandardError.ReadToEndAsync();
+                            _logger.LogWarning("sips failed ({Code}) for {Name}: {Err}", sips.ExitCode, name, stderr);
+                            succeeded = false;
+                        }
+                    }
                 }
 
                 using var iconutil = Process.Start(new ProcessStartInfo
@@ -892,49 +934,62 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     UseShellExecute = false,
                     CreateNoWindow = true
                 });
-                if (iconutil != null) await iconutil.WaitForExitAsync();
-
-                if (File.Exists(tmpIcns))
+                if (iconutil != null)
                 {
-                    var appBundles = new[]
+                    await iconutil.WaitForExitAsync();
+                    if (iconutil.ExitCode != 0)
                     {
-                        "/Applications/Zepwire Agent.app",
-                        "/Library/Application Support/Zepwire/Tray/Zepwire Tray.app"
-                    };
+                        var stderr = await iconutil.StandardError.ReadToEndAsync();
+                        _logger.LogWarning("iconutil failed ({Code}): {Err}", iconutil.ExitCode, stderr);
+                        succeeded = false;
+                    }
+                }
 
+                if (succeeded && File.Exists(tmpIcns))
+                {
                     foreach (var appPath in appBundles)
                     {
                         if (!Directory.Exists(appPath)) continue;
                         var resDir = Path.Combine(appPath, "Contents", "Resources");
                         Directory.CreateDirectory(resDir);
                         var destIcns = Path.Combine(resDir, "AppIcon.icns");
+
+                        if (!File.Exists(defaultIcnsBackup) && File.Exists(destIcns))
+                        {
+                            try { File.Copy(destIcns, defaultIcnsBackup, overwrite: false); } catch { }
+                        }
+
                         File.Copy(tmpIcns, destIcns, overwrite: true);
-
-                        using var touch = Process.Start(new ProcessStartInfo
-                        {
-                            FileName = "/usr/bin/touch",
-                            Arguments = $"\"{appPath}\"",
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        });
-                        if (touch != null) await touch.WaitForExitAsync();
-
-                        using var lsreg = Process.Start(new ProcessStartInfo
-                        {
-                            FileName = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
-                            Arguments = $"-f \"{appPath}\"",
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        });
-                        if (lsreg != null) await lsreg.WaitForExitAsync();
+                        await RefreshMacOsBundleIconAsync(appPath);
                     }
                 }
+                else
+                {
+                    succeeded = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "ApplyMacOsBrandingAsync failed while generating AppIcon.icns.");
+                succeeded = false;
             }
             finally
             {
                 try { if (File.Exists(tmpPng)) File.Delete(tmpPng); } catch { }
                 try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
                 try { if (Directory.Exists(tmpIconset)) Directory.Delete(tmpIconset, true); } catch { }
+            }
+        }
+        else if (File.Exists(defaultIcnsBackup))
+        {
+            foreach (var appPath in appBundles)
+            {
+                if (!Directory.Exists(appPath)) continue;
+                var resDir = Path.Combine(appPath, "Contents", "Resources");
+                Directory.CreateDirectory(resDir);
+                var destIcns = Path.Combine(resDir, "AppIcon.icns");
+                File.Copy(defaultIcnsBackup, destIcns, overwrite: true);
+                await RefreshMacOsBundleIconAsync(appPath);
             }
         }
 
@@ -950,6 +1005,29 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             if (pkill != null) await pkill.WaitForExitAsync();
         }
         catch { }
+
+        return succeeded;
+    }
+
+    private static async Task RefreshMacOsBundleIconAsync(string appPath)
+    {
+        using var touch = Process.Start(new ProcessStartInfo
+        {
+            FileName = "/usr/bin/touch",
+            Arguments = $"\"{appPath}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+        if (touch != null) await touch.WaitForExitAsync();
+
+        using var lsreg = Process.Start(new ProcessStartInfo
+        {
+            FileName = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+            Arguments = $"-f \"{appPath}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+        if (lsreg != null) await lsreg.WaitForExitAsync();
     }
 
     private async Task ApplyWindowsBrandingAsync(byte[] iconBytes, string icoPath)

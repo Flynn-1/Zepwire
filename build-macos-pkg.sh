@@ -839,97 +839,127 @@ README
     echo ""
 }
 
-# ── Deduplicated Offline Universal PKG (arm64 + x86_64) — CLIENT ONLY ────────
-# Contains NO server files and excludes *.pdb debug symbols.
-# Includes:
-#   - Staging/common (identical managed DLLs & assets stored ONCE)
-#   - Staging/arm64 & Staging/x64 (architecture-specific native files only)
-#   - Zepwire Agent.app/Contents/Info.plist + Resources/AppIcon.icns
-#   - uninstall-mac.sh
-#   - Uninstall Zepwire.app (gated by per-org uninstall token + macOS admin password)
-#   - LaunchDaemons/com.zepwire.agent.plist + LaunchAgents/com.zepwire.tray.plist
-# postinstall uses Rosetta-safe `sysctl -n hw.optional.arm64`, removes Staging/,
-# reloads services, and keeps the Screen Recording + Accessibility permission check.
 build_universal() {
     local ARM_ZIP="$SCRIPT_DIR/Zepwire-MacOS-arm64.zip"
     local X64_ZIP="$SCRIPT_DIR/Zepwire-MacOS-x64.zip"
     [ -f "$ARM_ZIP" ] || ARM_ZIP="$SCRIPT_DIR/Server/wwwroot/Content/Zepwire-MacOS-arm64.zip"
     [ -f "$X64_ZIP" ] || X64_ZIP="$SCRIPT_DIR/Server/wwwroot/Content/Zepwire-MacOS-x64.zip"
-
     [ -f "$ARM_ZIP" ] || die "Missing $ARM_ZIP (needed for universal build)."
     [ -f "$X64_ZIP" ] || die "Missing $X64_ZIP (needed for universal build)."
 
+    local TRAY_ARM_ZIP="$SCRIPT_DIR/Server/wwwroot/Content/MacOS-arm64/Zepwire_Desktop.zip"
+    local TRAY_X64_ZIP="$SCRIPT_DIR/Server/wwwroot/Content/MacOS-x64/Zepwire_Desktop.zip"
+    local TRAY_ARM_DIR="$SCRIPT_DIR/macos_desktop_arm64"
+    local TRAY_X64_DIR="$SCRIPT_DIR/macos_desktop_x64"
+
     local UNI_DIR="/tmp/zepwire_pkg_universal_$$"
-    local UNPACK_ARM="$UNI_DIR/unpack_arm64"
-    local UNPACK_X64="$UNI_DIR/unpack_x64"
     local PAYLOAD_ROOT="$UNI_DIR/payload"
-    local STAGE_BASE="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Staging"
+    local STAGE_AGENT="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Staging/agent"
+    local STAGE_TRAY="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Staging/tray"
     local AGENT_DATA_DIR="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Agent"
     local APP_BUNDLE="$PAYLOAD_ROOT/Applications/Zepwire Agent.app"
-    local UNINSTALL_APP="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Uninstall Zepwire.app"
+    local TRAY_APP="$PAYLOAD_ROOT/Library/Application Support/Zepwire/Tray/Zepwire Tray.app"
+    local UNINSTALL_APP="$PAYLOAD_ROOT/Applications/Uninstall Zepwire.app"
     local LAUNCH_DAEMONS_DIR="$PAYLOAD_ROOT/Library/LaunchDaemons"
     local LAUNCH_AGENTS_DIR="$PAYLOAD_ROOT/Library/LaunchAgents"
     local PKG_NAME="Zepwire-${ZEPWIRE_VERSION}-macOS-Universal.pkg"
 
-    info "Building client-only deduplicated offline Universal PKG ($PKG_NAME)..."
+    info "Building client-only Universal PKG ($PKG_NAME) with full Agent, Tray, Permissions Wizard & Uninstaller..."
     rm -rf "$UNI_DIR"
-    mkdir -p "$UNPACK_ARM" "$UNPACK_X64" \
-             "$STAGE_BASE/common" "$STAGE_BASE/arm64" "$STAGE_BASE/x64" \
+    mkdir -p "$UNI_DIR/unpack_agent_arm64" "$UNI_DIR/unpack_agent_x64" \
+             "$UNI_DIR/unpack_tray_arm64" "$UNI_DIR/unpack_tray_x64" \
+             "$STAGE_AGENT/common" "$STAGE_AGENT/arm64" "$STAGE_AGENT/x64" \
+             "$STAGE_TRAY/common" "$STAGE_TRAY/arm64" "$STAGE_TRAY/x64" \
              "$AGENT_DATA_DIR" \
              "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" \
+             "$TRAY_APP/Contents/MacOS" "$TRAY_APP/Contents/Resources" \
              "$UNINSTALL_APP/Contents/MacOS" "$UNINSTALL_APP/Contents/Resources" \
              "$LAUNCH_DAEMONS_DIR" "$LAUNCH_AGENTS_DIR" \
-             "$UNI_DIR/scripts"
+             "$UNI_DIR/scripts" "$UNI_DIR/resources"
 
-    unzip -qo "$ARM_ZIP" -d "$UNPACK_ARM" -x "*.pdb" "*Zepwire_Server*"
-    unzip -qo "$X64_ZIP" -d "$UNPACK_X64" -x "*.pdb" "*Zepwire_Server*"
-
-    local SHARED_COUNT=0 ARM_COUNT=0 X64_COUNT=0
-    while IFS= read -r -d '' file; do
-        local rel="${file#$UNPACK_ARM/}"
-        if [ -f "$UNPACK_X64/$rel" ]; then
-            local h1 h2
-            h1="$(shasum -a 256 "$file" | awk '{print $1}')"
-            h2="$(shasum -a 256 "$UNPACK_X64/$rel" | awk '{print $1}')"
-            if [ "$h1" = "$h2" ]; then
-                mkdir -p "$STAGE_BASE/common/$(dirname "$rel")"
-                cp -p "$file" "$STAGE_BASE/common/$rel"
-                SHARED_COUNT=$((SHARED_COUNT + 1))
-                continue
+    dedupe_dirs() {
+        local src_arm="$1" src_x64="$2" dest="$3"
+        local shared=0 arm_only=0 x64_only=0
+        while IFS= read -r -d '' file; do
+            local rel="${file#$src_arm/}"
+            if [ -f "$src_x64/$rel" ]; then
+                local h1 h2
+                h1="$(shasum -a 256 "$file" | awk '{print $1}')"
+                h2="$(shasum -a 256 "$src_x64/$rel" | awk '{print $1}')"
+                if [ "$h1" = "$h2" ]; then
+                    mkdir -p "$dest/common/$(dirname "$rel")"
+                    cp -p "$file" "$dest/common/$rel"
+                    shared=$((shared + 1))
+                    continue
+                fi
             fi
+            mkdir -p "$dest/arm64/$(dirname "$rel")"
+            cp -p "$file" "$dest/arm64/$rel"
+            arm_only=$((arm_only + 1))
+        done < <(find "$src_arm" -type f -not -name "*.pdb" -not -name "*Zepwire_Server*" -print0)
+
+        while IFS= read -r -d '' file; do
+            local rel="${file#$src_x64/}"
+            [ -f "$dest/common/$rel" ] && continue
+            mkdir -p "$dest/x64/$(dirname "$rel")"
+            cp -p "$file" "$dest/x64/$rel"
+            x64_only=$((x64_only + 1))
+        done < <(find "$src_x64" -type f -not -name "*.pdb" -not -name "*Zepwire_Server*" -print0)
+
+        info "Deduplicated $(basename "$dest"): common=$shared, arm64-only=$arm_only, x64-only=$x64_only"
+    }
+
+    unzip -qo "$ARM_ZIP" -d "$UNI_DIR/unpack_agent_arm64" -x "*.pdb" "*Zepwire_Server*" 2>/dev/null || true
+    unzip -qo "$X64_ZIP" -d "$UNI_DIR/unpack_agent_x64" -x "*.pdb" "*Zepwire_Server*" 2>/dev/null || true
+    dedupe_dirs "$UNI_DIR/unpack_agent_arm64" "$UNI_DIR/unpack_agent_x64" "$STAGE_AGENT"
+
+    if [ -d "$TRAY_ARM_DIR" ] && [ -d "$TRAY_X64_DIR" ]; then
+        cp -Rf "$TRAY_ARM_DIR/." "$UNI_DIR/unpack_tray_arm64/"
+        cp -Rf "$TRAY_X64_DIR/." "$UNI_DIR/unpack_tray_x64/"
+        dedupe_dirs "$UNI_DIR/unpack_tray_arm64" "$UNI_DIR/unpack_tray_x64" "$STAGE_TRAY"
+    elif [ -f "$TRAY_ARM_ZIP" ] && [ -f "$TRAY_X64_ZIP" ]; then
+        unzip -qo "$TRAY_ARM_ZIP" -d "$UNI_DIR/unpack_tray_arm64" -x "*.pdb" "*Zepwire_Server*" 2>/dev/null || true
+        unzip -qo "$TRAY_X64_ZIP" -d "$UNI_DIR/unpack_tray_x64" -x "*.pdb" "*Zepwire_Server*" 2>/dev/null || true
+        dedupe_dirs "$UNI_DIR/unpack_tray_arm64" "$UNI_DIR/unpack_tray_x64" "$STAGE_TRAY"
+    else
+        warn "Tray binaries not found — Zepwire Tray.app will be empty."
+    fi
+
+    if [ -f "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" ]; then
+        clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -arch arm64 -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$UNI_DIR/lib_arm64.dylib" 2>/dev/null || true
+        clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -arch x86_64 -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$UNI_DIR/lib_x64.dylib" 2>/dev/null || true
+        if [ -f "$UNI_DIR/lib_arm64.dylib" ] && [ -f "$UNI_DIR/lib_x64.dylib" ]; then
+            lipo -create "$UNI_DIR/lib_arm64.dylib" "$UNI_DIR/lib_x64.dylib" -output "$UNI_DIR/libZepwireMacNative.dylib"
+            cp -f "$UNI_DIR/libZepwireMacNative.dylib" "$STAGE_AGENT/common/libZepwireMacNative.dylib"
+            cp -f "$UNI_DIR/libZepwireMacNative.dylib" "$STAGE_TRAY/common/libZepwireMacNative.dylib"
         fi
-        mkdir -p "$STAGE_BASE/arm64/$(dirname "$rel")"
-        cp -p "$file" "$STAGE_BASE/arm64/$rel"
-        ARM_COUNT=$((ARM_COUNT + 1))
-    done < <(find "$UNPACK_ARM" -type f -print0)
+    fi
 
-    while IFS= read -r -d '' file; do
-        local rel="${file#$UNPACK_X64/}"
-        if [ -f "$STAGE_BASE/common/$rel" ]; then
-            continue
-        fi
-        mkdir -p "$STAGE_BASE/x64/$(dirname "$rel")"
-        cp -p "$file" "$STAGE_BASE/x64/$rel"
-        X64_COUNT=$((X64_COUNT + 1))
-    done < <(find "$UNPACK_X64" -type f -print0)
+    echo "APPL????" > "$APP_BUNDLE/Contents/PkgInfo"
+    echo "APPL????" > "$TRAY_APP/Contents/PkgInfo"
+    echo "APPL????" > "$UNINSTALL_APP/Contents/PkgInfo"
+    if [ -f "$SCRIPT_DIR/Assets/AppIcon.icns" ]; then
+        cp -f "$SCRIPT_DIR/Assets/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+        cp -f "$SCRIPT_DIR/Assets/AppIcon.icns" "$TRAY_APP/Contents/Resources/AppIcon.icns"
+        cp -f "$SCRIPT_DIR/Assets/AppIcon.icns" "$UNINSTALL_APP/Contents/Resources/AppIcon.icns"
+    fi
 
-    info "Deduplicated files: common=$SHARED_COUNT (stored once), arm64-only=$ARM_COUNT, x64-only=$X64_COUNT"
-
-    # Bundle Agent Info.plist & AppIcon.icns
     cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleExecutable</key>
-    <string>Zepwire_Agent</string>
     <key>CFBundleIdentifier</key>
-    <string>${BUNDLE_ID}</string>
+    <string>com.zepwire.agent</string>
     <key>CFBundleName</key>
     <string>Zepwire Agent</string>
     <key>CFBundleDisplayName</key>
     <string>Zepwire Agent</string>
+    <key>CFBundleExecutable</key>
+    <string>Zepwire_Agent</string>
     <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
@@ -937,22 +967,51 @@ build_universal() {
     <string>${ZEPWIRE_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>${ZEPWIRE_VERSION}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
+    <key>LSBackgroundOnly</key>
+    <true/>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Zepwire requires screen recording permission to allow remote screen viewing and remote control by your administrator.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Zepwire requires system automation permissions to simulate keyboard and mouse input during remote control.</string>
+    <key>NSAccessibilityUsageDescription</key>
+    <string>Zepwire requires Accessibility permission to simulate keyboard and mouse input during remote control sessions.</string>
+</dict>
+</plist>
+EOF
+
+    cat > "$TRAY_APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.zepwire.tray</string>
+    <key>CFBundleName</key>
+    <string>Zepwire Tray</string>
+    <key>CFBundleDisplayName</key>
+    <string>Zepwire Tray</string>
+    <key>CFBundleExecutable</key>
+    <string>Zepwire_Tray</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${ZEPWIRE_VERSION}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
     <key>LSUIElement</key>
     <true/>
 </dict>
 </plist>
 EOF
-    if [ -f "$SCRIPT_DIR/Assets/AppIcon.icns" ]; then
-        cp -f "$SCRIPT_DIR/Assets/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
-    fi
 
-    # Bundle uninstaller script
-    if [ -f "$SCRIPT_DIR/Server/wwwroot/Content/uninstall-mac.sh" ]; then
-        cp -f "$SCRIPT_DIR/Server/wwwroot/Content/uninstall-mac.sh" "$AGENT_DATA_DIR/uninstall-mac.sh"
-        chmod +x "$AGENT_DATA_DIR/uninstall-mac.sh"
-    fi
-
-    # Bundle dedicated Uninstall Zepwire.app gated by per-org uninstall token + macOS admin password
     cat > "$UNINSTALL_APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -966,6 +1025,8 @@ EOF
     <string>Uninstall Zepwire</string>
     <key>CFBundleDisplayName</key>
     <string>Uninstall Zepwire</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -975,6 +1036,12 @@ EOF
 </dict>
 </plist>
 EOF
+
+    if [ -f "$SCRIPT_DIR/Server/wwwroot/Content/uninstall-mac.sh" ]; then
+        cp -f "$SCRIPT_DIR/Server/wwwroot/Content/uninstall-mac.sh" "$AGENT_DATA_DIR/uninstall-mac.sh"
+        chmod +x "$AGENT_DATA_DIR/uninstall-mac.sh"
+    fi
+
     cat > "$UNINSTALL_APP/Contents/MacOS/uninstall-launcher" <<'UNINSTALL_LAUNCHER'
 #!/bin/bash
 set -euo pipefail
@@ -989,7 +1056,6 @@ if [ -f "$CONN_INFO" ] && command -v /usr/bin/python3 >/dev/null 2>&1; then
     ORG_ID="$(/usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("OrganizationID") or "")' "$CONN_INFO" 2>/dev/null || echo "")"
 fi
 
-# Check if org tamper protection requires an uninstall token/password
 if [ -n "$HOST" ] && [ -n "$ORG_ID" ]; then
     CHECK_JSON="$(curl -fsS --max-time 8 -X POST -H "Content-Type: application/json" \
         -d "{\"organizationId\":\"$ORG_ID\",\"token\":\"\"}" \
@@ -1008,78 +1074,215 @@ if [ -n "$HOST" ] && [ -n "$ORG_ID" ]; then
     fi
 fi
 
-# Require macOS admin password to execute complete cleanup
-/usr/bin/osascript -e "do shell script \"bash '$UNINSTALL_SCRIPT'\" with administrator privileges"
+/usr/bin/osascript -e "do shell script \"bash '$UNINSTALL_SCRIPT' && rm -rf '/Applications/Uninstall Zepwire.app'\" with administrator privileges"
 /usr/bin/osascript -e 'display dialog "Zepwire Agent has been completely removed." buttons {"OK"} default button "OK" with title "Uninstall Zepwire"' >/dev/null 2>&1 || true
 UNINSTALL_LAUNCHER
     chmod +x "$UNINSTALL_APP/Contents/MacOS/uninstall-launcher"
 
-    # LaunchDaemon for agent (auto-starts on boot)
-    cat > "$LAUNCH_DAEMONS_DIR/com.zepwire.agent.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>com.zepwire.agent</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>/Applications/Zepwire Agent.app/Contents/MacOS/Zepwire_Agent</string>
-    </array>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <true/>
-    <key>WorkingDirectory</key>
-    <string>/Library/Application Support/Zepwire/Agent</string>
-</dict>
-</plist>
-EOF
+    for plist in com.zepwire.agent.plist com.zepwire.tray.plist; do
+        for candidate in \
+            "$SCRIPT_DIR/$plist" \
+            "$SCRIPT_DIR/Setup/$plist" \
+            "$SCRIPT_DIR/Server/wwwroot/Content/$plist"; do
+            if [ -f "$candidate" ]; then
+                if [ "$plist" = "com.zepwire.tray.plist" ]; then
+                    cp "$candidate" "$LAUNCH_AGENTS_DIR/$plist"
+                else
+                    cp "$candidate" "$LAUNCH_DAEMONS_DIR/$plist"
+                    cp "$candidate" "$AGENT_DATA_DIR/$plist"
+                fi
+                break
+            fi
+        done
+    done
 
-    cat > "$UNI_DIR/scripts/postinstall" <<'UNI_POSTINSTALL'
+    cat > "$UNI_DIR/scripts/preinstall" <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+launchctl bootout system /Library/LaunchDaemons/com.zepwire.agent.plist 2>/dev/null || true
+launchctl unload /Library/LaunchDaemons/com.zepwire.agent.plist 2>/dev/null || true
+
+ACTIVE_UID=$(id -u $(stat -f "%Su" /dev/console 2>/dev/null || echo "") 2>/dev/null || echo "")
+if [ -n "$ACTIVE_UID" ] && [ "$ACTIVE_UID" != "0" ]; then
+    launchctl bootout "gui/$ACTIVE_UID" /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
+    launchctl asuser "$ACTIVE_UID" launchctl unload /Library/LaunchAgents/com.zepwire.tray.plist 2>/dev/null || true
+fi
+
+pkill -f Zepwire_Tray 2>/dev/null || true
+pkill -f Zepwire_Agent 2>/dev/null || true
+sleep 1
+exit 0
+SCRIPT
+
+    cat > "$UNI_DIR/scripts/postinstall" <<'SCRIPT'
 #!/bin/bash
 set -euo pipefail
 
 APP_DIR="/Applications/Zepwire Agent.app"
-INSTALL_DIR="/Library/Application Support/Zepwire/Agent"
-STAGING_DIR="/Library/Application Support/Zepwire/Staging"
-DAEMON_PLIST="/Library/LaunchDaemons/com.zepwire.agent.plist"
+INSTALL_DIR="/Library/Application Support/Zepwire"
+AGENT_DIR="$INSTALL_DIR/Agent"
+TRAY_DIR="$INSTALL_DIR/Tray"
+TRAY_APP="$TRAY_DIR/Zepwire Tray.app"
+STAGING_DIR="$INSTALL_DIR/Staging"
+UNINSTALL_APP="/Applications/Uninstall Zepwire.app"
+LAUNCH_DAEMONS="/Library/LaunchDaemons"
+LAUNCH_AGENTS="/Library/LaunchAgents"
 
-# Rosetta-safe hardware architecture detection
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ]; then
     TARGET_ARCH="arm64"
 else
     TARGET_ARCH="x64"
 fi
 
-echo "[Zepwire Universal] Installing for architecture: $TARGET_ARCH"
-mkdir -p "$APP_DIR/Contents/MacOS" "$INSTALL_DIR"
-cp -Rf "$STAGING_DIR/common/." "$APP_DIR/Contents/MacOS/"
-cp -Rf "$STAGING_DIR/$TARGET_ARCH/." "$APP_DIR/Contents/MacOS/"
-chmod +x "$APP_DIR/Contents/MacOS/Zepwire_Agent" 2>/dev/null || true
-ln -sf "$APP_DIR/Contents/MacOS/Zepwire_Agent" "$INSTALL_DIR/Zepwire_Agent"
-xattr -rd com.apple.quarantine "$APP_DIR" 2>/dev/null || true
-xattr -rd com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
+echo "[Zepwire Universal] Assembling Agent & Tray for $TARGET_ARCH"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$TRAY_APP/Contents/MacOS" "$TRAY_APP/Contents/Resources" "$AGENT_DIR" "$LAUNCH_DAEMONS" "$LAUNCH_AGENTS"
+
+if [ -d "$STAGING_DIR/agent/common" ]; then
+    cp -Rf "$STAGING_DIR/agent/common/." "$APP_DIR/Contents/MacOS/"
+fi
+if [ -d "$STAGING_DIR/agent/$TARGET_ARCH" ]; then
+    cp -Rf "$STAGING_DIR/agent/$TARGET_ARCH/." "$APP_DIR/Contents/MacOS/"
+fi
+if [ -d "$STAGING_DIR/tray/common" ]; then
+    cp -Rf "$STAGING_DIR/tray/common/." "$TRAY_APP/Contents/MacOS/"
+fi
+if [ -d "$STAGING_DIR/tray/$TARGET_ARCH" ]; then
+    cp -Rf "$STAGING_DIR/tray/$TARGET_ARCH/." "$TRAY_APP/Contents/MacOS/"
+fi
+if [ -f "$TRAY_APP/Contents/MacOS/Zepwire_Desktop_Mac" ]; then
+    mv -f "$TRAY_APP/Contents/MacOS/Zepwire_Desktop_Mac" "$TRAY_APP/Contents/MacOS/Zepwire_Tray"
+fi
 rm -rf "$STAGING_DIR"
 
-# Start / reload LaunchDaemon
-if [ -f "$DAEMON_PLIST" ]; then
-    launchctl bootout system "$DAEMON_PLIST" 2>/dev/null || true
-    launchctl bootstrap system "$DAEMON_PLIST" 2>/dev/null || launchctl load -w "$DAEMON_PLIST" 2>/dev/null || true
+if [ -f "$AGENT_DIR/Zepwire_Agent" ] && [ ! -L "$AGENT_DIR/Zepwire_Agent" ]; then
+    rm -f "$AGENT_DIR/Zepwire_Agent"
+fi
+rm -rf "$AGENT_DIR/runtimes" 2>/dev/null || true
+ln -sf "$APP_DIR/Contents/MacOS/Zepwire_Agent" "$AGENT_DIR/Zepwire_Agent"
+
+chmod -R 755 "$APP_DIR" "$TRAY_APP" "$UNINSTALL_APP" "$AGENT_DIR" 2>/dev/null || true
+chmod 755 "$INSTALL_DIR" "$TRAY_DIR" 2>/dev/null || true
+chmod +x "$APP_DIR/Contents/MacOS/Zepwire_Agent" "$TRAY_APP/Contents/MacOS/Zepwire_Tray" 2>/dev/null || true
+chmod 644 "$LAUNCH_DAEMONS/com.zepwire.agent.plist" "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
+chown -R root:wheel "$APP_DIR" "$INSTALL_DIR" "$UNINSTALL_APP" 2>/dev/null || true
+chown root:wheel "$LAUNCH_DAEMONS/com.zepwire.agent.plist" "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
+
+xattr -rd com.apple.quarantine "$APP_DIR" "$INSTALL_DIR" "$UNINSTALL_APP" 2>/dev/null || true
+
+for bundle in "$APP_DIR" "$TRAY_APP"; do
+    rm -rf "$bundle/Contents/MacOS/runtimes/win" "$bundle/Contents/MacOS/runtimes/linux" 2>/dev/null || true
+    rm -f "$bundle/Contents/MacOS/"*.pdb 2>/dev/null || true
+    if [ -d "$bundle/Contents/MacOS/runtimes" ] && [ ! -L "$bundle/Contents/MacOS/runtimes" ]; then
+        mv "$bundle/Contents/MacOS/runtimes" "$bundle/Contents/Resources/runtimes" 2>/dev/null || true
+        ln -sf "../Resources/runtimes" "$bundle/Contents/MacOS/runtimes" 2>/dev/null || true
+    fi
+    for f in "$bundle/Contents/MacOS/"*.json "$bundle/Contents/MacOS/"*.xml "$bundle/Contents/MacOS/"*.txt; do
+        if [ -f "$f" ] && [ ! -L "$f" ]; then
+            fname=$(basename "$f")
+            mv -f "$f" "$bundle/Contents/Resources/$fname" 2>/dev/null || true
+            ln -sf "../Resources/$fname" "$bundle/Contents/MacOS/$fname" 2>/dev/null || true
+        fi
+    done
+    find "$bundle/Contents/MacOS" -type f -name "*.dylib" -exec codesign --force --sign - {} \; 2>/dev/null || true
+done
+codesign --force --sign - --identifier "com.zepwire.agent" -r '=designated => identifier "com.zepwire.agent"' "$APP_DIR" 2>/dev/null || true
+codesign --force --sign - --identifier "com.zepwire.tray" -r '=designated => identifier "com.zepwire.tray"' "$TRAY_APP" 2>/dev/null || true
+codesign --force --sign - --identifier "com.zepwire.agent.uninstaller" "$UNINSTALL_APP" 2>/dev/null || true
+
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DIR" 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$TRAY_APP" 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$UNINSTALL_APP" 2>/dev/null || true
+
+CONN_INFO="$AGENT_DIR/ConnectionInfo.json"
+IDENTITY_FILE="$INSTALL_DIR/identity.json"
+if [ -f "$IDENTITY_FILE" ]; then
+    cp -f "$IDENTITY_FILE" "$CONN_INFO" 2>/dev/null || true
+elif [ -f "$CONN_INFO" ]; then
+    cp -f "$CONN_INFO" "$IDENTITY_FILE" 2>/dev/null || true
+elif [ ! -f "$CONN_INFO" ]; then
+    DEVICE_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+    cat > "$CONN_INFO" <<EOF
+{
+  "DeviceID": "$DEVICE_ID",
+  "Host": "http://localhost:5000",
+  "OrganizationID": "0"
+}
+EOF
+    cp -f "$CONN_INFO" "$IDENTITY_FILE" 2>/dev/null || true
+fi
+chmod 600 "$IDENTITY_FILE" "$CONN_INFO" 2>/dev/null || true
+cp -f "$CONN_INFO" "$APP_DIR/Contents/MacOS/ConnectionInfo.json" 2>/dev/null || true
+cp -f "$CONN_INFO" "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
+chmod 644 "$APP_DIR/Contents/MacOS/ConnectionInfo.json" "$APP_DIR/Contents/Resources/ConnectionInfo.json" 2>/dev/null || true
+
+if [ -f "$LAUNCH_DAEMONS/com.zepwire.agent.plist" ]; then
+    launchctl bootout system "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null || true
+    launchctl bootstrap system "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null \
+      || launchctl load -w "$LAUNCH_DAEMONS/com.zepwire.agent.plist" 2>/dev/null || true
 fi
 
-# Trigger interactive permission check prompt (Screen Recording + Accessibility)
-CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || echo "")"
-if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
-    CONSOLE_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || echo "")"
-    if [ -n "$CONSOLE_UID" ]; then
-        launchctl asuser "$CONSOLE_UID" open -n -a "$APP_DIR" --args --check-permissions-file "/tmp/zepwire_perms.txt" 2>/dev/null || true
+ACTIVE_USER=$(stat -f "%Su" /dev/console 2>/dev/null || echo "")
+ACTIVE_UID=$(id -u "$ACTIVE_USER" 2>/dev/null || echo "")
+
+if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]; then
+    if [ -f "$LAUNCH_AGENTS/com.zepwire.tray.plist" ]; then
+        launchctl bootout "gui/$ACTIVE_UID" "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
+        launchctl bootstrap "gui/$ACTIVE_UID" "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null \
+          || launchctl asuser "$ACTIVE_UID" launchctl load -w "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
     fi
+
+    launchctl asuser "$ACTIVE_UID" open -n -a "$APP_DIR" --args --request-permissions 2>/dev/null || true
+
+    WIZARD_SCRIPT="$INSTALL_DIR/ZepwireSetupWizard.scpt"
+    PERMS_TMP="$(mktemp -d)"
+    cat > "$WIZARD_SCRIPT" <<EOF
+    delay 2
+    repeat
+        set isAx to false
+        set isSr to false
+        try
+            do shell script "open -W -n -a '/Applications/Zepwire Agent.app' --args --check-permissions-file '$PERMS_TMP/zep_perms.txt'"
+            set axCheck to do shell script "cat '$PERMS_TMP/zep_perms.txt'"
+            if axCheck contains "[2] Accessibility Permission    : GRANTED" then set isAx to true
+            if axCheck contains "[1] Screen Recording Permission : GRANTED" then set isSr to true
+        end try
+        if isAx and isSr then
+            display dialog "✅ Screen Recording\n✅ Accessibility\n\nAll permissions granted! Zepwire Agent is ready." with title "Zepwire Setup" buttons {"Finish"} default button "Finish" with icon note
+            exit repeat
+        else
+            set msg to "Zepwire needs permissions to enable Remote Control:\n\n"
+            if isSr then
+                set msg to msg & "✅ Screen Recording\n"
+            else
+                set msg to msg & "❌ Screen Recording (Required for viewing screen)\n"
+            end if
+            if isAx then
+                set msg to msg & "✅ Accessibility\n"
+            else
+                set msg to msg & "❌ Accessibility (Required for keyboard/mouse control)\n"
+            end if
+            set btn to button returned of (display dialog msg with title "Zepwire Setup" buttons {"Open System Settings", "Check Again"} default button "Check Again" with icon caution)
+            if btn is "Open System Settings" then
+                if not isSr then
+                    try
+                        do shell script "open 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture'"
+                    end try
+                else if not isAx then
+                    try
+                        do shell script "open 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility'"
+                    end try
+                end if
+            end if
+        end if
+    end repeat
+EOF
+    chmod 644 "$WIZARD_SCRIPT"
+    launchctl asuser "$ACTIVE_UID" osascript "$WIZARD_SCRIPT" >/dev/null 2>&1 &
 fi
 
 exit 0
-UNI_POSTINSTALL
-    chmod +x "$UNI_DIR/scripts/postinstall"
+SCRIPT
+    chmod +x "$UNI_DIR/scripts/preinstall" "$UNI_DIR/scripts/postinstall"
 
     pkgbuild \
         --root "$PAYLOAD_ROOT" \
@@ -1094,15 +1297,17 @@ UNI_POSTINSTALL
     cat > "$UNI_DIR/distribution.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-    <title>Zepwire Agent ${ZEPWIRE_VERSION}</title>
-    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <title>Zepwire Remote Management Agent ${ZEPWIRE_VERSION}</title>
+    <organization>com.zepwire</organization>
+    <domains enable_localSystem="true"/>
+    <options customize="never" require-scripts="true" rootVolumeOnly="true" hostArchitectures="arm64,x86_64"/>
     <choices-outline>
         <line choice="default">
             <line choice="${BUNDLE_ID}.universal"/>
         </line>
     </choices-outline>
     <choice id="default"/>
-    <choice id="${BUNDLE_ID}.universal" visible="false">
+    <choice id="${BUNDLE_ID}.universal" visible="true" title="Zepwire Agent" description="Installs the Zepwire remote management agent, Tray, and Uninstaller." start_selected="true">
         <pkg-ref id="${BUNDLE_ID}.universal"/>
     </choice>
     <pkg-ref id="${BUNDLE_ID}.universal" version="${ZEPWIRE_VERSION}" onConclusion="none">component.pkg</pkg-ref>

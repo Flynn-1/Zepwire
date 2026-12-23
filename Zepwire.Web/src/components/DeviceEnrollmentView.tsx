@@ -118,9 +118,9 @@ export default function DeviceEnrollmentView() {
       });
       if (!res.ok) throw new Error((await res.text()) || 'Failed to approve device.');
       const data = await res.json();
-      setIssuedSecret({ deviceId: data.deviceId, secret: data.enrollmentSecret });
       setPending(prev => prev.filter(p => (p.id || p.ID) !== id));
-      setMessage({ type: 'ok', text: `Approved device ${data.deviceId}.` });
+      setIssuedSecret(null);
+      setMessage({ type: 'ok', text: `Approved device ${data.deviceId}. It will automatically receive its token and come online on its next check-in.` });
     } catch (err) {
       setMessage({ type: 'err', text: err instanceof Error ? err.message : 'Approval failed.' });
     } finally {

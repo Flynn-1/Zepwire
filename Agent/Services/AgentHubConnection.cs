@@ -247,6 +247,12 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     continue;
                 }
 
+                if (!string.IsNullOrEmpty(result.IssuedVerificationToken))
+                {
+                    _connectionInfo.ServerVerificationToken = result.IssuedVerificationToken;
+                    _configService.SaveConnectionInfo(_connectionInfo);
+                }
+
                 if (!string.IsNullOrEmpty(result.DeviceId) &&
                     (result.DeviceId != _connectionInfo.DeviceID || result.OrganizationId != _connectionInfo.OrganizationID))
                 {
@@ -2295,6 +2301,12 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         {
             await Connect();
             return;
+        }
+
+        if (!string.IsNullOrEmpty(registrationResult.IssuedVerificationToken))
+        {
+            _connectionInfo.ServerVerificationToken = registrationResult.IssuedVerificationToken;
+            _configService.SaveConnectionInfo(_connectionInfo);
         }
 
         // F-01: fetch the server-generated established token (see Connect).

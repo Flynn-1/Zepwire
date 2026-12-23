@@ -266,9 +266,8 @@ public class AgentHub : Hub<IAgentHubClient>
                         await _messenger.Send(message, connection.ConnectionId);
                     }
                 }
-                else if ((!string.IsNullOrEmpty(device.EnrollmentSecretHash) ||
-                          (device.EnrollmentGraceUntil.HasValue && device.EnrollmentGraceUntil.Value > DateTimeOffset.UtcNow)) &&
-                         !string.IsNullOrWhiteSpace(token))
+                else if (!string.IsNullOrEmpty(device.EnrollmentSecretHash) ||
+                         (device.EnrollmentGraceUntil.HasValue && device.EnrollmentGraceUntil.Value > DateTimeOffset.UtcNow))
                 {
                 }
                 else
@@ -473,6 +472,7 @@ public class AgentHub : Hub<IAgentHubClient>
                 return new DeviceRegistrationResult { IsSuccess = false, Reason = "Device is banned." };
             }
 
+            string? issuedToken = null;
             using (var scope = _scopeFactory.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDb>();
@@ -505,6 +505,7 @@ public class AgentHub : Hub<IAgentHubClient>
                         db.Devices.Add(existingDevice);
                         await db.SaveChangesAsync();
                         autoApproved = true;
+                        issuedToken = existingDevice.ServerVerificationToken;
                         _logger.LogInformation("Auto-approved new device {DeviceId} for org {OrgId}.", device.ID, device.OrganizationID);
                     }
                     else
@@ -557,21 +558,20 @@ public class AgentHub : Hub<IAgentHubClient>
                         Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
                     existingDevice.EnrollmentSecretHash = null;
                     existingDevice.EnrollmentGraceUntil = null;
+                    issuedToken = existingDevice.ServerVerificationToken;
                     await db.SaveChangesAsync();
                     _logger.LogInformation("Device {DeviceId} completed proof-of-possession enrolment.", device.ID);
                 }
                 else if (existingDevice.EnrollmentGraceUntil.HasValue &&
-                         existingDevice.EnrollmentGraceUntil.Value > DateTimeOffset.UtcNow &&
-                         !string.IsNullOrWhiteSpace(verificationToken))
+                         existingDevice.EnrollmentGraceUntil.Value > DateTimeOffset.UtcNow)
                 {
-                    // 2c. Legacy token-less device inside the time-boxed grace
-                    // window: accept once and immediately establish a
-                    // server-generated token (F-01 migration path).
                     existingDevice.ServerVerificationToken =
                         Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
                     existingDevice.EnrollmentGraceUntil = null;
+                    existingDevice.EnrollmentSecretHash = null;
+                    issuedToken = existingDevice.ServerVerificationToken;
                     await db.SaveChangesAsync();
-                    _logger.LogInformation("Legacy device {DeviceId} re-enrolled inside grace window; verification token established server-side.", device.ID);
+                    _logger.LogInformation("Approved device {DeviceId} enrolled inside grace window; verification token issued server-side.", device.ID);
                 }
                 else
                 {
@@ -622,7 +622,8 @@ public class AgentHub : Hub<IAgentHubClient>
             {
                 IsSuccess = true,
                 DeviceId = Device.ID,
-                OrganizationId = Device.OrganizationID
+                OrganizationId = Device.OrganizationID,
+                IssuedVerificationToken = issuedToken
             };
         }
         catch (Exception ex)

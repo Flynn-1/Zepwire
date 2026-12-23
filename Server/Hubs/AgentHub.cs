@@ -478,11 +478,36 @@ public class AgentHub : Hub<IAgentHubClient>
                 // an existing device record.
                 var existingDevice = await db.Devices.FindAsync(device.ID);
 
+                var autoApproved = false;
                 if (existingDevice is null)
                 {
-                    _logger.LogWarning("Rejecting DeviceCameOnline for unknown device {DeviceId}: no pre-provisioned record (enrolment secret required).", device.ID);
-                    await RecordRefusedEnrollmentAsync(device, "Unknown device: no pre-provisioned record. Enrolment secret required.");
-                    return new DeviceRegistrationResult { IsSuccess = false, Reason = "Unknown device. Enrolment secret required." };
+                    var canAutoApprove = !string.IsNullOrWhiteSpace(device.OrganizationID) &&
+                        await db.Organizations.AnyAsync(o => o.ID == device.OrganizationID) &&
+                        await Zepwire.Server.API.DeviceEnrollmentPolicyController.IsAutoApproveEnabledAsync(db, device.OrganizationID);
+
+                    if (canAutoApprove)
+                    {
+                        existingDevice = new Device
+                        {
+                            ID = device.ID,
+                            OrganizationID = device.OrganizationID,
+                            DeviceName = device.DeviceName,
+                            Platform = device.Platform,
+                            Is64Bit = device.Is64Bit,
+                            OSDescription = device.OSDescription,
+                            ServerVerificationToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant()
+                        };
+                        db.Devices.Add(existingDevice);
+                        await db.SaveChangesAsync();
+                        autoApproved = true;
+                        _logger.LogInformation("Auto-approved new device {DeviceId} for org {OrgId}.", device.ID, device.OrganizationID);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("Rejecting DeviceCameOnline for unknown device {DeviceId}: no pre-provisioned record (enrolment secret required).", device.ID);
+                        await RecordRefusedEnrollmentAsync(device, "Unknown device: no pre-provisioned record. Enrolment secret required.");
+                        return new DeviceRegistrationResult { IsSuccess = false, Reason = "Unknown device. Enrolment secret required." };
+                    }
                 }
 
                 // 1. Enforce Organization Tenant Isolation: device cannot omit or alter organization
@@ -504,7 +529,10 @@ public class AgentHub : Hub<IAgentHubClient>
                     device.OrganizationID = existingDevice.OrganizationID;
                 }
 
-                if (!string.IsNullOrEmpty(existingDevice.ServerVerificationToken))
+                if (autoApproved)
+                {
+                }
+                else if (!string.IsNullOrEmpty(existingDevice.ServerVerificationToken))
                 {
                     // 2a. Established device: constant-time token check (unchanged).
                     if (!FixedTimeTokenEquals(existingDevice.ServerVerificationToken, verificationToken))

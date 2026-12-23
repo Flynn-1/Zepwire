@@ -16,8 +16,9 @@ import BrandingView from './BrandingView';
 import ApiKeysView from './ApiKeysView';
 import { Button, Badge, Input, Modal, Card, cn } from './ui';
 import UninstallProtectionCard from './UninstallProtectionCard';
+import DeviceEnrollmentView from './DeviceEnrollmentView';
 
-export type OrgSubTab = 'general' | 'members' | 'branding' | 'api-keys';
+export type OrgSubTab = 'general' | 'members' | 'branding' | 'api-keys' | 'enrollment';
 
 export default function OrganizationView({
   adminUser,
@@ -621,6 +622,23 @@ export default function OrganizationView({
             <span>API Keys</span>
           </button>
         )}
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'enrollment'}
+          data-testid="org-subtab-enrollment"
+          onClick={() => setActiveSubTab('enrollment')}
+          className={cn(
+            'px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer',
+            activeSubTab === 'enrollment'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
+              : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+          )}
+        >
+          <Shield size={14} />
+          <span>Device Enrollment</span>
+        </button>
         </div>
 
         {message && (
@@ -1380,6 +1398,10 @@ export default function OrganizationView({
 
       {activeSubTab === 'api-keys' && canAccessApiKeys && (
         <ApiKeysView adminUser={adminUser} activeOrgId={activeOrgId} />
+      )}
+
+      {activeSubTab === 'enrollment' && (
+        <DeviceEnrollmentView />
       )}
 
       {/* User → Device Group Assignment Modal */}

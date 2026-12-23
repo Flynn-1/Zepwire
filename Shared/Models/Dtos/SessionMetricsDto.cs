@@ -1,4 +1,4 @@
-﻿using MessagePack;
+using MessagePack;
 using System.Runtime.Serialization;
 
 namespace Zepwire.Shared.Models.Dtos;
@@ -7,12 +7,13 @@ namespace Zepwire.Shared.Models.Dtos;
 public class SessionMetricsDto
 {
     [SerializationConstructor]
-    public SessionMetricsDto(double mbps, double fps, double roundTripLatency, bool isGpuAccelerated)
+    public SessionMetricsDto(double mbps, double fps, double roundTripLatency, bool isGpuAccelerated, string captureEngine = "")
     {
         Mbps = mbps;
         Fps = fps;
         RoundTripLatency = roundTripLatency;
         IsGpuAccelerated = isGpuAccelerated;
+        CaptureEngine = captureEngine ?? string.Empty;
     }
 
     [DataMember]
@@ -26,4 +27,7 @@ public class SessionMetricsDto
 
     [DataMember]
     public bool IsGpuAccelerated { get; }
+
+    [DataMember]
+    public string CaptureEngine { get; }
 }

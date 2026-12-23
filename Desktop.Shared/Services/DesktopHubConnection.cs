@@ -639,6 +639,23 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
         connection.On<string, bool>(nameof(LaunchDiagnosticTool), LaunchDiagnosticTool);
         connection.On<string, string>(nameof(RelayAssigned), RelayAssigned);
         connection.On<string>(nameof(MediaKeyWrapped), MediaKeyWrapped);
+        connection.On<string>(nameof(SetCaptureEngine), SetCaptureEngine);
+    }
+
+    public Task SetCaptureEngine(string engine)
+    {
+        foreach (var viewer in _appState.Viewers.Values)
+        {
+            try
+            {
+                viewer.Capturer.SetCaptureEngine(engine);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to switch capture engine to {Engine}.", engine);
+            }
+        }
+        return Task.CompletedTask;
     }
 
     public Task RelayAssigned(string relayUrl, string token)

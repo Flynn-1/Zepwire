@@ -413,6 +413,11 @@ export function UpdateMetrics(metricsDto: SessionMetricsDto) {
     MbpsDiv.textContent = metricsDto.Mbps.toFixed(2);
     LatencyDiv.textContent = `${metricsDto.RoundTripLatency.toFixed(2)}ms`;
     GpuDiv.textContent = metricsDto.IsGpuAccelerated ? "Enabled" : "Unavailable";
+    const engineDiv = document.getElementById("captureEngineDiv");
+    if (engineDiv) {
+        const engine = metricsDto.CaptureEngine || (metricsDto.IsGpuAccelerated ? "GPU" : "Software");
+        engineDiv.textContent = engine;
+    }
 }
 
 export function UpdateWindowsSessions(windowsSessions: Array<WindowsSession>) {
@@ -512,10 +517,20 @@ export function ApplyPlatformAdjustments(platform: string) {
         const osAttr = (el.getAttribute("data-os") || "all").toLowerCase();
         const osList = osAttr.split(/[,\s]+/).filter(Boolean);
         const visible = osList.includes("all") || osList.includes(targetOs);
+        el.setAttribute("data-os-hidden", visible ? "false" : "true");
         el.classList.toggle("d-none", !visible);
     });
 
     if (isMac) {
+        const captureEngineSelect = document.getElementById("captureEngineSelect") as HTMLSelectElement | null;
+        if (captureEngineSelect && !captureEngineSelect.dataset.wired) {
+            captureEngineSelect.dataset.wired = "true";
+            captureEngineSelect.addEventListener("change", () => {
+                const engine = captureEngineSelect.value || "auto";
+                void ViewerApp.ViewerHubConnection?.SetCaptureEngine(engine);
+                ShowToast(`Switching capture engine to ${captureEngineSelect.options[captureEngineSelect.selectedIndex]?.text || engine}...`);
+            });
+        }
         if (CmdPromptButtonText) CmdPromptButtonText.innerText = "Terminal";
         if (CmdPromptButton) {
             CmdPromptButton.title = "Open Terminal.app on remote Mac desktop";

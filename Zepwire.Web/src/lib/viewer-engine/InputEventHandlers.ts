@@ -502,6 +502,10 @@ export function ApplyInputHandlers() {
 
                 items.forEach(item => {
                     const itemEl = item as HTMLElement;
+                    if (itemEl.getAttribute("data-os-hidden") === "true") {
+                        itemEl.classList.add("d-none");
+                        return;
+                    }
                     const text = (itemEl.innerText || "").toLowerCase();
                     const toolName = (itemEl.getAttribute("data-tool") || "").toLowerCase();
                     const matches = query === "" || text.includes(query) || toolName.includes(query);

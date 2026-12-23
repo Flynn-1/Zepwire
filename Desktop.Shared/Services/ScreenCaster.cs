@@ -262,7 +262,8 @@ internal class ScreenCaster : IScreenCaster
                 Math.Round(viewer.CurrentMbps, 2),
                 viewer.CurrentFps,
                 viewer.RoundTripLatency.TotalMilliseconds,
-                viewer.Capturer.IsGpuAccelerated);
+                viewer.Capturer.IsGpuAccelerated,
+                viewer.Capturer.CaptureEngineName);
 
             _logger.LogDebug(
                 "Current Mbps: {currentMbps}.  " +

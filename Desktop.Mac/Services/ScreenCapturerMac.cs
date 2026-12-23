@@ -129,6 +129,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     private volatile bool _disposed;
     private volatile bool _captureStarted;
     private volatile bool _useCoreGraphicsFallback;
+    private volatile string _preferredEngine = "auto";
 
     private bool _acceptNativeFrames;
     private long _generation;
@@ -161,7 +162,44 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     // Logical display bounds, not captured pixel dimensions.
     public Rectangle CurrentScreenBounds { get; private set; }
 
-    public bool IsGpuAccelerated => false;
+    public bool IsGpuAccelerated => !_useCoreGraphicsFallback && _captureStarted;
+
+    public string CaptureEngineName => _useCoreGraphicsFallback ? "CoreGraphics" : "ScreenCaptureKit";
+
+    public bool SetCaptureEngine(string engine)
+    {
+        var normalized = (engine ?? "auto").Trim().ToLowerInvariant();
+        if (normalized is not ("auto" or "screencapturekit" or "coregraphics"))
+        {
+            return false;
+        }
+
+        lock (_lifecycleLock)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            _preferredEngine = normalized;
+            if (normalized == "coregraphics")
+            {
+                StopNativeCaptureCore();
+                ClearNativeFrame();
+                _useCoreGraphicsFallback = true;
+                _logger.LogInformation("Switched macOS capture engine to CoreGraphics.");
+                return true;
+            }
+
+            StopNativeCaptureCore();
+            ClearNativeFrame();
+            _useCoreGraphicsFallback = false;
+            _lastRecoveryAttemptUtc = DateTime.UtcNow;
+            StartNativeCaptureCore();
+            _logger.LogInformation("Switched macOS capture engine to {Engine}.", CaptureEngineName);
+            return true;
+        }
+    }
 
     public string SelectedScreen { get; private set; } =
         "Built-in Retina Display";
@@ -751,8 +789,8 @@ public sealed class ScreenCapturerMac : IScreenCapturer
 
         if (_useCoreGraphicsFallback)
         {
-            if ((DateTime.UtcNow - _lastRecoveryAttemptUtc)
-                .TotalMilliseconds >= RecoveryIntervalMs)
+            if (_preferredEngine != "coregraphics" &&
+                (DateTime.UtcNow - _lastRecoveryAttemptUtc).TotalMilliseconds >= RecoveryIntervalMs)
             {
                 _lastRecoveryAttemptUtc = DateTime.UtcNow;
 

@@ -11,8 +11,8 @@
     <meta name="description" content="Open-source remote support tools." />
     <link href="/manifest.json" rel="manifest" />
     <link rel="icon" href="/ZepwireIcon.png" />
-    <link href="/css/remote-control.css?v=19" rel="stylesheet" />
-    <link href="/css/remote-control-dark.css?v=19" rel="stylesheet" />
+    <link href="/css/remote-control.css?v=20" rel="stylesheet" />
+    <link href="/css/remote-control-dark.css?v=20" rel="stylesheet" />
 
     <link href="/lib/fontawesome/css/all.min.css" rel="stylesheet" />
     <link href="/lib/fontawesome/css/brands.min.css" rel="stylesheet" />
@@ -728,6 +728,15 @@
                             <i class="fas fa-chevron-down submenu-arrow"></i>
                         </button>
 
+                        <div data-os="macos" style="padding: 4px 2px;">
+                            <label for="captureEngineSelect" class="telemetry-lbl" style="display:block; margin: 0 0 4px 6px;">Capture Engine</label>
+                            <select id="captureEngineSelect" class="session-custom-select" title="Switch macOS screen capture engine mid-session">
+                                <option value="auto">Auto (ScreenCaptureKit)</option>
+                                <option value="screencapturekit">ScreenCaptureKit</option>
+                                <option value="coregraphics">CoreGraphics</option>
+                            </select>
+                        </div>
+
                         <!-- Inline Windows Session Submenu -->
                         <div id="windowsSessionMenu" class="popup-menu tool-submenu-panel">
                             <div class="submenu-header">Switch Windows Session</div>
@@ -933,6 +942,10 @@
                         <div class="telemetry-box">
                             <span class="telemetry-lbl">GPU</span>
                             <span id="gpuAcceleratedDiv" class="telemetry-val val-cyan">Unavailable</span>
+                        </div>
+                        <div class="telemetry-box" style="grid-column: span 2;">
+                            <span class="telemetry-lbl">Capture Engine</span>
+                            <span id="captureEngineDiv" class="telemetry-val val-cyan">—</span>
                         </div>
                     </div>
                 </div>

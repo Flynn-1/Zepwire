@@ -1711,3 +1711,7 @@ body:has(.viewer-right-sidebar.open) #screenViewerWrapper {
 .viewer-right-sidebar .val-cyan {
   color: #FACC15 !important;
 }
+
+[data-os-hidden="true"] {
+  display: none !important;
+}

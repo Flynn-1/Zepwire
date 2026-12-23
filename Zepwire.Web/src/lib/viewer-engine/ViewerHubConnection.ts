@@ -159,6 +159,14 @@ export class ViewerHubConnection {
         }
     }
 
+    async SetCaptureEngine(engine: string): Promise<void> {
+        try {
+            await this.Connection.invoke("SetCaptureEngine", engine);
+        } catch (e) {
+            console.error("Error while switching capture engine.", e);
+        }
+    }
+
     async GetRemoteControlViewerOptions(): Promise<RemoteControlViewerOptions> {
         const settings = GetSettings();
 

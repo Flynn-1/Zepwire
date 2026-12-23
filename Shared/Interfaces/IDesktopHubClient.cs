@@ -41,4 +41,6 @@ public interface IDesktopHubClient
     /// media frames.
     /// </summary>
     Task MediaKeyWrapped(string wrappedKeyBase64);
+
+    Task SetCaptureEngine(string engine);
 }

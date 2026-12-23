@@ -599,6 +599,24 @@ public class ViewerHub : Hub<IViewerHubClient>
         }
     }
 
+    public async Task SetCaptureEngine(string engine)
+    {
+        if (Context.User?.Identity?.IsAuthenticated != true ||
+            !SessionInfo.ViewerList.Contains(Context.ConnectionId) ||
+            string.IsNullOrWhiteSpace(SessionInfo.DesktopConnectionId))
+        {
+            return;
+        }
+
+        var normalized = (engine ?? "auto").Trim().ToLowerInvariant();
+        if (normalized is not ("auto" or "screencapturekit" or "coregraphics"))
+        {
+            return;
+        }
+
+        await _desktopHub.Clients.Client(SessionInfo.DesktopConnectionId).SetCaptureEngine(normalized);
+    }
+
     public async Task<RemoteControlViewerOptions> GetViewerOptions()
     {
         using var tenantScope = BeginTenantScope(await ResolveTenantAsync());

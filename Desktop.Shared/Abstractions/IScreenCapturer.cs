@@ -1,4 +1,4 @@
-﻿using Zepwire.Shared.Primitives;
+using Zepwire.Shared.Primitives;
 using SkiaSharp;
 using System.Drawing;
 
@@ -11,6 +11,8 @@ public interface IScreenCapturer : IDisposable
     bool CaptureFullscreen { get; set; }
     Rectangle CurrentScreenBounds { get; }
     bool IsGpuAccelerated { get; }
+    string CaptureEngineName => IsGpuAccelerated ? "GPU" : "Software";
+    bool SetCaptureEngine(string engine) => false;
     string SelectedScreen { get; }
     IEnumerable<string> GetDisplayNames();
     SKRect GetFrameDiffArea();

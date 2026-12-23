@@ -268,8 +268,6 @@ export class ViewerHubConnection {
     }
 
     async SendScreenCastRequestToDevice() {
-        const viewerOptions = await this.GetRemoteControlViewerOptions();
-
         const result = await this.Connection.invoke<Result>(
             "SendScreenCastRequestToDevice",
             ViewerApp.SessionId,
@@ -283,6 +281,8 @@ export class ViewerHubConnection {
             UI.SetStatusMessage(reason || "Screen cast request failed");
             return;
         }
+
+        const viewerOptions = await this.GetRemoteControlViewerOptions();
 
         const streamingState = new StreamingState();
         ProcessStream(streamingState);

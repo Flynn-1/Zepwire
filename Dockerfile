@@ -19,6 +19,7 @@ RUN dotnet restore Server/Server.csproj
 
 COPY Shared/ Shared/
 COPY Server/ Server/
+RUN rm -rf Server/wwwroot/assets
 COPY --from=frontend-build /src/Server/wwwroot/ Server/wwwroot/
 
 # PublishFrontend MSBuild target has ContinueOnError="true" so skipping npm here is safe

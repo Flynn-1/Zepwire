@@ -1089,6 +1089,29 @@ UNI_POSTINSTALL
         --install-location "$INSTALL_LOCATION" \
         --min-os-version 12.0 \
         --compression latest \
+        "$UNI_DIR/component.pkg"
+
+    cat > "$UNI_DIR/distribution.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Zepwire Agent ${ZEPWIRE_VERSION}</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="${BUNDLE_ID}.universal"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="${BUNDLE_ID}.universal" visible="false">
+        <pkg-ref id="${BUNDLE_ID}.universal"/>
+    </choice>
+    <pkg-ref id="${BUNDLE_ID}.universal" version="${ZEPWIRE_VERSION}" onConclusion="none">component.pkg</pkg-ref>
+</installer-gui-script>
+EOF
+
+    productbuild \
+        --distribution "$UNI_DIR/distribution.xml" \
+        --package-path "$UNI_DIR" \
         "$SCRIPT_DIR/$PKG_NAME"
 
     local TARGET_SERVER_DIR="$SCRIPT_DIR/Server/wwwroot/Content"

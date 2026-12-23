@@ -18,6 +18,7 @@ namespace Zepwire.Desktop.UI;
 public partial class App : Application
 {
     public static AppMode Mode { get; set; } = AppMode.Attended;
+    public static readonly TaskCompletionSource FrameworkReady = new();
     private static SelfServiceWindow? _selfServiceWindow;
     public static Action<string, string>? ShowNotificationAction { get; set; }
 
@@ -41,6 +42,12 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (sender, e) =>
+        {
+            Console.Error.WriteLine($"Unhandled UI exception: {e.Exception}");
+            e.Handled = true;
+        };
+
         // Line below is needed to remove Avalonia data validation.
         // Without this line you will get duplicate validations from both Avalonia and CT
         BindingPlugins.DataValidators.RemoveAt(0);
@@ -92,6 +99,7 @@ public partial class App : Application
                 }
             }
             base.OnFrameworkInitializationCompleted();
+            FrameworkReady.TrySetResult();
             return;
         }
 
@@ -102,6 +110,7 @@ public partial class App : Application
                 desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             }
             base.OnFrameworkInitializationCompleted();
+            FrameworkReady.TrySetResult();
             return;
         }
 
@@ -126,6 +135,7 @@ public partial class App : Application
                 }
             }
             base.OnFrameworkInitializationCompleted();
+            FrameworkReady.TrySetResult();
             return;
         }
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktopStyle)
@@ -140,6 +150,7 @@ public partial class App : Application
         // Branding subscription already wired above in SubscribeToBranding()
 
         base.OnFrameworkInitializationCompleted();
+        FrameworkReady.TrySetResult();
     }
 
     private void SubscribeToBranding()

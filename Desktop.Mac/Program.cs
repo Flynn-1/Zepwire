@@ -111,10 +111,18 @@ public static class Program
             return;
         }
 
+        bool isWorker = !string.IsNullOrEmpty(sessionIdArg);
+        bool needsGui = appState.Mode == AppMode.Tray || appState.Mode == AppMode.Chat || appState.Mode == AppMode.Attended || (appState.Mode == AppMode.Unattended && isWorker);
+
         _ = Task.Run(async () =>
         {
             try
             {
+                if (needsGui)
+                {
+                    await Zepwire.Desktop.UI.App.FrameworkReady.Task;
+                }
+
                 var result = await provider.UseRemoteControlClient(
                     args,
                     "The remote control client for Zepwire on macOS.",
@@ -143,9 +151,8 @@ public static class Program
         };
 
         var dispatcher = provider.GetRequiredService<IUiDispatcher>();
-        bool isWorker = !string.IsNullOrEmpty(sessionIdArg);
         
-        if (appState.Mode == AppMode.Tray || appState.Mode == AppMode.Chat || appState.Mode == AppMode.Attended || (appState.Mode == AppMode.Unattended && isWorker))
+        if (needsGui)
         {
             Zepwire.Desktop.UI.App.Mode = appState.Mode;
             

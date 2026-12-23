@@ -239,12 +239,6 @@ internal class UiDispatcher : IUiDispatcher
     {
         try
         {
-            Dispatcher.UIThread.UnhandledException += (sender, e) =>
-            {
-                _logger.LogError(e.Exception, "Unhandled UI thread exception: {Details}", e.Exception.ToString());
-                e.Handled = true;
-            };
-
             var args = Environment.GetCommandLineArgs();
             _appBuilder = BuildAvaloniaApp();
             var shutdownMode = App.Mode == Zepwire.Desktop.Shared.Enums.AppMode.Tray 

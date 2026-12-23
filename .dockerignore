@@ -14,8 +14,9 @@ docs/
 scratch/
 docker-compose/
 
-# Frontend source code & node_modules (Server/wwwroot holds pre-compiled bundle)
-Zepwire.Web/
+# Frontend dependencies (Zepwire.Web source is needed for multi-stage Docker build)
+**/node_modules/
+Zepwire.Web/dist/
 
 # Build outputs & temporary publish folders
 **/build_output/**

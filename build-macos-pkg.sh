@@ -527,7 +527,7 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
         set isSr to false
         
         try
-            do shell script "open -W -n -a '/Applications/Zepwire Agent.app' --args --check-permissions-file '$PERMS_TMP/zep_perms.txt'"
+            do shell script "open -W -n --env DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp -a '/Applications/Zepwire Agent.app' --args --check-permissions-file '$PERMS_TMP/zep_perms.txt'"
             set axCheck to do shell script "cat '$PERMS_TMP/zep_perms.txt'"
             if axCheck contains "[2] Accessibility Permission    : GRANTED" then set isAx to true
             if axCheck contains "[1] Screen Recording Permission : GRANTED" then set isSr to true
@@ -1288,8 +1288,8 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
     fi
 
     PERMS_TMP="$(mktemp -d)"
-    chmod 755 "$PERMS_TMP" 2>/dev/null || true
-    launchctl asuser "$ACTIVE_UID" open -W -n -a "$APP_DIR" --args --check-permissions-file "$PERMS_TMP/zep_perms.txt" 2>/dev/null || true
+    chmod 777 "$PERMS_TMP" 2>/dev/null || true
+    launchctl asuser "$ACTIVE_UID" open -W -n --env DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp -a "$APP_DIR" --args --check-permissions-file "$PERMS_TMP/zep_perms.txt" 2>/dev/null || true
 
     HAS_SR=0
     HAS_AX=0
@@ -1310,7 +1310,7 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
         set isAx to false
         set isSr to false
         try
-            do shell script "open -W -n -a '/Applications/Zepwire Agent.app' --args --check-permissions-file '$PERMS_TMP/zep_perms.txt'"
+            do shell script "open -W -n --env DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp -a '/Applications/Zepwire Agent.app' --args --check-permissions-file '$PERMS_TMP/zep_perms.txt'"
             set axCheck to do shell script "cat '$PERMS_TMP/zep_perms.txt'"
             if axCheck contains "[2] Accessibility Permission    : GRANTED" then set isAx to true
             if axCheck contains "[1] Screen Recording Permission : GRANTED" then set isSr to true

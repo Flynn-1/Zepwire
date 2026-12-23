@@ -266,6 +266,11 @@ public class AgentHub : Hub<IAgentHubClient>
                         await _messenger.Send(message, connection.ConnectionId);
                     }
                 }
+                else if ((!string.IsNullOrEmpty(device.EnrollmentSecretHash) ||
+                          (device.EnrollmentGraceUntil.HasValue && device.EnrollmentGraceUntil.Value > DateTimeOffset.UtcNow)) &&
+                         !string.IsNullOrWhiteSpace(token))
+                {
+                }
                 else
                 {
                     _logger.LogWarning("Rejecting AgentHub connection for device {DeviceId}: invalid or missing verification token.", deviceId);

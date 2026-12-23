@@ -17,6 +17,7 @@ public partial class ChatWindow : Window
 
         InputTextBox.AddHandler(KeyDownEvent, InputTextBox_KeyDown, RoutingStrategies.Tunnel);
         MessagesListBox.Loaded += MessageListBox_Loaded;
+        MessagesListBox.SizeChanged += MessagesListBox_SizeChanged;
         DataContextChanged += ChatWindow_DataContextChanged;
     }
 
@@ -49,7 +50,24 @@ public partial class ChatWindow : Window
 
     private void ChatMessages_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        Dispatcher.UIThread.Post(() => MessagesScrollViewer.ScrollToEnd(), DispatcherPriority.Background);
+        ScrollToBottom();
+    }
+
+    private void MessagesListBox_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.HeightChanged)
+        {
+            ScrollToBottom();
+        }
+    }
+
+    private void ScrollToBottom()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            MessagesScrollViewer.UpdateLayout();
+            MessagesScrollViewer.ScrollToEnd();
+        }, DispatcherPriority.Render);
     }
 
     private async void InputTextBox_KeyDown(object? sender, KeyEventArgs e)
@@ -84,6 +102,6 @@ public partial class ChatWindow : Window
 
     private void MessageListBox_Loaded(object? sender, RoutedEventArgs e)
     {
-        MessagesScrollViewer.ScrollToEnd();
+        ScrollToBottom();
     }
 }

@@ -888,113 +888,121 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                     catch { }
                 }
 
-                const string uninstallApp = "/Applications/Uninstall Zepwire.app";
-                if (Directory.Exists(uninstallApp))
+                var tmpSquirclePng = $"/tmp/zepwire_squircle_{Guid.NewGuid():N}.png";
+                var icnsSourcePng = pngPath;
+                try
                 {
-                    var tmpIconset = $"/tmp/zepwire_uninstall_brand_{Guid.NewGuid():N}.iconset";
-                    var tmpIcns = $"/tmp/zepwire_uninstall_brand_{Guid.NewGuid():N}.icns";
-                    try
+                    const string agentApp = "/Applications/Zepwire Agent.app";
+                    var jxaScript =
+                        "ObjC.import('AppKit');" +
+                        $"var src = $.NSImage.alloc.initWithContentsOfFile('{pngPath}');" +
+                        "if (src) {" +
+                        "  var size = 1024;" +
+                        "  var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, size, size, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);" +
+                        "  var ctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep);" +
+                        "  $.NSGraphicsContext.saveGraphicsState;" +
+                        "  $.NSGraphicsContext.setCurrentContext(ctx);" +
+                        "  var rect = $.NSMakeRect(100, 100, 824, 824);" +
+                        "  var path = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(rect, 185, 185);" +
+                        "  var topColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.92, 0.92, 0.93, 1.0);" +
+                        "  var botColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.76, 0.77, 0.79, 1.0);" +
+                        "  var grad = $.NSGradient.alloc.initWithStartingColorEndingColor(botColor, topColor);" +
+                        "  grad.drawInBezierPathAngle(path, 90);" +
+                        "  var srcSize = src.size;" +
+                        "  var maxInner = 580;" +
+                        "  var scale = Math.min(maxInner / srcSize.width, maxInner / srcSize.height);" +
+                        "  var dw = srcSize.width * scale;" +
+                        "  var dh = srcSize.height * scale;" +
+                        "  var dx = (size - dw) / 2;" +
+                        "  var dy = (size - dh) / 2;" +
+                        "  src.drawInRectFromRectOperationFraction($.NSMakeRect(dx, dy, dw, dh), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);" +
+                        "  ctx.flushGraphics;" +
+                        "  $.NSGraphicsContext.restoreGraphicsState;" +
+                        $"  var pngData = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({{}}));" +
+                        $"  if (pngData) {{ pngData.writeToFileAtomically('{tmpSquirclePng}', true); }}" +
+                        "  var out = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size));" +
+                        "  out.addRepresentation(rep);" +
+                        $"  if ($.NSFileManager.defaultManager.fileExistsAtPath('{agentApp}')) {{ $.NSWorkspace.sharedWorkspace.setIconForFileOptions(out, '{agentApp}', 0); }}" +
+                        "}";
+                    using var jxa = Process.Start(new ProcessStartInfo
                     {
-                        Directory.CreateDirectory(tmpIconset);
-                        foreach (var (px, name) in new (int, string)[]
+                        FileName = "/usr/bin/osascript",
+                        ArgumentList = { "-l", "JavaScript", "-e", jxaScript },
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    if (jxa != null)
+                    {
+                        var jxaErr = await jxa.StandardError.ReadToEndAsync();
+                        await jxa.WaitForExitAsync();
+                        if (jxa.ExitCode == 0 && File.Exists(tmpSquirclePng))
                         {
-                            (16, "icon_16x16.png"), (32, "icon_16x16@2x.png"),
-                            (32, "icon_32x32.png"), (64, "icon_32x32@2x.png"),
-                            (128, "icon_128x128.png"), (256, "icon_128x128@2x.png"),
-                            (256, "icon_256x256.png"), (512, "icon_256x256@2x.png"),
-                            (512, "icon_512x512.png"), (1024, "icon_512x512@2x.png")
-                        })
+                            icnsSourcePng = tmpSquirclePng;
+                        }
+                        else if (jxa.ExitCode != 0)
                         {
-                            using var sips = Process.Start(new ProcessStartInfo
+                            _logger.LogWarning("Failed to render macOS branding squircle icon (exit {ExitCode}): {Error}", jxa.ExitCode, jxaErr);
+                        }
+                    }
+
+                    const string uninstallApp = "/Applications/Uninstall Zepwire.app";
+                    if (Directory.Exists(uninstallApp))
+                    {
+                        var tmpIconset = $"/tmp/zepwire_uninstall_brand_{Guid.NewGuid():N}.iconset";
+                        var tmpIcns = $"/tmp/zepwire_uninstall_brand_{Guid.NewGuid():N}.icns";
+                        try
+                        {
+                            Directory.CreateDirectory(tmpIconset);
+                            foreach (var (px, name) in new (int, string)[]
                             {
-                                FileName = "/usr/bin/sips",
-                                Arguments = $"-s format png -z {px} {px} \"{pngPath}\" --out \"{Path.Combine(tmpIconset, name)}\"",
+                                (16, "icon_16x16.png"), (32, "icon_16x16@2x.png"),
+                                (32, "icon_32x32.png"), (64, "icon_32x32@2x.png"),
+                                (128, "icon_128x128.png"), (256, "icon_128x128@2x.png"),
+                                (256, "icon_256x256.png"), (512, "icon_256x256@2x.png"),
+                                (512, "icon_512x512.png"), (1024, "icon_512x512@2x.png")
+                            })
+                            {
+                                using var sips = Process.Start(new ProcessStartInfo
+                                {
+                                    FileName = "/usr/bin/sips",
+                                    Arguments = $"-s format png -z {px} {px} \"{icnsSourcePng}\" --out \"{Path.Combine(tmpIconset, name)}\"",
+                                    RedirectStandardOutput = true,
+                                    RedirectStandardError = true,
+                                    UseShellExecute = false,
+                                    CreateNoWindow = true
+                                });
+                                if (sips != null) await sips.WaitForExitAsync();
+                            }
+                            using var iconutil = Process.Start(new ProcessStartInfo
+                            {
+                                FileName = "/usr/bin/iconutil",
+                                Arguments = $"-c icns \"{tmpIconset}\" -o \"{tmpIcns}\"",
                                 RedirectStandardOutput = true,
                                 RedirectStandardError = true,
                                 UseShellExecute = false,
                                 CreateNoWindow = true
                             });
-                            if (sips != null) await sips.WaitForExitAsync();
-                        }
-                        using var iconutil = Process.Start(new ProcessStartInfo
-                        {
-                            FileName = "/usr/bin/iconutil",
-                            Arguments = $"-c icns \"{tmpIconset}\" -o \"{tmpIcns}\"",
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        });
-                        if (iconutil != null) await iconutil.WaitForExitAsync();
-                        if (File.Exists(tmpIcns))
-                        {
-                            var resDir = Path.Combine(uninstallApp, "Contents", "Resources");
-                            Directory.CreateDirectory(resDir);
-                            File.Copy(tmpIcns, Path.Combine(resDir, "AppIcon.icns"), overwrite: true);
-                            await RefreshMacOsBundleIconAsync(uninstallApp);
-                        }
-                    }
-                    finally
-                    {
-                        try { if (Directory.Exists(tmpIconset)) Directory.Delete(tmpIconset, true); } catch { }
-                        try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
-                    }
-                }
-
-                const string agentApp = "/Applications/Zepwire Agent.app";
-                if (Directory.Exists(agentApp))
-                {
-                    try
-                    {
-                        var jxaScript =
-                            "ObjC.import('AppKit');" +
-                            $"var src = $.NSImage.alloc.initWithContentsOfFile('{pngPath}');" +
-                            "if (src) {" +
-                            "  var size = 1024;" +
-                            "  var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, size, size, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);" +
-                            "  var ctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep);" +
-                            "  $.NSGraphicsContext.saveGraphicsState;" +
-                            "  $.NSGraphicsContext.setCurrentContext(ctx);" +
-                            "  var rect = $.NSMakeRect(100, 100, 824, 824);" +
-                            "  var path = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(rect, 185, 185);" +
-                            "  var topColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.92, 0.92, 0.93, 1.0);" +
-                            "  var botColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.76, 0.77, 0.79, 1.0);" +
-                            "  var grad = $.NSGradient.alloc.initWithStartingColorEndingColor(botColor, topColor);" +
-                            "  grad.drawInBezierPathAngle(path, 90);" +
-                            "  var srcSize = src.size;" +
-                            "  var maxInner = 580;" +
-                            "  var scale = Math.min(maxInner / srcSize.width, maxInner / srcSize.height);" +
-                            "  var dw = srcSize.width * scale;" +
-                            "  var dh = srcSize.height * scale;" +
-                            "  var dx = (size - dw) / 2;" +
-                            "  var dy = (size - dh) / 2;" +
-                            "  src.drawInRectFromRectOperationFraction($.NSMakeRect(dx, dy, dw, dh), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);" +
-                            "  ctx.flushGraphics;" +
-                            "  $.NSGraphicsContext.restoreGraphicsState;" +
-                            "  var out = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size));" +
-                            "  out.addRepresentation(rep);" +
-                            $"  $.NSWorkspace.sharedWorkspace.setIconForFileOptions(out, '{agentApp}', 0);" +
-                            "}";
-                        using var jxa = Process.Start(new ProcessStartInfo
-                        {
-                            FileName = "/usr/bin/osascript",
-                            ArgumentList = { "-l", "JavaScript", "-e", jxaScript },
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        });
-                        if (jxa != null)
-                        {
-                            var jxaErr = await jxa.StandardError.ReadToEndAsync();
-                            await jxa.WaitForExitAsync();
-                            if (jxa.ExitCode != 0)
+                            if (iconutil != null) await iconutil.WaitForExitAsync();
+                            if (File.Exists(tmpIcns))
                             {
-                                _logger.LogWarning("Failed to update Zepwire Agent Finder icon (exit {ExitCode}): {Error}", jxa.ExitCode, jxaErr);
+                                var resDir = Path.Combine(uninstallApp, "Contents", "Resources");
+                                Directory.CreateDirectory(resDir);
+                                File.Copy(tmpIcns, Path.Combine(resDir, "AppIcon.icns"), overwrite: true);
+                                await RefreshMacOsBundleIconAsync(uninstallApp);
                             }
                         }
+                        finally
+                        {
+                            try { if (Directory.Exists(tmpIconset)) Directory.Delete(tmpIconset, true); } catch { }
+                            try { if (File.Exists(tmpIcns)) File.Delete(tmpIcns); } catch { }
+                        }
                     }
-                    catch { }
+                }
+                finally
+                {
+                    try { if (File.Exists(tmpSquirclePng)) File.Delete(tmpSquirclePng); } catch { }
                 }
             }
             else if (File.Exists(pngPath))

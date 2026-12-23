@@ -1287,22 +1287,24 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
           || launchctl asuser "$ACTIVE_UID" launchctl load -w "$LAUNCH_AGENTS/com.zepwire.tray.plist" 2>/dev/null || true
     fi
 
-    PERMS_FILE="/tmp/zepwire_perms_check.txt"
-    rm -f "$PERMS_FILE" 2>/dev/null || true
-    launchctl asuser "$ACTIVE_UID" env DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp "$APP_DIR/Contents/MacOS/Zepwire_Agent" --check-permissions-file "$PERMS_FILE" >/dev/null 2>&1 || true
+    TD_POST="$(mktemp -d /tmp/zepwire_perms_post.XXXXXX)"
+    chmod 777 "$TD_POST" 2>/dev/null || true
+    launchctl asuser "$ACTIVE_UID" env DOTNET_BUNDLE_EXTRACT_BASE_DIR="$TD_POST" "$APP_DIR/Contents/MacOS/Zepwire_Agent" --check-permissions-file "$TD_POST/perms.txt" >/dev/null 2>&1 || true
 
     HAS_SR=0
     HAS_AX=0
-    if [ -f "$PERMS_FILE" ]; then
-        grep -q "\[1\] Screen Recording Permission : GRANTED" "$PERMS_FILE" && HAS_SR=1 || true
-        grep -q "\[2\] Accessibility Permission    : GRANTED" "$PERMS_FILE" && HAS_AX=1 || true
+    if [ -f "$TD_POST/perms.txt" ]; then
+        grep -q "\[1\] Screen Recording Permission : GRANTED" "$TD_POST/perms.txt" && HAS_SR=1 || true
+        grep -q "\[2\] Accessibility Permission    : GRANTED" "$TD_POST/perms.txt" && HAS_AX=1 || true
     fi
-    rm -f "$PERMS_FILE" 2>/dev/null || true
+    rm -rf "$TD_POST" 2>/dev/null || true
 
     if [ "$HAS_SR" -eq 1 ] && [ "$HAS_AX" -eq 1 ]; then
         true
     else
-        launchctl asuser "$ACTIVE_UID" env DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp "$APP_DIR/Contents/MacOS/Zepwire_Agent" --request-permissions >/dev/null 2>&1 &
+        TD_REQ="$(mktemp -d /tmp/zepwire_req.XXXXXX)"
+        chmod 777 "$TD_REQ" 2>/dev/null || true
+        launchctl asuser "$ACTIVE_UID" env DOTNET_BUNDLE_EXTRACT_BASE_DIR="$TD_REQ" "$APP_DIR/Contents/MacOS/Zepwire_Agent" --request-permissions >/dev/null 2>&1 &
 
         WIZARD_SCRIPT="$INSTALL_DIR/ZepwireSetupWizard.scpt"
         cat > "$WIZARD_SCRIPT" <<'EOF'
@@ -1311,9 +1313,7 @@ if [ -n "$ACTIVE_USER" ] && [ "$ACTIVE_USER" != "root" ] && [ -n "$ACTIVE_UID" ]
         set isAx to false
         set isSr to false
         try
-            do shell script "rm -f /tmp/zepwire_perms_check.txt && DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp '/Applications/Zepwire Agent.app/Contents/MacOS/Zepwire_Agent' --check-permissions-file /tmp/zepwire_perms_check.txt >/dev/null 2>&1 || true"
-            set axCheck to do shell script "cat /tmp/zepwire_perms_check.txt 2>/dev/null || true"
-            do shell script "rm -f /tmp/zepwire_perms_check.txt"
+            set axCheck to do shell script "TD=$(mktemp -d /tmp/zepwire_chk.XXXXXX) && DOTNET_BUNDLE_EXTRACT_BASE_DIR=\"$TD\" '/Applications/Zepwire Agent.app/Contents/MacOS/Zepwire_Agent' --check-permissions-file \"$TD/perms.txt\" >/dev/null 2>&1 || true; cat \"$TD/perms.txt\" 2>/dev/null || true; rm -rf \"$TD\""
             if axCheck contains "[2] Accessibility Permission    : GRANTED" then set isAx to true
             if axCheck contains "[1] Screen Recording Permission : GRANTED" then set isSr to true
         end try

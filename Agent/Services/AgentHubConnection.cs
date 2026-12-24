@@ -1597,7 +1597,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
             if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || 
 #if !DEBUG
-                uri.Scheme != Uri.UriSchemeHttps
+                !(uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
 #else
                 (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
 #endif
@@ -1608,7 +1608,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 return;
             }
 
-            if (!hasExpectedHash && uri.Scheme != Uri.UriSchemeHttps)
+            if (!hasExpectedHash && uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback)
             {
                 _logger.LogError("Refusing to install self-service app {appName}: missing SHA-256 hash for non-HTTPS URL.", appName);
                 await SendSelfServiceStatusAsync(appName, "failed", 0, "Missing SHA-256 hash for non-HTTPS URL.");

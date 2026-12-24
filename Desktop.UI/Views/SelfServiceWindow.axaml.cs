@@ -1720,6 +1720,7 @@ public class AppModelItem : INotifyPropertyChanged
 
                             var base64 = Convert.ToBase64String(bytes);
                             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                            client.DefaultRequestHeaders.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
                             var payload = new
                             {
                                 AppName = _name,

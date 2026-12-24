@@ -291,6 +291,43 @@ public class AppIconsController : ControllerBase
             });
         }
 
+        // Also index under the normalized display name when submitted via BundleId,
+        // so other orgs creating the same app by name inherit the icon automatically
+        // without duplicating the image file. Never overwrite existing/admin-locked icons.
+        if (!string.IsNullOrWhiteSpace(request.BundleId) && !string.IsNullOrWhiteSpace(request.AppName))
+        {
+            var nameKey = NormalizeKey(request.AppName);
+            if (!string.IsNullOrEmpty(nameKey) && nameKey != normKey)
+            {
+                var nameGuid = ToDeterministicGuid(nameKey);
+                var existingName = await db.KeyValueRecords.AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.Key == nameGuid, cancellationToken);
+                if (existingName == null)
+                {
+                    var aliasMeta = new GlobalAppIconMetadata
+                    {
+                        Id = nameGuid.ToString(),
+                        NormalizedName = nameKey,
+                        DisplayName = meta.DisplayName,
+                        BundleId = meta.BundleId,
+                        Publisher = meta.Publisher,
+                        Sha256Hash = meta.Sha256Hash,
+                        StorageKey = meta.StorageKey,
+                        ContentType = meta.ContentType,
+                        SourceOS = meta.SourceOS,
+                        IsAdminLocked = false,
+                        UpdatedAtUtc = meta.UpdatedAtUtc
+                    };
+                    db.KeyValueRecords.Add(new KeyValueRecord { Key = nameGuid, Value = JsonSerializer.Serialize(aliasMeta) });
+                    try
+                    {
+                        await db.SaveChangesAsync(cancellationToken);
+                    }
+                    catch (DbUpdateException) { }
+                }
+            }
+        }
+
         _logger.LogInformation("Stored global app icon '{DisplayName}' ({Key}) -> {StorageKey}", meta.DisplayName, normKey, storageKey);
         return Ok(new
         {

@@ -544,7 +544,7 @@ export default function OrganizationView({
  if (loading) return <PageSkeleton tab="organization" subTab={activeSubTab} />;
 
   return (
- <div className="w-full space-y-6 pb-12 font-sans">
+ <div className="w-full space-y-4 pb-12 font-sans">
       {/* Organization Sub-Navigation Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
         <div

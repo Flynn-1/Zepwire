@@ -344,7 +344,7 @@ export default function ServerConfigView({
   if (!config) return null;
 
   return (
- <div className="w-full space-y-6 pb-16 font-sans">
+ <div className="w-full space-y-4 pb-16 font-sans">
       {/* Live Telemetry Summary Strip (Always visible at top for instant situational awareness) */}
  <Card className="p-4 sm:p-5">
  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-3.5 border-b border-[var(--border)]">

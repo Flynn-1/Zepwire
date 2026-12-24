@@ -421,7 +421,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
   }, [apps]);
 
   return (
- <div className="w-full space-y-6">
+ <div className="w-full space-y-4">
       <div className="flex items-center gap-1 bg-[var(--bg-surface)] p-1 rounded-xl border border-[var(--border)] w-fit">
         <button
           type="button"

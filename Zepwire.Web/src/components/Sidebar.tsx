@@ -186,7 +186,7 @@ export default function Sidebar({
       <aside
         id="sidebar-nav"
         className={`
-          fixed left-0 top-0 h-full w-[200px] z-30
+          fixed left-0 top-0 h-full w-[180px] z-30
           md:top-2.5 md:bottom-2.5 md:left-2.5 md:h-auto md:rounded-[20px] md:border
           transition-transform duration-300 md:translate-x-0 flex flex-col apple-glass-chrome overflow-hidden
           ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
@@ -237,11 +237,10 @@ export default function Sidebar({
                               onTabChange('inventory');
                             }
                           }}
-                          className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-[12px] text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.98] relative text-left group cursor-pointer ${
-                            isActive
-                              ? 'font-medium'
-                              : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-                          }`}
+                          className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-[12px] text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.98] relative text-left group cursor-pointer ${isActive
+                            ? 'font-medium'
+                            : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                            }`}
                           style={{
                             backgroundColor: isActive ? 'var(--sidebar-active-bg)' : 'transparent',
                             color: isActive ? 'var(--sidebar-active-txt)' : undefined,
@@ -286,11 +285,10 @@ export default function Sidebar({
                               }}
                               aria-current={currentTab === 'inventory' ? 'page' : undefined}
                               aria-label="All devices"
-                              className={`w-full text-left py-1.5 px-3 text-xs transition-colors flex items-center relative cursor-pointer rounded-r ${
-                                currentTab === 'inventory'
-                                  ? 'font-semibold border-l-2 pl-2.5 shadow-2xs'
-                                  : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-                              }`}
+                              className={`w-full text-left py-1.5 px-3 text-xs transition-colors flex items-center relative cursor-pointer rounded-r ${currentTab === 'inventory'
+                                ? 'font-semibold border-l-2 pl-2.5 shadow-2xs'
+                                : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                                }`}
                               style={{
                                 backgroundColor: currentTab === 'inventory' ? 'var(--sidebar-active-bg)' : 'transparent',
                                 color: currentTab === 'inventory' ? 'var(--sidebar-active-txt)' : undefined,
@@ -319,11 +317,10 @@ export default function Sidebar({
                                   }}
                                   aria-label={`View device: ${deviceName}`}
                                   aria-current={isSelectedDevice ? 'page' : undefined}
-                                  className={`w-full text-left py-1.5 px-3 text-xs transition-colors flex items-center relative cursor-pointer rounded-r ${
-                                    isSelectedDevice
-                                      ? 'font-semibold border-l-2 pl-2.5 shadow-2xs'
-                                      : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-                                  }`}
+                                  className={`w-full text-left py-1.5 px-3 text-xs transition-colors flex items-center relative cursor-pointer rounded-r ${isSelectedDevice
+                                    ? 'font-semibold border-l-2 pl-2.5 shadow-2xs'
+                                    : 'text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                                    }`}
                                   style={{
                                     backgroundColor: isSelectedDevice ? 'var(--sidebar-active-bg)' : 'transparent',
                                     color: isSelectedDevice ? 'var(--sidebar-active-txt)' : undefined,
@@ -345,11 +342,10 @@ export default function Sidebar({
                       key={item.id}
                       type="button"
                       onClick={() => { onTabChange(item.id); setMobileMenuOpen(false); }}
-                      className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-[12px] text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.98] relative text-left group cursor-pointer ${
-                        isActive
-                          ? 'font-medium'
-                          : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
-                      }`}
+                      className={`w-full h-8 flex items-center gap-2.5 px-2.5 rounded-[12px] text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.98] relative text-left group cursor-pointer ${isActive
+                        ? 'font-medium'
+                        : 'font-normal text-[var(--sidebar-text)] hover:bg-[var(--sidebar-hover-bg)] hover:text-[var(--text-primary)]'
+                        }`}
                       style={{
                         backgroundColor: isActive ? 'var(--sidebar-active-bg)' : 'transparent',
                         color: isActive ? 'var(--sidebar-active-txt)' : undefined,

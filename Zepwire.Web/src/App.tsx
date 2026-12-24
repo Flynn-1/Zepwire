@@ -41,37 +41,37 @@ import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 // ─── ME-9: Lazy-loaded code-split chunks ─────────────────────────────────────
 // These are the largest components (50 KB–96 KB each) and should only be
 // loaded when the user actually navigates to them.
-const InventoryView          = lazy(() => import('./components/InventoryView'));
-const HardwareDetailsView    = lazy(() => import('./components/HardwareDetailsView'));
-const ScriptsView            = lazy(() => import('./components/ScriptsView'));
-const ServerConfigView       = lazy(() => import('./components/ServerConfigView'));
-const OrganizationView       = lazy(() => import('./components/OrganizationView'));
-const DeviceGroupsView       = lazy(() => import('./components/DeviceGroupsView'));
+const InventoryView = lazy(() => import('./components/InventoryView'));
+const HardwareDetailsView = lazy(() => import('./components/HardwareDetailsView'));
+const ScriptsView = lazy(() => import('./components/ScriptsView'));
+const ServerConfigView = lazy(() => import('./components/ServerConfigView'));
+const OrganizationView = lazy(() => import('./components/OrganizationView'));
+const DeviceGroupsView = lazy(() => import('./components/DeviceGroupsView'));
 const SoftwareManagementView = lazy(() => import('./components/SoftwareManagementView'));
-const UserManagementView     = lazy(() => import('./components/UserManagementView'));
-const SettingsView           = lazy(() => import('./components/SettingsView'));
-const ServerTenantsView      = lazy(() => import('./components/ServerTenantsView'));
+const UserManagementView = lazy(() => import('./components/UserManagementView'));
+const SettingsView = lazy(() => import('./components/SettingsView'));
+const ServerTenantsView = lazy(() => import('./components/ServerTenantsView'));
 const SelfServiceManagerView = lazy(() => import('./components/SelfServiceManagerView'));
-const MdmView                = lazy(() => import('./components/MdmView'));
-const PatchManagementView    = lazy(() => import('./components/PatchManagementView'));
-const AuditLogsView          = lazy(() => import('./components/AuditLogsView'));
-const ServerLogsView         = lazy(() => import('./components/ServerLogsView'));
-const WebhooksView           = lazy(() => import('./components/WebhooksView'));
-const RemediationView        = lazy(() => import('./components/RemediationView'));
-const DownloadsView          = lazy(() => import('./components/DownloadsView'));
-const DeployView             = lazy(() => import('./components/DeployView'));
-const SystemChangeLogsView   = lazy(() => import('./components/SystemChangeLogsView'));
+const MdmView = lazy(() => import('./components/MdmView'));
+const PatchManagementView = lazy(() => import('./components/PatchManagementView'));
+const AuditLogsView = lazy(() => import('./components/AuditLogsView'));
+const ServerLogsView = lazy(() => import('./components/ServerLogsView'));
+const WebhooksView = lazy(() => import('./components/WebhooksView'));
+const RemediationView = lazy(() => import('./components/RemediationView'));
+const DownloadsView = lazy(() => import('./components/DownloadsView'));
+const DeployView = lazy(() => import('./components/DeployView'));
+const SystemChangeLogsView = lazy(() => import('./components/SystemChangeLogsView'));
 
 // Device detail panels (each ~20–42 KB, lazy-loaded together)
-const ServicesPanel          = lazy(() => import('./components/ServicesPanel'));
-const FileManagerView        = lazy(() => import('./components/FileManagerView'));
-const SoftwarePanel          = lazy(() => import('./components/SoftwarePanel'));
-const TaskManagerPanel       = lazy(() => import('./components/TaskManagerPanel'));
-const RegistryPanel          = lazy(() => import('./components/RegistryPanel'));
-const EventViewerPanel       = lazy(() => import('./components/EventViewerPanel'));
-const ScheduledTasksPanel    = lazy(() => import('./components/ScheduledTasksPanel'));
-const HardwareHealthPanel    = lazy(() => import('./components/HardwareHealthPanel'));
-const SecurityPosturePanel   = lazy(() => import('./components/SecurityPosturePanel'));
+const ServicesPanel = lazy(() => import('./components/ServicesPanel'));
+const FileManagerView = lazy(() => import('./components/FileManagerView'));
+const SoftwarePanel = lazy(() => import('./components/SoftwarePanel'));
+const TaskManagerPanel = lazy(() => import('./components/TaskManagerPanel'));
+const RegistryPanel = lazy(() => import('./components/RegistryPanel'));
+const EventViewerPanel = lazy(() => import('./components/EventViewerPanel'));
+const ScheduledTasksPanel = lazy(() => import('./components/ScheduledTasksPanel'));
+const HardwareHealthPanel = lazy(() => import('./components/HardwareHealthPanel'));
+const SecurityPosturePanel = lazy(() => import('./components/SecurityPosturePanel'));
 const NetworkDiagnosticsPanel = lazy(() => import('./components/NetworkDiagnosticsPanel'));
 
 import { PageSkeleton, getSavedSubTab } from './components/PageSkeleton';
@@ -108,7 +108,7 @@ export default function App() {
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [globalError, setGlobalError] = useState<string | null>(null);
-  
+
   // Dynamic Role Permissions states
   const [allowedTabs, setAllowedTabs] = useState<string[]>([]);
   const [isPermissionsLoaded, setIsPermissionsLoaded] = useState<boolean>(false);
@@ -161,7 +161,7 @@ export default function App() {
       localStorage.removeItem('zepwire_selected_asset');
     } catch { /* ignore */ }
   }, [selectedAssetId]);
-  
+
   // Highlighted custodian filter for user management focus
   const [highlightedUser, setHighlightedUser] = useState<string | null>(null);
 
@@ -815,7 +815,7 @@ export default function App() {
     switch (effectiveTab) {
       case 'dashboard':
         return (
-          <DashboardView 
+          <DashboardView
             assets={assets}
             activities={activities}
             serverStats={serverStats}
@@ -827,7 +827,7 @@ export default function App() {
         );
       case 'inventory':
         return (
-          <InventoryView 
+          <InventoryView
             assets={assets}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -858,7 +858,7 @@ export default function App() {
         );
       case 'hardware-details':
         return (
-          <HardwareDetailsView 
+          <HardwareDetailsView
             selectedAssetId={selectedAssetId}
             assets={assets}
             logs={logs}
@@ -1044,7 +1044,7 @@ export default function App() {
 
       case 'user-management':
         return (
-          <UserManagementView 
+          <UserManagementView
             assets={assets}
             userAccounts={userAccounts}
             onAddUserAccount={handleRegisterUser}
@@ -1069,7 +1069,7 @@ export default function App() {
         return <OrganizationView adminUser={loggedInUser} initialSubTab={orgInitialSubTab} />;
       case 'account':
         return (
-          <SettingsView 
+          <SettingsView
             loggedInUser={loggedInUser}
             activeThemeId={activeThemeId}
             onThemeChange={handleThemeChange}
@@ -1183,7 +1183,7 @@ export default function App() {
       >
         {/* Sidebar Skeleton */}
         <aside
-          className="hidden md:flex fixed left-2.5 top-2.5 bottom-2.5 w-[200px] z-30 rounded-[20px] border flex-col apple-glass-chrome overflow-hidden"
+          className="hidden md:flex fixed left-2.5 top-2.5 bottom-2.5 w-[180px] z-30 rounded-[20px] border flex-col apple-glass-chrome overflow-hidden"
           style={{ borderColor: 'var(--border)' }}
         >
           <div className="h-14 px-4 flex items-center gap-2.5 border-b border-[var(--border)]">
@@ -1203,7 +1203,7 @@ export default function App() {
         </aside>
 
         {/* Main Column Skeleton */}
-        <div className="flex-1 flex flex-col relative md:ml-[210px] w-full md:w-[calc(100%-210px)] h-dvh overflow-hidden">
+        <div className="flex-1 flex flex-col relative md:ml-[190px] w-full md:w-[calc(100%-190px)] h-dvh overflow-hidden">
           {/* Topbar Skeleton */}
           <div className="hidden md:flex items-center justify-between h-14 px-2.5 w-[calc(100%-2rem)] mx-4 mt-2.5 rounded-[20px] border shrink-0 apple-glass-chrome">
             <div className="h-9 w-full max-w-lg rounded-[10px] skeleton-block" />
@@ -1226,7 +1226,7 @@ export default function App() {
 
   if (!loggedInUser) {
     return (
-      <LoginView 
+      <LoginView
         onLoginSuccess={handleLoginSuccess}
         existingUsers={userAccounts}
         onRegisterUser={handleRegisterUser}
@@ -1244,103 +1244,103 @@ export default function App() {
 
   return (
     <PermissionProvider user={loggedInUser} permissionsConfig={permissionsConfig}>
-    <ToastProvider>
-    <div className="font-sans min-h-dvh antialiased flex flex-col md:flex-row portal-layout-container portal-ambient-canvas" style={{ color: 'var(--text-primary)' }}>
-      
-      {/* Sidebar navigation viewport */}
-      <Sidebar 
-        currentTab={currentTab} 
-        branding={orgBranding}
-        onTabChange={(tab) => {
-          setCurrentTab(tab);
-          if (tab !== 'user-management') {
-            setHighlightedUser(null);
-          }
-        }} 
-        adminUser={loggedInUser}
-        mobileMenuOpen={mobileMenuOpen}
-        setMobileMenuOpen={setMobileMenuOpen}
-        onLogout={handleLogout}
-        allowedTabs={allowedTabs}
-        assets={assets}
-        selectedAssetId={selectedAssetId}
-        onSelectAsset={(assetId, tab) => handleSelectAssetAndTab(assetId, tab)}
-      />
+      <ToastProvider>
+        <div className="font-sans min-h-dvh antialiased flex flex-col md:flex-row portal-layout-container portal-ambient-canvas" style={{ color: 'var(--text-primary)' }}>
 
-      {/* Primary Layout Block */}
-      <div
-        className="flex-1 flex flex-col relative md:ml-[210px] w-full md:w-[calc(100%-210px)] h-dvh overflow-hidden"
-      >
-        
-        {/* Topbar Context Search Header (floats over scrolling main content on desktop) */}
-        <div className="md:absolute md:top-0 md:left-0 md:right-0 z-40 pointer-events-none">
-          <div className="pointer-events-auto">
-            <Topbar 
-              searchQuery={searchQuery} 
-              onSearchChange={setSearchQuery} 
-              onTabChange={setCurrentTab}
-              assets={assets}
-              currentTab={currentTab}
-              selectedAssetId={selectedAssetId}
-              onSelectAsset={(assetId, tab) => handleSelectAssetAndTab(assetId, tab)}
-              loggedInUser={loggedInUser}
-              onRefreshAllData={refreshData}
-              activeThemeId={activeThemeId}
-              onThemeChange={handleThemeChange}
-              onLogout={handleLogout}
-            />
-          </div>
+          {/* Sidebar navigation viewport */}
+          <Sidebar
+            currentTab={currentTab}
+            branding={orgBranding}
+            onTabChange={(tab) => {
+              setCurrentTab(tab);
+              if (tab !== 'user-management') {
+                setHighlightedUser(null);
+              }
+            }}
+            adminUser={loggedInUser}
+            mobileMenuOpen={mobileMenuOpen}
+            setMobileMenuOpen={setMobileMenuOpen}
+            onLogout={handleLogout}
+            allowedTabs={allowedTabs}
+            assets={assets}
+            selectedAssetId={selectedAssetId}
+            onSelectAsset={(assetId, tab) => handleSelectAssetAndTab(assetId, tab)}
+          />
 
-          {/* Global Broadcast Announcement Banner (Message of the Day) */}
-          {loggedInUser?.messageOfTheDay && (
-            <div className="pointer-events-auto">
-              <AnnouncementBanner message={loggedInUser.messageOfTheDay} />
-            </div>
-          )}
-        </div>
-
-        {/* Dynamic Context Canvas — ME-9: Suspense enables lazy chunk loading */}
-        <main
-          className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:pt-[78px] md:pb-6 md:scroll-pt-[78px]"
-        >
-          <div className="max-w-[1600px] mx-auto w-full">
-            <ErrorBoundary section="Main View">
-              <Suspense fallback={<TabLoadingFallback tab={currentTab} />}>
-                {renderTabContent()}
-              </Suspense>
-            </ErrorBoundary>
-          </div>
-        </main>
-        
-      </div>
-
-      {/* Global Error Notice Modal */}
-      <Modal
-        isOpen={!!globalError}
-        onClose={() => setGlobalError(null)}
-        title="Notice"
-        maxWidth="sm"
-        footer={
-          <Button
-            variant="primary"
-            fullWidth
-            onClick={() => setGlobalError(null)}
+          {/* Primary Layout Block */}
+          <div
+            className="flex-1 flex flex-col relative md:ml-[190px] w-full md:w-[calc(100%-190px)] h-dvh overflow-hidden"
           >
-            Dismiss
-          </Button>
-        }
-      >
-        <div className="text-center space-y-3 py-2">
-          <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto border border-rose-500/20">
-            <ShieldAlert size={24} />
+
+            {/* Topbar Context Search Header (floats over scrolling main content on desktop) */}
+            <div className="md:absolute md:top-0 md:left-0 md:right-0 z-40 pointer-events-none">
+              <div className="pointer-events-auto">
+                <Topbar
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  onTabChange={setCurrentTab}
+                  assets={assets}
+                  currentTab={currentTab}
+                  selectedAssetId={selectedAssetId}
+                  onSelectAsset={(assetId, tab) => handleSelectAssetAndTab(assetId, tab)}
+                  loggedInUser={loggedInUser}
+                  onRefreshAllData={refreshData}
+                  activeThemeId={activeThemeId}
+                  onThemeChange={handleThemeChange}
+                  onLogout={handleLogout}
+                />
+              </div>
+
+              {/* Global Broadcast Announcement Banner (Message of the Day) */}
+              {loggedInUser?.messageOfTheDay && (
+                <div className="pointer-events-auto">
+                  <AnnouncementBanner message={loggedInUser.messageOfTheDay} />
+                </div>
+              )}
+            </div>
+
+            {/* Dynamic Context Canvas — ME-9: Suspense enables lazy chunk loading */}
+            <main
+              className="flex-1 overflow-y-auto px-5 py-5 md:px-6 md:pt-[78px] md:pb-6 md:scroll-pt-[78px]"
+            >
+              <div className="max-w-[1600px] mx-auto w-full">
+                <ErrorBoundary section="Main View">
+                  <Suspense fallback={<TabLoadingFallback tab={currentTab} />}>
+                    {renderTabContent()}
+                  </Suspense>
+                </ErrorBoundary>
+              </div>
+            </main>
+
           </div>
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            {globalError}
-          </p>
+
+          {/* Global Error Notice Modal */}
+          <Modal
+            isOpen={!!globalError}
+            onClose={() => setGlobalError(null)}
+            title="Notice"
+            maxWidth="sm"
+            footer={
+              <Button
+                variant="primary"
+                fullWidth
+                onClick={() => setGlobalError(null)}
+              >
+                Dismiss
+              </Button>
+            }
+          >
+            <div className="text-center space-y-3 py-2">
+              <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto border border-rose-500/20">
+                <ShieldAlert size={24} />
+              </div>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {globalError}
+              </p>
+            </div>
+          </Modal>
         </div>
-      </Modal>
-    </div>
-    </ToastProvider>
+      </ToastProvider>
     </PermissionProvider>
   );
 }

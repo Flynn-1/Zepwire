@@ -492,7 +492,9 @@ public class SelfServiceAppsController : ControllerBase
             return StatusCode(StatusCodes.Status500InternalServerError, "Application catalog record is missing required download URL.");
         }
 
-        if (string.IsNullOrWhiteSpace(app.SHA256Hash))
+        var isLocalUpload = app.DownloadUrl.StartsWith("/Content/SelfServiceInstallers/", StringComparison.OrdinalIgnoreCase);
+        var isExternalHttps = app.DownloadUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(app.SHA256Hash) && (isLocalUpload || !isExternalHttps))
         {
             _logger.LogError("Refusing to deploy app {AppName}: Missing SHA256Hash in database catalog.", app.Name);
             return StatusCode(StatusCodes.Status500InternalServerError, "Application catalog record is missing required integrity metadata.");

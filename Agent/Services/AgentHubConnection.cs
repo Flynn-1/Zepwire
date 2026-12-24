@@ -1587,15 +1587,13 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         string? tempPath = null;
         try
         {
-            if (!PeerToPeerCacheService.IsValidSha256Hex(expectedHash))
+            var hasExpectedHash = !string.IsNullOrWhiteSpace(expectedHash);
+            if (hasExpectedHash && !PeerToPeerCacheService.IsValidSha256Hex(expectedHash))
             {
-                _logger.LogError("Refusing to install self-service app {appName}: missing or invalid SHA-256 expectedHash.", appName);
-                await SendSelfServiceStatusAsync(appName, "failed", 0, "Missing or invalid SHA-256 hash.");
+                _logger.LogError("Refusing to install self-service app {appName}: invalid SHA-256 expectedHash.", appName);
+                await SendSelfServiceStatusAsync(appName, "failed", 0, "Invalid SHA-256 hash.");
                 return;
             }
-
-            var normalizedExpectedHash = expectedHash!.ToLowerInvariant();
-            _logger.LogInformation("Verifying install of {appName} with SHA256 {expectedHash}.", appName, normalizedExpectedHash);
 
             if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || 
 #if !DEBUG
@@ -1608,6 +1606,23 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 _logger.LogError("Refusing to download payload for {appName}: URL must be valid HTTPS.", appName);
                 await SendSelfServiceStatusAsync(appName, "failed", 0, "Download URL must be valid HTTPS.");
                 return;
+            }
+
+            if (!hasExpectedHash && uri.Scheme != Uri.UriSchemeHttps)
+            {
+                _logger.LogError("Refusing to install self-service app {appName}: missing SHA-256 hash for non-HTTPS URL.", appName);
+                await SendSelfServiceStatusAsync(appName, "failed", 0, "Missing SHA-256 hash for non-HTTPS URL.");
+                return;
+            }
+
+            var normalizedExpectedHash = hasExpectedHash ? expectedHash!.ToLowerInvariant() : string.Empty;
+            if (hasExpectedHash)
+            {
+                _logger.LogInformation("Verifying install of {appName} with SHA256 {expectedHash}.", appName, normalizedExpectedHash);
+            }
+            else
+            {
+                _logger.LogInformation("Installing external HTTPS self-service app {appName} without pinned SHA-256 hash.", appName);
             }
 
             _logger.LogInformation("Starting elevated self-service installation of {appName} from {downloadUrl}", appName, downloadUrl);
@@ -1625,7 +1640,9 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             }
             tempPath = Path.Combine(stagingDir, $"{Guid.NewGuid():N}_{rawFileName}");
 
-            var p2pResult = await _p2pCache.QueryAndDownload(normalizedExpectedHash, tempPath, CancellationToken.None);
+            var p2pResult = hasExpectedHash
+                ? await _p2pCache.QueryAndDownload(normalizedExpectedHash, tempPath, CancellationToken.None)
+                : null;
             if (p2pResult == null)
             {
                 _logger.LogInformation("P2P cache miss. Downloading {appName} from WAN.", appName);
@@ -1674,23 +1691,26 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 await SendSelfServiceStatusAsync(appName, "downloading", 100);
             }
 
-            _logger.LogInformation("Verifying cryptographic hash of {appName}...", appName);
-            await SendSelfServiceStatusAsync(appName, "verifying", 100);
-            using var sha256 = SHA256.Create();
-            using var stream = File.OpenRead(tempPath);
-            var hash = await sha256.ComputeHashAsync(stream);
-            stream.Dispose();
-            var hashStr = Convert.ToHexString(hash).ToLowerInvariant();
-
-            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(hashStr), Encoding.ASCII.GetBytes(normalizedExpectedHash)))
+            if (hasExpectedHash)
             {
-                _logger.LogError("Hash mismatch for {appName}. Expected: {expectedHash}, Actual: {hashStr}. Aborting installation.", appName, normalizedExpectedHash, hashStr);
-                File.Delete(tempPath);
-                await SendSelfServiceStatusAsync(appName, "failed", 0, "SHA-256 checksum mismatch.");
-                return;
+                _logger.LogInformation("Verifying cryptographic hash of {appName}...", appName);
+                await SendSelfServiceStatusAsync(appName, "verifying", 100);
+                using var sha256 = SHA256.Create();
+                using var stream = File.OpenRead(tempPath);
+                var hash = await sha256.ComputeHashAsync(stream);
+                stream.Dispose();
+                var hashStr = Convert.ToHexString(hash).ToLowerInvariant();
+
+                if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(hashStr), Encoding.ASCII.GetBytes(normalizedExpectedHash)))
+                {
+                    _logger.LogError("Hash mismatch for {appName}. Expected: {expectedHash}, Actual: {hashStr}. Aborting installation.", appName, normalizedExpectedHash, hashStr);
+                    File.Delete(tempPath);
+                    await SendSelfServiceStatusAsync(appName, "failed", 0, "SHA-256 checksum mismatch.");
+                    return;
+                }
+                _logger.LogInformation("Hash verification successful.");
+                await _p2pCache.StoreInCache(normalizedExpectedHash, tempPath);
             }
-            _logger.LogInformation("Hash verification successful.");
-            await _p2pCache.StoreInCache(normalizedExpectedHash, tempPath);
 
             _logger.LogInformation("Installer downloaded successfully to {tempPath}. Running process...", tempPath);
 

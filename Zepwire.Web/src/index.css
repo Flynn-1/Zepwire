@@ -455,10 +455,10 @@ body::-webkit-scrollbar,
    or chromatic aberration (--glass-aberration); these tokens cap blur/saturate
    and preserve opaque-first legibility per /liquid-glass-design web rules. */
 :root {
-  --glass-frost: 16px;
-  --glass-saturate: 150%;
+  --glass-frost: 24px;
+  --glass-saturate: 180%;
   --glass-tint: color-mix(in srgb, var(--accent) 4%, transparent);
-  --glass-tint-fill: color-mix(in srgb, var(--bg-surface) 85%, var(--glass-tint));
+  --glass-tint-fill: color-mix(in srgb, var(--bg-surface) 48%, var(--glass-tint));
   --glass-bevel: inset 0 1px 0 color-mix(in srgb, #ffffff 42%, transparent);
 }
 

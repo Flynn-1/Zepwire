@@ -235,13 +235,33 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     private int _h264Height;
     private bool _h264Initialized;
     private bool _h264Unavailable;
+    private volatile string _preferredCodec = "auto";
     private long _h264PacketsSent;
 
-    public bool IsGpuAccelerated => _h264Initialized || (!_useCoreGraphicsFallback && _captureStarted);
+    public bool IsGpuAccelerated => (_preferredCodec != "jpeg" && _h264Initialized) || (!_useCoreGraphicsFallback && _captureStarted);
 
-    public bool SupportsHardwareVideo => !_h264Unavailable && !_disposed;
+    public bool SupportsHardwareVideo => _preferredCodec != "jpeg" && !_h264Unavailable && !_disposed;
 
     public string CaptureEngineName => _useCoreGraphicsFallback ? "CoreGraphics" : "ScreenCaptureKit";
+
+    public string VideoCodecName => SupportsHardwareVideo && _h264Initialized ? "H.264 · VideoToolbox" : "JPEG · SignalR";
+
+    public bool SetVideoCodec(string codec)
+    {
+        var normalized = (codec ?? "auto").Trim().ToLowerInvariant();
+        if (normalized is not ("auto" or "h264" or "jpeg"))
+        {
+            return false;
+        }
+
+        _preferredCodec = normalized;
+        if (normalized is "auto" or "h264")
+        {
+            _h264Unavailable = false;
+        }
+        _logger.LogInformation("Switched macOS video codec preference to {Codec}.", normalized);
+        return true;
+    }
 
     public bool TryEncodeVideoFrame(SKBitmap frame, long ptsMs, bool forceKeyFrame, out byte[] h264Data, out bool isKeyFrame)
     {

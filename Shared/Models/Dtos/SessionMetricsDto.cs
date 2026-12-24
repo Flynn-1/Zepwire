@@ -7,13 +7,14 @@ namespace Zepwire.Shared.Models.Dtos;
 public class SessionMetricsDto
 {
     [SerializationConstructor]
-    public SessionMetricsDto(double mbps, double fps, double roundTripLatency, bool isGpuAccelerated, string captureEngine = "")
+    public SessionMetricsDto(double mbps, double fps, double roundTripLatency, bool isGpuAccelerated, string captureEngine = "", string videoCodec = "")
     {
         Mbps = mbps;
         Fps = fps;
         RoundTripLatency = roundTripLatency;
         IsGpuAccelerated = isGpuAccelerated;
         CaptureEngine = captureEngine ?? string.Empty;
+        VideoCodec = videoCodec ?? string.Empty;
     }
 
     [DataMember]
@@ -30,4 +31,7 @@ public class SessionMetricsDto
 
     [DataMember]
     public string CaptureEngine { get; }
+
+    [DataMember]
+    public string VideoCodec { get; }
 }

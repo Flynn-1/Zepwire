@@ -167,6 +167,14 @@ export class ViewerHubConnection {
         }
     }
 
+    async SetVideoCodec(codec: string): Promise<void> {
+        try {
+            await this.Connection.invoke("SetVideoCodec", codec);
+        } catch (e) {
+            console.error("Error while switching video codec.", e);
+        }
+    }
+
     async GetRemoteControlViewerOptions(): Promise<RemoteControlViewerOptions> {
         const settings = GetSettings();
 

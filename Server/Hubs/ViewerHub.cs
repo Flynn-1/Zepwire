@@ -623,6 +623,24 @@ public class ViewerHub : Hub<IViewerHubClient>
         await _desktopHub.Clients.Client(SessionInfo.DesktopConnectionId).SetCaptureEngine(normalized);
     }
 
+    public async Task SetVideoCodec(string codec)
+    {
+        if (Context.User?.Identity?.IsAuthenticated != true ||
+            !SessionInfo.ViewerList.Contains(Context.ConnectionId) ||
+            string.IsNullOrWhiteSpace(SessionInfo.DesktopConnectionId))
+        {
+            return;
+        }
+
+        var normalized = (codec ?? "auto").Trim().ToLowerInvariant();
+        if (normalized is not ("auto" or "h264" or "jpeg"))
+        {
+            return;
+        }
+
+        await _desktopHub.Clients.Client(SessionInfo.DesktopConnectionId).SetVideoCodec(normalized);
+    }
+
     public async Task<RemoteControlViewerOptions> GetViewerOptions()
     {
         using var tenantScope = BeginTenantScope(await ResolveTenantAsync());

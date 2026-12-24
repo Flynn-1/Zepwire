@@ -43,4 +43,5 @@ public interface IDesktopHubClient
     Task MediaKeyWrapped(string wrappedKeyBase64);
 
     Task SetCaptureEngine(string engine);
+    Task SetVideoCodec(string codec);
 }

@@ -123,6 +123,7 @@ export function CloseAllPopupMenus(exceptMenuId: string | null) {
         [ColorResolutionButton, "colorResolutionMenu"],
         [FileTransferButton, "fileTransferMenu"],
         [document.getElementById("captureEngineButton") as HTMLButtonElement | null, "captureEngineMenu"],
+        [document.getElementById("videoCodecButton") as HTMLButtonElement | null, "videoCodecMenu"],
     ];
     parentMap.forEach(([btn, id]) => {
         if (btn && exceptMenuId !== id) {
@@ -427,6 +428,19 @@ export function UpdateMetrics(metricsDto: SessionMetricsDto) {
     if (engineLabel && engine) {
         engineLabel.textContent = engine;
     }
+    const codec = metricsDto.VideoCodec || (metricsDto.IsGpuAccelerated ? "H.264" : "JPEG");
+    const codecDiv = document.getElementById("videoCodecDiv");
+    if (codecDiv) {
+        codecDiv.textContent = codec;
+    }
+    const codecAutoText = document.getElementById("videoCodecAutoText");
+    if (codecAutoText && codec) {
+        codecAutoText.textContent = `Auto (${codec})`;
+    }
+    const codecLabel = document.getElementById("videoCodecLabel");
+    if (codecLabel && codec) {
+        codecLabel.textContent = codec.split("·")[0].trim();
+    }
 }
 
 export function UpdateWindowsSessions(windowsSessions: Array<WindowsSession>) {
@@ -575,6 +589,53 @@ export function ApplyPlatformAdjustments(platform: string) {
                     void ViewerApp.ViewerHubConnection?.SetCaptureEngine(engine);
                     const label = btn.textContent?.trim() || engine;
                     ShowToast(`Switching capture engine to ${label}...`);
+                });
+            });
+        }
+        const videoCodecButton = document.getElementById("videoCodecButton");
+        const videoCodecMenu = document.getElementById("videoCodecMenu");
+        if (videoCodecButton && videoCodecMenu && !videoCodecButton.dataset.wired) {
+            videoCodecButton.dataset.wired = "true";
+            videoCodecButton.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                const isOpen = videoCodecMenu.classList.contains("open");
+                CloseAllPopupMenus(videoCodecMenu.id);
+                if (!isOpen) {
+                    videoCodecMenu.classList.add("open");
+                    videoCodecButton.classList.add("active");
+                } else {
+                    videoCodecMenu.classList.remove("open");
+                    videoCodecButton.classList.remove("active");
+                }
+            });
+
+            document.querySelectorAll<HTMLElement>(".video-codec-option").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const codec = btn.getAttribute("data-codec") || "auto";
+                    document.querySelectorAll(".video-codec-option").forEach(b => b.classList.remove("toggled"));
+                    btn.classList.add("toggled");
+                    videoCodecMenu.classList.remove("open");
+                    videoCodecButton.classList.remove("active");
+
+                    const codecDiv = document.getElementById("videoCodecDiv");
+                    if (codecDiv) {
+                        codecDiv.textContent = codec === "jpeg"
+                            ? "JPEG · SignalR (switching...)"
+                            : codec === "h264"
+                                ? "H.264 · VideoToolbox (switching...)"
+                                : "Auto (switching...)";
+                    }
+                    const codecLabel = document.getElementById("videoCodecLabel");
+                    if (codecLabel) {
+                        codecLabel.textContent = codec === "jpeg"
+                            ? "JPEG"
+                            : codec === "h264"
+                                ? "H.264"
+                                : "Auto";
+                    }
+                    void ViewerApp.ViewerHubConnection?.SetVideoCodec(codec);
+                    const label = btn.textContent?.trim() || codec;
+                    ShowToast(`Switching video codec to ${label}...`);
                 });
             });
         }

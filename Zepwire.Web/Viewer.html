@@ -751,6 +751,29 @@
                             </button>
                         </div>
 
+                        <button id="videoCodecButton" class="tool-list-btn" data-os="macos"
+                            title="Switch remote stream video codec mid-session">
+                            <i class="fas fa-film icon-indigo"></i>
+                            <span>Video Codec (<span id="videoCodecLabel" class="btn-label-inline">Auto</span>)</span>
+                            <i class="fas fa-chevron-down submenu-arrow"></i>
+                        </button>
+
+                        <div id="videoCodecMenu" class="popup-menu tool-submenu-panel" data-os="macos">
+                            <div class="submenu-header">Video Codec</div>
+                            <button class="tool-submenu-btn video-codec-option toggled" data-codec="auto">
+                                <i class="fas fa-wand-magic-sparkles icon-cyan"></i>
+                                <span id="videoCodecAutoText">Auto</span>
+                            </button>
+                            <button class="tool-submenu-btn video-codec-option" data-codec="h264">
+                                <i class="fas fa-bolt icon-blue"></i>
+                                <span>H.264 (Hardware)</span>
+                            </button>
+                            <button class="tool-submenu-btn video-codec-option" data-codec="jpeg">
+                                <i class="fas fa-image icon-amber"></i>
+                                <span>JPEG (Compatibility)</span>
+                            </button>
+                        </div>
+
                         <!-- Inline Windows Session Submenu -->
                         <div id="windowsSessionMenu" class="popup-menu tool-submenu-panel">
                             <div class="submenu-header">Switch Windows Session</div>
@@ -960,6 +983,10 @@
                         <div class="telemetry-box" style="grid-column: span 2;">
                             <span class="telemetry-lbl">Capture Engine</span>
                             <span id="captureEngineDiv" class="telemetry-val val-cyan">—</span>
+                        </div>
+                        <div class="telemetry-box" style="grid-column: span 2;">
+                            <span class="telemetry-lbl">Codec / Transport</span>
+                            <span id="videoCodecDiv" class="telemetry-val val-cyan">—</span>
                         </div>
                     </div>
                 </div>

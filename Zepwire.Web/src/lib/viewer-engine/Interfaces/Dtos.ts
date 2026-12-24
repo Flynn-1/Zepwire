@@ -174,6 +174,7 @@ export interface SessionMetricsDto {
     RoundTripLatency: number;
     IsGpuAccelerated: boolean;
     CaptureEngine?: string;
+    VideoCodec?: string;
 }
 
 export class TapDto {

@@ -640,6 +640,7 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
         connection.On<string, string>(nameof(RelayAssigned), RelayAssigned);
         connection.On<string>(nameof(MediaKeyWrapped), MediaKeyWrapped);
         connection.On<string>(nameof(SetCaptureEngine), SetCaptureEngine);
+        connection.On<string>(nameof(SetVideoCodec), SetVideoCodec);
     }
 
     public async Task SetCaptureEngine(string engine)
@@ -655,13 +656,39 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
                         viewer.CurrentFps,
                         viewer.RoundTripLatency.TotalMilliseconds,
                         viewer.Capturer.IsGpuAccelerated,
-                        viewer.Capturer.CaptureEngineName);
+                        viewer.Capturer.CaptureEngineName,
+                        viewer.Capturer.VideoCodecName);
                     await viewer.SendSessionMetrics(metrics);
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to switch capture engine to {Engine}.", engine);
+            }
+        }
+    }
+
+    public async Task SetVideoCodec(string codec)
+    {
+        foreach (var viewer in _appState.Viewers.Values)
+        {
+            try
+            {
+                if (viewer.Capturer.SetVideoCodec(codec))
+                {
+                    var metrics = new Zepwire.Shared.Models.Dtos.SessionMetricsDto(
+                        Math.Round(viewer.CurrentMbps, 2),
+                        viewer.CurrentFps,
+                        viewer.RoundTripLatency.TotalMilliseconds,
+                        viewer.Capturer.IsGpuAccelerated,
+                        viewer.Capturer.CaptureEngineName,
+                        viewer.Capturer.VideoCodecName);
+                    await viewer.SendSessionMetrics(metrics);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to switch video codec to {Codec}.", codec);
             }
         }
     }

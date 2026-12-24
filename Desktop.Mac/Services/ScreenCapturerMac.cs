@@ -217,6 +217,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     public Rectangle CurrentScreenBounds { get; private set; }
 
     private static readonly object _h264Lock = new();
+    private static readonly object _h264PacketLock = new();
     private static byte[]? _lastH264Packet;
     private static bool _lastH264IsKeyFrame;
     private static readonly H264PacketCallback SharedH264Callback = static (data, length, isKeyFrame, _) =>
@@ -224,7 +225,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
         if (data == IntPtr.Zero || length <= 0) return;
         var copy = new byte[length];
         Marshal.Copy(data, copy, 0, length);
-        lock (_h264Lock)
+        lock (_h264PacketLock)
         {
             _lastH264Packet = copy;
             _lastH264IsKeyFrame = isKeyFrame != 0;
@@ -280,8 +281,11 @@ public sealed class ScreenCapturerMac : IScreenCapturer
                 }
             }
 
-            _lastH264Packet = null;
-            _lastH264IsKeyFrame = false;
+            lock (_h264PacketLock)
+            {
+                _lastH264Packet = null;
+                _lastH264IsKeyFrame = false;
+            }
             var pixels = frame.GetPixels();
             if (pixels == IntPtr.Zero) return false;
 
@@ -290,16 +294,19 @@ public sealed class ScreenCapturerMac : IScreenCapturer
                 return false;
             }
 
-            if (_lastH264Packet is { Length: > 0 } packet)
+            lock (_h264PacketLock)
             {
-                h264Data = packet;
-                isKeyFrame = _lastH264IsKeyFrame;
-                _lastH264Packet = null;
-                if (++_h264PacketsSent == 1)
+                if (_lastH264Packet is { Length: > 0 } packet)
                 {
-                    _logger.LogInformation("First VideoToolbox H.264 packet sent ({Bytes} bytes, keyFrame={IsKey}).", h264Data.Length, isKeyFrame);
+                    h264Data = packet;
+                    isKeyFrame = _lastH264IsKeyFrame;
+                    _lastH264Packet = null;
+                    if (++_h264PacketsSent == 1)
+                    {
+                        _logger.LogInformation("First VideoToolbox H.264 packet sent ({Bytes} bytes, keyFrame={IsKey}).", h264Data.Length, isKeyFrame);
+                    }
+                    return true;
                 }
-                return true;
             }
         }
 

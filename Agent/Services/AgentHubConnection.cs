@@ -920,9 +920,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                         "  $.NSGraphicsContext.restoreGraphicsState;" +
                         $"  var pngData = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({{}}));" +
                         $"  if (pngData) {{ pngData.writeToFileAtomically('{tmpSquirclePng}', true); }}" +
-                        "  var out = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size));" +
-                        "  out.addRepresentation(rep);" +
-                        $"  if ($.NSFileManager.defaultManager.fileExistsAtPath('{agentApp}')) {{ $.NSWorkspace.sharedWorkspace.setIconForFileOptions(out, '{agentApp}', 0); }}" +
+                        $"  var outImg = $.NSImage.alloc.initWithContentsOfFile('{tmpSquirclePng}');" +
+                        $"  if (outImg && $.NSFileManager.defaultManager.fileExistsAtPath('{agentApp}')) {{" +
+                        $"    var ok = $.NSWorkspace.sharedWorkspace.setIconForFileOptions(outImg, '{agentApp}', 0);" +
+                        "    if (!ok) { throw new Error('setIconForFileOptions returned false'); }" +
+                        "  }" +
                         "}";
                     using var jxa = Process.Start(new ProcessStartInfo
                     {
@@ -940,10 +942,14 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                         if (jxa.ExitCode == 0 && File.Exists(tmpSquirclePng))
                         {
                             icnsSourcePng = tmpSquirclePng;
+                            if (Directory.Exists(agentApp))
+                            {
+                                await RefreshMacOsBundleIconAsync(agentApp);
+                            }
                         }
                         else if (jxa.ExitCode != 0)
                         {
-                            _logger.LogWarning("Failed to render macOS branding squircle icon (exit {ExitCode}): {Error}", jxa.ExitCode, jxaErr);
+                            _logger.LogWarning("Failed to render or apply macOS branding squircle icon (exit {ExitCode}): {Error}", jxa.ExitCode, jxaErr);
                         }
                     }
 

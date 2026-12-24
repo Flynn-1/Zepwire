@@ -460,6 +460,12 @@ public class ViewerHub : Hub<IViewerHubClient>
 
     private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> ActiveTerminalSessions = new();
 
+    public static bool IsAuthorizedTerminalViewer(string deviceId, string viewerConnectionId) =>
+        !string.IsNullOrWhiteSpace(deviceId) &&
+        !string.IsNullOrWhiteSpace(viewerConnectionId) &&
+        ActiveTerminalSessions.TryGetValue(viewerConnectionId, out var sessions) &&
+        sessions.Values.Any(d => string.Equals(d, deviceId, StringComparison.Ordinal));
+
     public async Task StartInteractiveTerminal(string deviceId, string shellMode)
     {
         using var tenantScope = BeginTenantScope(await ResolveTenantAsync());

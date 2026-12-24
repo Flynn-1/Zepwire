@@ -1470,19 +1470,25 @@ public class AgentHub : Hub<IAgentHubClient>
 
     public async Task TerminalDataReceived(string sessionId, string viewerConnectionId, string base64Data)
     {
-        if (!EnsureAuthenticatedDevice() || !IsAuthorizedViewerConnection(viewerConnectionId)) return;
+        if (!EnsureAuthenticatedDevice() ||
+            (!IsAuthorizedViewerConnection(viewerConnectionId) &&
+             !ViewerHub.IsAuthorizedTerminalViewer(Device!.ID, viewerConnectionId))) return;
         await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalDataReceived", base64Data);
     }
 
     public async Task TerminalSessionEnded(string sessionId, string viewerConnectionId)
     {
-        if (!EnsureAuthenticatedDevice() || !IsAuthorizedViewerConnection(viewerConnectionId)) return;
+        if (!EnsureAuthenticatedDevice() ||
+            (!IsAuthorizedViewerConnection(viewerConnectionId) &&
+             !ViewerHub.IsAuthorizedTerminalViewer(Device!.ID, viewerConnectionId))) return;
         await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalSessionEnded");
     }
 
     public async Task TerminalOutputForConnection(string viewerConnectionId, string text, string className)
     {
-        if (!EnsureAuthenticatedDevice() || !IsAuthorizedViewerConnection(viewerConnectionId)) return;
+        if (!EnsureAuthenticatedDevice() ||
+            (!IsAuthorizedViewerConnection(viewerConnectionId) &&
+             !ViewerHub.IsAuthorizedTerminalViewer(Device!.ID, viewerConnectionId))) return;
         try
         {
             await _viewerHubContext.Clients.Client(viewerConnectionId).SendAsync("TerminalOutput", text, className);

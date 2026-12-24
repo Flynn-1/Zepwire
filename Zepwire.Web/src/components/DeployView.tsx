@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { AdminUser } from '../types';
 import { api } from '../lib/api';
+import CustomSelect from './CustomSelect';
 import { Button, Badge } from './ui';
 import {
   Clipboard,
@@ -259,20 +260,17 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
           {enrollmentTokens.some((t) => t.canReveal) && (
             <div className="flex items-center gap-2">
               <label className="text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap">Enrollment Token</label>
-              <select
+              <CustomSelect
                 value={selectedTokenId}
-                onChange={(e) => handleSelectTokenForCommands(e.target.value)}
-                className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--input-focus-ring)]"
-              >
-                <option value="">None (Standard)</option>
-                {enrollmentTokens
-                  .filter((t) => t.canReveal)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label} ({t.tokenPrefix}...)
-                    </option>
-                  ))}
-              </select>
+                onChange={(val) => handleSelectTokenForCommands(val)}
+                className="min-w-[210px]"
+                options={[
+                  { value: '', label: 'None (Standard)' },
+                  ...enrollmentTokens
+                    .filter((t) => t.canReveal)
+                    .map((t) => ({ value: t.id, label: `${t.label} (${t.tokenPrefix}...)` })),
+                ]}
+              />
             </div>
           )}
         </div>

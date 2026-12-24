@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, Check, X, ShieldCheck, History, Clock, CheckCircle2, XCircle, Sparkles, ArrowUp, ArrowDown } from 'lucide-react';
 import { api } from '../lib/api';
+import CustomSelect from './CustomSelect';
 
 interface AppSummary {
   id: string;
@@ -361,17 +362,18 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
         </div>
         <div className="flex items-center gap-2">
           <label className="text-xs text-[var(--text-muted)]">Auto-rotate:</label>
-          <select
-            value={autoRotateSeconds}
-            onChange={(e) => { setSavedMsg(null); setAutoRotateSeconds(Number(e.target.value)); }}
-            className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2 py-1 text-xs text-[var(--text-primary)] outline-none"
-          >
-            <option value={0}>Off</option>
-            <option value={4}>Every 4s</option>
-            <option value={6}>Every 6s</option>
-            <option value={8}>Every 8s</option>
-            <option value={12}>Every 12s</option>
-          </select>
+          <CustomSelect
+            value={String(autoRotateSeconds)}
+            onChange={(val) => { setSavedMsg(null); setAutoRotateSeconds(Number(val)); }}
+            className="w-[125px]"
+            options={[
+              { value: '0', label: 'Off' },
+              { value: '4', label: 'Every 4s' },
+              { value: '6', label: 'Every 6s' },
+              { value: '8', label: 'Every 8s' },
+              { value: '12', label: 'Every 12s' },
+            ]}
+          />
           <button
             type="button"
             onClick={handleSave}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, RefreshCw, Plus, Check, ShieldCheck, ExternalLink, Package } from 'lucide-react';
 import { api } from '../lib/api';
+import CustomSelect from './CustomSelect';
 
 interface TemplateItem {
   id: string;
@@ -175,17 +176,15 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
             ))}
           </div>
           {deviceGroups.length > 0 && (
-            <select
+            <CustomSelect
               value={targetGroupId}
-              onChange={(e) => setTargetGroupId(e.target.value)}
-              className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none"
-              title="Target device group when publishing"
-            >
-              <option value="">Publish to: All Devices</option>
-              {deviceGroups.map(g => (
-                <option key={g.id} value={g.id}>Group: {g.name}</option>
-              ))}
-            </select>
+              onChange={(val) => setTargetGroupId(val)}
+              className="w-[190px]"
+              options={[
+                { value: '', label: 'Publish to: All Devices' },
+                ...deviceGroups.map(g => ({ value: g.id, label: `Group: ${g.name}` })),
+              ]}
+            />
           )}
         </div>
 

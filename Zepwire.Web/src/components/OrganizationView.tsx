@@ -7,6 +7,7 @@
 import { PageSkeleton, getSavedSubTab, saveSubTab } from './PageSkeleton';
 import { useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import CustomSelect from './CustomSelect';
 import { AdminUser } from '../types';
 import { Briefcase, Users, Link as LinkIcon, Save, Plus, Shield, Globe, X, Check, Search, Trash2, KeyRound, Building, LayoutDashboard, ExternalLink, AlertTriangle, AlertCircle, Loader2, CheckCircle2, RefreshCw, Paintbrush, Key } from 'lucide-react';
 import { usePermission } from '../hooks/usePermission';
@@ -1097,16 +1098,17 @@ export default function OrganizationView({
                         Expired encrypted recordings are automatically purged by daily cleanup.
                       </span>
                     </div>
-                    <select
-                      value={orgConfig.recordingRetentionDays || 60}
-                      onChange={(e) => handleRetentionDaysChange(parseInt(e.target.value) || 60)}
-                      className="text-xs rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-[var(--ring)] cursor-pointer font-medium shrink-0"
-                    >
-                      <option value={30}>30 Days</option>
-                      <option value={60}>60 Days (Default)</option>
-                      <option value={90}>90 Days</option>
-                      <option value={180}>180 Days</option>
-                    </select>
+                    <CustomSelect
+                      value={String(orgConfig.recordingRetentionDays || 60)}
+                      onChange={(val) => handleRetentionDaysChange(parseInt(val) || 60)}
+                      className="w-[155px] shrink-0"
+                      options={[
+                        { value: '30', label: '30 Days' },
+                        { value: '60', label: '60 Days (Default)' },
+                        { value: '90', label: '90 Days' },
+                        { value: '180', label: '180 Days' },
+                      ]}
+                    />
                   </div>
                 )}
               </div>

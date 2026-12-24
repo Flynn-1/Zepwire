@@ -12,6 +12,7 @@ import React, { useState, useEffect } from 'react';
 import { Key, Plus, Trash2, Edit2, Copy, HelpCircle, Check, X, ShieldAlert } from 'lucide-react';
 import { AdminUser } from '../types';
 import { api } from '../lib/api';
+import CustomSelect from './CustomSelect';
 import { usePermissionProps } from '../hooks/usePermission';
 import { PERMISSIONS, isOrganizationAdmin } from '../lib/permissions';
 import { Button, Input, Modal, Card } from './ui';
@@ -265,34 +266,36 @@ export default function ApiKeysView({
               <label className="block text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase">
                 Permission Scope
               </label>
-              <select
-                value={newKeyScope}
+              <CustomSelect
+                value={String(newKeyScope)}
                 disabled={!canCreateKey}
-                onChange={(e) => setNewKeyScope(Number(e.target.value))}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-              >
-                <option value={1}>Devices (Read-only)</option>
-                <option value={3}>Devices (Read &amp; Write)</option>
-                <option value={5}>Devices &amp; Scripts (Read)</option>
-                <option value={15}>Devices &amp; Scripts (Execute)</option>
-                <option value={-1}>Full Access (Admin)</option>
-              </select>
+                onChange={(val) => setNewKeyScope(Number(val))}
+                className="w-full"
+                options={[
+                  { value: '1', label: 'Devices (Read-only)' },
+                  { value: '3', label: 'Devices (Read & Write)' },
+                  { value: '5', label: 'Devices & Scripts (Read)' },
+                  { value: '15', label: 'Devices & Scripts (Execute)' },
+                  { value: '-1', label: 'Full Access (Admin)' },
+                ]}
+              />
             </div>
             <div className="space-y-1.5">
               <label className="block text-[10px] font-bold font-mono text-[var(--text-muted)] uppercase">
                 Expiration
               </label>
-              <select
+              <CustomSelect
                 value={newKeyExpiryDays}
                 disabled={!canCreateKey}
-                onChange={(e) => setNewKeyExpiryDays(e.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-              >
-                <option value="30">30 days</option>
-                <option value="90">90 days</option>
-                <option value="365">1 year</option>
-                <option value="0">Never expires</option>
-              </select>
+                onChange={(val) => setNewKeyExpiryDays(val)}
+                className="w-full"
+                options={[
+                  { value: '30', label: '30 days' },
+                  { value: '90', label: '90 days' },
+                  { value: '365', label: '1 year' },
+                  { value: '0', label: 'Never expires' },
+                ]}
+              />
             </div>
             <Button
               type="submit"

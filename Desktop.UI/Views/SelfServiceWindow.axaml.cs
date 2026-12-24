@@ -1728,6 +1728,8 @@ public class AppModelItem : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanUpdate));
             OnPropertyChanged(nameof(IsInstalling));
             OnPropertyChanged(nameof(IsInstalled));
+            OnPropertyChanged(nameof(IsFailed));
+            OnPropertyChanged(nameof(ShowAvailableBadge));
             OnPropertyChanged(nameof(ShowInstallButton));
             OnPropertyChanged(nameof(ShowOpenButton));
             OnPropertyChanged(nameof(ActionText));
@@ -1758,7 +1760,14 @@ public class AppModelItem : INotifyPropertyChanged
 
     public bool IsDownloading
     {
-        get => _isDownloading || StatusText.Contains("Deploying", StringComparison.OrdinalIgnoreCase) || StatusText.Contains("Installing", StringComparison.OrdinalIgnoreCase) || StatusText.Contains("Connecting", StringComparison.OrdinalIgnoreCase);
+        get => _isDownloading ||
+               StatusText.Contains("Deploying", StringComparison.OrdinalIgnoreCase) ||
+               StatusText.Contains("Downloading", StringComparison.OrdinalIgnoreCase) ||
+               StatusText.Contains("Verifying", StringComparison.OrdinalIgnoreCase) ||
+               StatusText.Contains("Queued", StringComparison.OrdinalIgnoreCase) ||
+               StatusText.Contains("Installing", StringComparison.OrdinalIgnoreCase) ||
+               StatusText.Contains("Uninstalling", StringComparison.OrdinalIgnoreCase) ||
+               StatusText.Contains("Connecting", StringComparison.OrdinalIgnoreCase);
         set 
         { 
             _isDownloading = value; 
@@ -1766,20 +1775,24 @@ public class AppModelItem : INotifyPropertyChanged
             OnPropertyChanged(nameof(ButtonText)); 
             OnPropertyChanged(nameof(IsInstalling));
             OnPropertyChanged(nameof(IsInstalled));
+            OnPropertyChanged(nameof(IsFailed));
+            OnPropertyChanged(nameof(ShowAvailableBadge));
             OnPropertyChanged(nameof(ShowInstallButton));
             OnPropertyChanged(nameof(ShowOpenButton));
         }
     }
 
     public bool IsInstalling => IsDownloading;
+    public bool IsFailed => StatusText.StartsWith("Failed", StringComparison.OrdinalIgnoreCase) && !IsInstalling;
     public int InstallProgress => (int)Progress;
     public string InstallProgressText => $"{InstallProgress}%";
     public bool IsInstalled => (StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase) || StatusText.Equals("Active", StringComparison.OrdinalIgnoreCase)) && !IsInstalling;
-    public bool ShowInstallButton => !IsInstalled && !IsInstalling;
+    public bool ShowInstallButton => !IsInstalled && !IsInstalling && !IsUpdateAvailable;
+    public bool ShowAvailableBadge => ShowInstallButton && !IsFailed;
     public bool ShowOpenButton => IsInstalled && !IsInstalling;
     public string ActionText => StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase) ? "Update" : "Install";
 
-    public bool CanInstall => StatusText.Equals("Idle", StringComparison.OrdinalIgnoreCase) || StatusText.Equals("Failed", StringComparison.OrdinalIgnoreCase);
+    public bool CanInstall => StatusText.Equals("Idle", StringComparison.OrdinalIgnoreCase) || StatusText.StartsWith("Failed", StringComparison.OrdinalIgnoreCase);
     public bool CanUninstall => StatusText.Equals("Installed", StringComparison.OrdinalIgnoreCase) || StatusText.Equals("Active", StringComparison.OrdinalIgnoreCase) || StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase);
     public bool CanUpdate => StatusText.Equals("Update Available", StringComparison.OrdinalIgnoreCase);
     public bool IsUpdateAvailable => CanUpdate;
@@ -2118,14 +2131,16 @@ public class AppModelItem : INotifyPropertyChanged
             var ipcInstallRes = await SelfServiceWindow.SendSelfServiceIpcAsync(new
             {
                 Action = "install",
+                AppId = _appId,
                 AppName = _name
             });
 
             if (ipcInstallRes.Ok)
             {
-                StatusText = "Deploying...";
+                StatusText = "Queued...";
                 int noProgressUpdates = 0;
-                while (noProgressUpdates < 120) // Timeout after 2 minutes of no progress API
+                bool completed = false;
+                while (noProgressUpdates < 180)
                 {
                     await Task.Delay(1000);
                     try
@@ -2137,22 +2152,53 @@ public class AppModelItem : INotifyPropertyChanged
                         });
                         if (progressIpc.Ok && !string.IsNullOrWhiteSpace(progressIpc.Body))
                         {
-                            var progressContent = progressIpc.Body;
-                            using var doc = System.Text.Json.JsonDocument.Parse(progressContent);
-                            if (doc.RootElement.TryGetProperty("progress", out var pElement) || doc.RootElement.TryGetProperty("Progress", out pElement))
+                            using var doc = System.Text.Json.JsonDocument.Parse(progressIpc.Body);
+                            var root = doc.RootElement;
+                            var state = root.TryGetProperty("state", out var stEl) || root.TryGetProperty("State", out stEl)
+                                ? (stEl.GetString() ?? string.Empty).ToLowerInvariant()
+                                : string.Empty;
+                            var p = root.TryGetProperty("progress", out var pEl) || root.TryGetProperty("Progress", out pEl)
+                                ? pEl.GetInt32()
+                                : (int)Progress;
+                            var err = root.TryGetProperty("error", out var errEl) || root.TryGetProperty("Error", out errEl)
+                                ? errEl.GetString()
+                                : null;
+
+                            Progress = p;
+                            noProgressUpdates = 0;
+
+                            if (state == "queued")
                             {
-                                var p = pElement.GetInt32();
-                                Progress = p;
-                                StatusText = $"Deploying... {p}%";
-                                noProgressUpdates = 0; // reset timeout on successful poll
-                                if (p == 100)
-                                {
-                                    StatusText = "Installing...";
-                                    await Task.Delay(3000);
-                                    StatusText = "Installed";
-                                    IsEnabled = false;
-                                    break;
-                                }
+                                StatusText = "Queued...";
+                            }
+                            else if (state == "downloading")
+                            {
+                                StatusText = p > 0 ? $"Downloading... {p}%" : "Downloading...";
+                            }
+                            else if (state == "verifying")
+                            {
+                                StatusText = "Verifying...";
+                            }
+                            else if (state == "installing")
+                            {
+                                StatusText = "Installing...";
+                            }
+                            else if (state == "installed")
+                            {
+                                StatusText = "Installed";
+                                IsEnabled = false;
+                                completed = true;
+                                Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Installation Complete", $"{_name} has been successfully installed.");
+                                break;
+                            }
+                            else if (state == "failed")
+                            {
+                                var reason = string.IsNullOrWhiteSpace(err) ? "Installation failed." : err;
+                                StatusText = $"Failed: {reason}";
+                                IsEnabled = true;
+                                completed = true;
+                                Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Installation Failed", $"{_name}: {reason}");
+                                break;
                             }
                         }
                         else
@@ -2166,16 +2212,17 @@ public class AppModelItem : INotifyPropertyChanged
                     }
                 }
 
-                if (StatusText != "Installed")
+                if (!completed)
                 {
-                    StatusText = "Installed";
-                    IsEnabled = false;
+                    StatusText = "Failed: Timed out waiting for agent status.";
+                    IsEnabled = true;
+                    Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Installation Failed", $"{_name}: Timed out waiting for agent.");
                 }
-                Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Installation Complete", $"{_name} has been successfully installed.");
             }
             else
             {
-                StatusText = $"Failed: {ipcInstallRes.StatusCode}";
+                var errMsg = string.IsNullOrWhiteSpace(ipcInstallRes.Error) ? $"{ipcInstallRes.StatusCode}" : ipcInstallRes.Error;
+                StatusText = $"Failed: {errMsg}";
                 IsEnabled = true;
             }
             IsDownloading = false;
@@ -2213,15 +2260,7 @@ public class AppModelItem : INotifyPropertyChanged
                 return;
             }
 
-            // Re-query if uninstall path is missing
-            if (string.IsNullOrEmpty(_uninstallPath))
-            {
-            }
-
-            string targetPath = _uninstallPath.Trim();
-            string targetArgs = _uninstallArguments;
-
-            if (string.IsNullOrEmpty(targetPath))
+            if (!OperatingSystem.IsMacOS() && string.IsNullOrWhiteSpace(_uninstallPath))
             {
                 StatusText = "Failed: Uninstall path not found";
                 IsEnabled = true;
@@ -2229,84 +2268,84 @@ public class AppModelItem : INotifyPropertyChanged
                 return;
             }
 
-            // Parse arguments out of the executable path if they are combined in the registry UninstallString
-            if (targetPath.StartsWith("\""))
-            {
-                var nextQuote = targetPath.IndexOf("\"", 1);
-                if (nextQuote > 0)
-                {
-                    if (string.IsNullOrEmpty(targetArgs))
-                    {
-                        targetArgs = targetPath.Substring(nextQuote + 1).Trim();
-                    }
-                    targetPath = targetPath.Substring(1, nextQuote - 1).Trim();
-                }
-            }
-            else
-            {
-                // Check if it's not a quoted path but contains spaces
-                var firstSpace = targetPath.IndexOf(" ");
-                if (firstSpace > 0 && !targetPath.Contains("Program Files", StringComparison.OrdinalIgnoreCase)) // basic guard against unquoted program files paths
-                {
-                    if (string.IsNullOrEmpty(targetArgs))
-                    {
-                        targetArgs = targetPath.Substring(firstSpace + 1).Trim();
-                    }
-                    targetPath = targetPath.Substring(0, firstSpace).Trim();
-                }
-            }
-
-            // Handle MsiExec uninstallations
-            if (targetPath.Contains("msiexec.exe", StringComparison.OrdinalIgnoreCase) || targetPath.Contains("msiexec", StringComparison.OrdinalIgnoreCase))
-            {
-                targetPath = "msiexec.exe";
-                // If targetArgs contains '/I', convert it to '/X' for silent uninstallation
-                if (!string.IsNullOrEmpty(targetArgs))
-                {
-                    if (targetArgs.Contains("/I", StringComparison.OrdinalIgnoreCase))
-                    {
-                        targetArgs = targetArgs.Replace("/I", "/X", StringComparison.OrdinalIgnoreCase);
-                    }
-                    if (!targetArgs.Contains("/quiet", StringComparison.OrdinalIgnoreCase))
-                    {
-                        targetArgs += " /quiet /norestart";
-                    }
-                }
-            }
-            else
-            {
-                // Append silent arguments if none were provided for non-MSI uninstallers
-                if (string.IsNullOrEmpty(targetArgs))
-                {
-                    if (targetPath.Contains("helper.exe", StringComparison.OrdinalIgnoreCase) || 
-                        targetPath.Contains("uninstall.exe", StringComparison.OrdinalIgnoreCase) || 
-                        targetPath.Contains("uninst.exe", StringComparison.OrdinalIgnoreCase))
-                    {
-                        targetArgs = "/S";
-                    }
-                    else if (targetPath.Contains("unins000.exe", StringComparison.OrdinalIgnoreCase) || 
-                             targetPath.Contains("unins001.exe", StringComparison.OrdinalIgnoreCase))
-                    {
-                        targetArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
-                    }
-                }
-            }
-
             var ipcUninstallRes = await SelfServiceWindow.SendSelfServiceIpcAsync(new
             {
                 Action = "uninstall",
+                AppId = _appId,
                 AppName = _name
             });
 
             if (ipcUninstallRes.Ok)
             {
-                await Task.Delay(2000);
-                StatusText = "Idle";
-                IsEnabled = true;
+                int noProgressUpdates = 0;
+                bool completed = false;
+                while (noProgressUpdates < 120)
+                {
+                    await Task.Delay(1000);
+                    try
+                    {
+                        var progressIpc = await SelfServiceWindow.SendSelfServiceIpcAsync(new
+                        {
+                            Action = "progress",
+                            AppName = _name
+                        });
+                        if (progressIpc.Ok && !string.IsNullOrWhiteSpace(progressIpc.Body))
+                        {
+                            using var doc = System.Text.Json.JsonDocument.Parse(progressIpc.Body);
+                            var root = doc.RootElement;
+                            var state = root.TryGetProperty("state", out var stEl) || root.TryGetProperty("State", out stEl)
+                                ? (stEl.GetString() ?? string.Empty).ToLowerInvariant()
+                                : string.Empty;
+                            var err = root.TryGetProperty("error", out var errEl) || root.TryGetProperty("Error", out errEl)
+                                ? errEl.GetString()
+                                : null;
+
+                            noProgressUpdates = 0;
+                            if (state == "uninstalling")
+                            {
+                                StatusText = "Uninstalling...";
+                            }
+                            else if (state == "uninstalled")
+                            {
+                                StatusText = "Idle";
+                                Progress = 0;
+                                IsEnabled = true;
+                                completed = true;
+                                Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Uninstall Complete", $"{_name} has been removed.");
+                                break;
+                            }
+                            else if (state == "failed")
+                            {
+                                var reason = string.IsNullOrWhiteSpace(err) ? "Uninstall failed." : err;
+                                StatusText = $"Failed: {reason}";
+                                IsEnabled = true;
+                                completed = true;
+                                Zepwire.Desktop.UI.App.ShowNotificationAction?.Invoke("Uninstall Failed", $"{_name}: {reason}");
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            noProgressUpdates++;
+                        }
+                    }
+                    catch
+                    {
+                        noProgressUpdates++;
+                    }
+                }
+
+                if (!completed)
+                {
+                    StatusText = "Failed: Timed out waiting for uninstall.";
+                    IsEnabled = true;
+                }
             }
             else
             {
-                StatusText = $"Failed: {ipcUninstallRes.StatusCode}";
+                var errMsg = string.IsNullOrWhiteSpace(ipcUninstallRes.Error) ? $"{ipcUninstallRes.StatusCode}" : ipcUninstallRes.Error;
+                StatusText = $"Failed: {errMsg}";
+                IsEnabled = true;
             }
         }
         catch (Exception ex)

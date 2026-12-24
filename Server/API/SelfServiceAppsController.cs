@@ -12,6 +12,8 @@ using Zepwire.Shared.Entities;
 using Zepwire.Shared.Interfaces;
 using Zepwire.Server.Extensions;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Caching.Distributed;
+using System.Text.Json;
 
 namespace Zepwire.Server.API;
 
@@ -52,6 +54,7 @@ public class SelfServiceAppsController : ControllerBase
     private readonly IWebHostEnvironment _env;
     private readonly IAuthService _authService;
     private readonly IDataService _dataService;
+    private readonly IDistributedCache _distributedCache;
 
     public SelfServiceAppsController(
         IAppDbFactory appDbFactory,
@@ -60,7 +63,8 @@ public class SelfServiceAppsController : ControllerBase
         IAgentHubSessionCache agentSessionCache,
         IWebHostEnvironment env,
         IAuthService authService,
-        IDataService dataService)
+        IDataService dataService,
+        IDistributedCache distributedCache)
     {
         _appDbFactory = appDbFactory;
         _logger = logger;
@@ -69,6 +73,7 @@ public class SelfServiceAppsController : ControllerBase
         _env = env;
         _authService = authService;
         _dataService = dataService;
+        _distributedCache = distributedCache;
     }
 
     private bool VerifyDeviceTokenHeader(Device device)
@@ -401,9 +406,19 @@ public class SelfServiceAppsController : ControllerBase
             }
         }
 
-        if (AgentHub.AppProgressCache.TryGetValue($"{deviceId}_{appName}", out int progress))
+        var raw = await _distributedCache.GetStringAsync($"app_progress_{deviceId}_{appName}");
+        if (!string.IsNullOrWhiteSpace(raw))
         {
-            return Ok(new { Progress = progress });
+            if (int.TryParse(raw, out var legacyProgress))
+            {
+                return Ok(new
+                {
+                    state = legacyProgress >= 100 ? "installing" : "downloading",
+                    progress = legacyProgress,
+                    error = (string?)null
+                });
+            }
+            return Content(raw, "application/json");
         }
         return NotFound(new { Message = "Progress not found" });
     }
@@ -495,6 +510,18 @@ public class SelfServiceAppsController : ControllerBase
                 url = $"{baseUrl}{url}";
             }
 
+            var queuedPayload = JsonSerializer.Serialize(new
+            {
+                state = "queued",
+                progress = 0,
+                error = (string?)null,
+                updatedAt = DateTimeOffset.UtcNow
+            });
+            await _distributedCache.SetStringAsync($"app_progress_{request.DeviceId}_{app.Name}", queuedPayload, new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1)
+            });
+
             // STRICT SECURITY GUARANTEE: Deploy strictly verified catalog values (app.Name, url, app.SHA256Hash)
             await _hubContext.Clients.Client(connectionId).InstallSelfServiceApp(app.Name, url, app.SHA256Hash);
             return Ok(new { Message = "Installation command sent to agent." });
@@ -562,16 +589,31 @@ public class SelfServiceAppsController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, "Application is not authorized for this device organization.");
         }
 
-        if (string.IsNullOrWhiteSpace(app.UninstallPath))
+        var isMacDevice = !string.IsNullOrWhiteSpace(device.Platform) &&
+                          (device.Platform.Contains("mac", StringComparison.OrdinalIgnoreCase) ||
+                           device.Platform.Contains("darwin", StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrWhiteSpace(app.UninstallPath) && !isMacDevice)
         {
             return BadRequest("Application does not define an uninstallation path.");
         }
 
         if (_agentSessionCache.TryGetConnectionId(request.DeviceId, out var connectionId))
         {
+            var uninstallPayload = JsonSerializer.Serialize(new
+            {
+                state = "uninstalling",
+                progress = 0,
+                error = (string?)null,
+                updatedAt = DateTimeOffset.UtcNow
+            });
+            await _distributedCache.SetStringAsync($"app_progress_{request.DeviceId}_{app.Name}", uninstallPayload, new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1)
+            });
+
             await _hubContext.Clients.Client(connectionId).UninstallSelfServiceApp(
                 app.Name, 
-                app.UninstallPath, 
+                app.UninstallPath ?? string.Empty, 
                 app.UninstallArguments ?? string.Empty);
             return Ok(new { Message = "Uninstallation command sent to agent." });
         }

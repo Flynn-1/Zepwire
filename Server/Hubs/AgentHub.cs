@@ -1295,7 +1295,21 @@ public class AgentHub : Hub<IAgentHubClient>
     public async Task SelfServiceAppProgress(string appName, int progress)
     {
         if (Device is null) return;
-        await _distributedCache.SetStringAsync($"app_progress_{Device.ID}_{appName}", progress.ToString(), new Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions
+        var state = progress >= 100 ? "installing" : "downloading";
+        await SelfServiceAppStatus(appName, state, progress, null);
+    }
+
+    public async Task SelfServiceAppStatus(string appName, string state, int progress, string? error = null)
+    {
+        if (Device is null) return;
+        var payload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            state,
+            progress,
+            error,
+            updatedAt = DateTimeOffset.UtcNow
+        });
+        await _distributedCache.SetStringAsync($"app_progress_{Device.ID}_{appName}", payload, new Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1)
         });

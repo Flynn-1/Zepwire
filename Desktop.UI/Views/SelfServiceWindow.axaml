@@ -396,34 +396,44 @@
                             </Border>
                             <!-- In Progress Pill -->
                             <Border Background="{DynamicResource MacStatusAvailableBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsInstalling}">
-                              <TextBlock Text="{Binding InstallProgressText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusAvailableFgBrush}"/>
+                              <TextBlock Text="{Binding StatusText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacStatusAvailableFgBrush}"/>
+                            </Border>
+                            <!-- Failed Pill -->
+                            <Border Background="#3B1D1E" CornerRadius="10" Padding="8, 3" IsVisible="{Binding IsFailed}" ToolTip.Tip="{Binding StatusText}">
+                              <TextBlock Text="Failed" FontSize="10" FontWeight="SemiBold" Foreground="#FF6961"/>
                             </Border>
                             <!-- Available Pill -->
-                            <Border Background="{DynamicResource MacSearchBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding ShowInstallButton}">
+                            <Border Background="{DynamicResource MacSearchBgBrush}" CornerRadius="10" Padding="8, 3" IsVisible="{Binding ShowAvailableBadge}">
                               <TextBlock Text="Available" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
                             </Border>
                           </StackPanel>
 
                           <!-- Col 3: Action Button -->
                           <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="6">
-                            <!-- Case 1: Installed -> OPEN Pill -->
+                            <!-- Case 1: Installed -> OPEN + Uninstall -->
                             <Button Classes="MacPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding IsInstalled}" Padding="14, 5" CornerRadius="6">
                               <TextBlock Text="OPEN" FontSize="11" FontWeight="Bold"/>
                             </Button>
+                            <Button Classes="MacPillBtn" Command="{Binding UninstallCommand}" IsVisible="{Binding IsInstalled}" Padding="10, 5" CornerRadius="6" ToolTip.Tip="Uninstall application">
+                              <TextBlock Text="Uninstall" FontSize="11" FontWeight="SemiBold" Foreground="#FF6961"/>
+                            </Button>
 
-                            <!-- Case 2: Update Available -> UPDATE Pill -->
+                            <!-- Case 2: Update Available -> UPDATE + Uninstall -->
                             <Button Classes="MacAccentPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding IsUpdateAvailable}" Padding="14, 5" CornerRadius="6">
                               <TextBlock Text="UPDATE" FontSize="11" FontWeight="Bold"/>
                             </Button>
+                            <Button Classes="MacPillBtn" Command="{Binding UninstallCommand}" IsVisible="{Binding IsUpdateAvailable}" Padding="10, 5" CornerRadius="6" ToolTip.Tip="Uninstall application">
+                              <TextBlock Text="Uninstall" FontSize="11" FontWeight="SemiBold" Foreground="#FF6961"/>
+                            </Button>
 
-                            <!-- Case 3: Available -> GET Pill -->
+                            <!-- Case 3: Available / Failed -> GET Pill -->
                             <Button Classes="MacAccentPillBtn" Command="{Binding InstallCommand}" IsVisible="{Binding ShowInstallButton}" Padding="14, 5" CornerRadius="6">
                               <TextBlock Text="GET" FontSize="11" FontWeight="Bold"/>
                             </Button>
 
-                            <!-- Case 4: Downloading / Installing -->
+                            <!-- Case 4: Live In-Progress Status -->
                             <Border Background="{DynamicResource MacSearchBorderBrush}" CornerRadius="12" Padding="10, 4" IsVisible="{Binding IsInstalling}">
-                              <TextBlock Text="Installing..." FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
+                              <TextBlock Text="{Binding StatusText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MacSecondaryTextBrush}"/>
                             </Border>
                           </StackPanel>
 

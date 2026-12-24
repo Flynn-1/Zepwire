@@ -955,7 +955,9 @@ app.Use(async (context, next) =>
                     ((context.Request.Headers.TryGetValue(Zepwire.Shared.AppConstants.ApiKeyHeaderName, out var apiKeyVal) &&
                       !string.IsNullOrWhiteSpace(apiKeyVal)) ||
                      (context.Request.Headers.TryGetValue(Zepwire.Shared.AppConstants.ExpiringTokenHeaderName, out var expVal) &&
-                      !string.IsNullOrWhiteSpace(expVal)));
+                      !string.IsNullOrWhiteSpace(expVal)) ||
+                     (context.Request.Headers.TryGetValue(Zepwire.Shared.AppConstants.DeviceVerificationTokenHeaderName, out var devTokVal) &&
+                      !string.IsNullOrWhiteSpace(devTokVal)));
 
                 if (!hasNonCookieToken)
                 {

@@ -1564,6 +1564,18 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         return dir;
     }
 
+    private async Task SendSelfServiceStatusAsync(string appName, string state, int progress, string? error = null)
+    {
+        try
+        {
+            if (_hubConnection != null)
+            {
+                await _hubConnection.SendAsync("SelfServiceAppStatus", appName, state, progress, error);
+            }
+        }
+        catch { }
+    }
+
     public async Task InstallSelfServiceApp(string appName, string downloadUrl, string? expectedHash = null)
     {
         if (!_isServerVerified)
@@ -1578,7 +1590,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             if (!PeerToPeerCacheService.IsValidSha256Hex(expectedHash))
             {
                 _logger.LogError("Refusing to install self-service app {appName}: missing or invalid SHA-256 expectedHash.", appName);
-                try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 0); } catch { }
+                await SendSelfServiceStatusAsync(appName, "failed", 0, "Missing or invalid SHA-256 hash.");
                 return;
             }
 
@@ -1594,6 +1606,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             )
             {
                 _logger.LogError("Refusing to download payload for {appName}: URL must be valid HTTPS.", appName);
+                await SendSelfServiceStatusAsync(appName, "failed", 0, "Download URL must be valid HTTPS.");
                 return;
             }
 
@@ -1648,7 +1661,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                                 if (progress >= lastReportedProgress + 5 || progress == 100)
                                 {
                                     lastReportedProgress = progress;
-                                    try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, progress); } catch { }
+                                    await SendSelfServiceStatusAsync(appName, "downloading", progress);
                                 }
                             }
                         }
@@ -1658,10 +1671,11 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             else
             {
                 _logger.LogInformation("P2P cache hit. Downloaded {appName} via peer-to-peer cache.", appName);
-                try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 100); } catch { }
+                await SendSelfServiceStatusAsync(appName, "downloading", 100);
             }
 
             _logger.LogInformation("Verifying cryptographic hash of {appName}...", appName);
+            await SendSelfServiceStatusAsync(appName, "verifying", 100);
             using var sha256 = SHA256.Create();
             using var stream = File.OpenRead(tempPath);
             var hash = await sha256.ComputeHashAsync(stream);
@@ -1672,7 +1686,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             {
                 _logger.LogError("Hash mismatch for {appName}. Expected: {expectedHash}, Actual: {hashStr}. Aborting installation.", appName, normalizedExpectedHash, hashStr);
                 File.Delete(tempPath);
-                try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 0); } catch { }
+                await SendSelfServiceStatusAsync(appName, "failed", 0, "SHA-256 checksum mismatch.");
                 return;
             }
             _logger.LogInformation("Hash verification successful.");
@@ -1844,18 +1858,29 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             }
 
             startInfo.CreateNoWindow = true;
+            await SendSelfServiceStatusAsync(appName, "installing", 100);
             using var process = System.Diagnostics.Process.Start(startInfo);
-            if (process != null)
+            if (process == null)
             {
-                await process.WaitForExitAsync();
-                _logger.LogInformation("Installer for {appName} exited with code {exitCode}.", appName, process.ExitCode);
+                await SendSelfServiceStatusAsync(appName, "failed", 0, "Failed to launch installer process.");
+                return;
             }
-            try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 100); } catch { }
+
+            await process.WaitForExitAsync();
+            _logger.LogInformation("Installer for {appName} exited with code {exitCode}.", appName, process.ExitCode);
+            if (process.ExitCode == 0)
+            {
+                await SendSelfServiceStatusAsync(appName, "installed", 100);
+            }
+            else
+            {
+                await SendSelfServiceStatusAsync(appName, "failed", 0, $"Installer exited with code {process.ExitCode}.");
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error while executing elevated self-service installation for {appName}.", appName);
-            try { if (_hubConnection != null) await _hubConnection.SendAsync("SelfServiceAppProgress", appName, 0); } catch { }
+            await SendSelfServiceStatusAsync(appName, "failed", 0, ex.Message);
         }
         finally
         {
@@ -1876,13 +1901,46 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 return;
             }
 
+            await SendSelfServiceStatusAsync(appName, "uninstalling", 0);
+
+            if (OperatingSystem.IsMacOS() && string.IsNullOrWhiteSpace(uninstallPath))
+            {
+                const string appsRoot = "/Applications";
+                var candidates = Directory.GetDirectories(appsRoot, "*.app");
+                var normalizedApp = new string(appName.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                var targetBundle = candidates.FirstOrDefault(dir =>
+                {
+                    var bundleBase = Path.GetFileNameWithoutExtension(dir);
+                    var normalizedBundle = new string(bundleBase.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                    return string.Equals(bundleBase, appName, StringComparison.OrdinalIgnoreCase) ||
+                           (!string.IsNullOrEmpty(normalizedApp) && normalizedBundle == normalizedApp);
+                });
+
+                if (string.IsNullOrEmpty(targetBundle))
+                {
+                    await SendSelfServiceStatusAsync(appName, "failed", 0, $"Could not find {appName}.app in /Applications.");
+                    return;
+                }
+
+                var fullTarget = Path.GetFullPath(targetBundle);
+                if (!fullTarget.StartsWith(appsRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                {
+                    await SendSelfServiceStatusAsync(appName, "failed", 0, "Resolved app path is outside /Applications.");
+                    return;
+                }
+
+                Directory.Delete(fullTarget, recursive: true);
+                _logger.LogInformation("Removed macOS app bundle {TargetBundle} for {AppName}.", fullTarget, appName);
+                await SendSelfServiceStatusAsync(appName, "uninstalled", 100);
+                return;
+            }
+
             _logger.LogInformation("Starting elevated self-service uninstallation of {appName} using {uninstallPath} with args: {arguments}", appName, uninstallPath, arguments);
 
-            // Reject arguments containing shell metacharacters or injection
-            // patterns; only allow simple flags and paths.
             if (!IsSafeUninstallArguments(arguments))
             {
                 _logger.LogWarning("Uninstall rejected for {appName}: arguments contain unsafe shell metacharacters: {arguments}", appName, arguments);
+                await SendSelfServiceStatusAsync(appName, "failed", 0, "Uninstall arguments rejected by security policy.");
                 return;
             }
 
@@ -1916,12 +1974,27 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             }
 
             using var process = System.Diagnostics.Process.Start(startInfo);
-            _logger.LogInformation("Successfully spawned uninstaller process for {appName}.", appName);
-            await Task.CompletedTask;
+            if (process == null)
+            {
+                await SendSelfServiceStatusAsync(appName, "failed", 0, "Failed to launch uninstaller process.");
+                return;
+            }
+
+            await process.WaitForExitAsync();
+            _logger.LogInformation("Uninstaller for {appName} exited with code {exitCode}.", appName, process.ExitCode);
+            if (process.ExitCode == 0)
+            {
+                await SendSelfServiceStatusAsync(appName, "uninstalled", 100);
+            }
+            else
+            {
+                await SendSelfServiceStatusAsync(appName, "failed", 0, $"Uninstaller exited with code {process.ExitCode}.");
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error while executing elevated self-service uninstallation for {appName}.", appName);
+            await SendSelfServiceStatusAsync(appName, "failed", 0, ex.Message);
         }
     }
 

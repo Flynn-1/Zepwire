@@ -1677,6 +1677,24 @@ body:has(.viewer-right-sidebar.open) #screenViewerWrapper {
   font-size: 10px;
   font-weight: 500;
   padding: 1px 6px;
+  margin-left: 0;
+  display: inline-block;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+#captureEngineButton > span,
+#videoCodecButton > span {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .viewer-right-sidebar .session-custom-select {

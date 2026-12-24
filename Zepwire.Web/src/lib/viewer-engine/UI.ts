@@ -427,6 +427,7 @@ export function UpdateMetrics(metricsDto: SessionMetricsDto) {
     const engineLabel = document.getElementById("captureEngineLabel");
     if (engineLabel && engine) {
         engineLabel.textContent = engine;
+        engineLabel.title = engine;
     }
     const codec = metricsDto.VideoCodec || (metricsDto.IsGpuAccelerated ? "H.264" : "JPEG");
     const codecDiv = document.getElementById("videoCodecDiv");
@@ -439,7 +440,9 @@ export function UpdateMetrics(metricsDto: SessionMetricsDto) {
     }
     const codecLabel = document.getElementById("videoCodecLabel");
     if (codecLabel && codec) {
-        codecLabel.textContent = codec.split("·")[0].trim();
+        const shortCodec = codec.split("·")[0].trim();
+        codecLabel.textContent = shortCodec;
+        codecLabel.title = codec;
     }
 }
 

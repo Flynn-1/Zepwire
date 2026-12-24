@@ -353,7 +353,7 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--accent)]" />
-            Featured App Showcase (OTA Vertical Depth Carousel)
+            Featured App Showcase
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
             Customize apps, announcement banners, colors, and background image live — zero reinstall required.

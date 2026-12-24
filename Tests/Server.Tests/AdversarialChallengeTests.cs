@@ -119,7 +119,9 @@ public class AdversarialChallengeTests
             _agentSessionCacheMock.Object,
             _envMock.Object,
             _authServiceMock.Object,
-            _dataService)
+            _dataService,
+            new Mock<Microsoft.Extensions.Caching.Distributed.IDistributedCache>().Object,
+            new Mock<ISelfServiceWorkflowService>().Object)
         {
             ControllerContext = new ControllerContext
             {

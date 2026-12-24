@@ -313,8 +313,9 @@ public class AgentHub : Hub<IAgentHubClient>
                         await _messenger.Send(message, connection.ConnectionId);
                     }
                 }
-                else if (!string.IsNullOrEmpty(device.EnrollmentSecretHash) ||
-                         (device.EnrollmentGraceUntil.HasValue && device.EnrollmentGraceUntil.Value > DateTimeOffset.UtcNow))
+                else if (string.IsNullOrEmpty(device.ServerVerificationToken) &&
+                         (!string.IsNullOrEmpty(device.EnrollmentSecretHash) ||
+                          (device.EnrollmentGraceUntil.HasValue && device.EnrollmentGraceUntil.Value > DateTimeOffset.UtcNow)))
                 {
                 }
                 else

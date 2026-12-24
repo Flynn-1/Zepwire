@@ -239,7 +239,9 @@ public class SecurityHardeningTests
             new Mock<IAgentHubSessionCache>().Object,
             new Mock<IWebHostEnvironment>().Object,
             authMock.Object,
-            _dataService)
+            _dataService,
+            new Mock<IDistributedCache>().Object,
+            new Mock<ISelfServiceWorkflowService>().Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

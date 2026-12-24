@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -63,7 +64,9 @@ public class SelfServiceAppsControllerTests
             _agentSessionCacheMock.Object,
             _envMock.Object,
             _authServiceMock.Object,
-            _dataService)
+            _dataService,
+            new Mock<IDistributedCache>().Object,
+            new Mock<ISelfServiceWorkflowService>().Object)
         {
             ControllerContext = new ControllerContext
             {
@@ -294,7 +297,7 @@ public class SelfServiceAppsControllerTests
             ID = Guid.NewGuid().ToString(),
             Name = "AppWithoutHash",
             OrganizationID = _testData.Org1Id,
-            DownloadUrl = "https://example.com/tool.exe",
+            DownloadUrl = "/Content/SelfServiceInstallers/tool.exe",
             SHA256Hash = null
         };
 

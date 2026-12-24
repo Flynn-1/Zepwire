@@ -319,8 +319,8 @@ public class Tier2_BoundaryAndCornerCasesTests : E2ETestBase
     [TestMethod]
     public async Task T2_InvalidInput_BrandingOversizedIconUpload_ReturnsBadRequest()
     {
-        // Arrange: Create a mock icon file exceeding 1,024,000 bytes (1MB + 1KB)
-        var oversizedBytes = new byte[1_025_000];
+        // Arrange: Create a mock icon file exceeding 5 MB (5 * 1024 * 1024 bytes)
+        var oversizedBytes = new byte[(5 * 1024 * 1024) + 1];
         Array.Copy(ValidPngBytes, oversizedBytes, ValidPngBytes.Length);
         var mockFile = CreateMockFormFile("huge.png", oversizedBytes, "image/png");
 
@@ -333,7 +333,7 @@ public class Tier2_BoundaryAndCornerCasesTests : E2ETestBase
         // Assert: 400 Bad Request with size limit message
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
         var bad = (BadRequestObjectResult)result;
-        Assert.IsTrue(bad.Value?.ToString()?.Contains("1 MB", StringComparison.OrdinalIgnoreCase));
+        Assert.IsTrue(bad.Value?.ToString()?.Contains("5 MB", StringComparison.OrdinalIgnoreCase));
     }
 
     [TestMethod]

@@ -1,5 +1,6 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -35,6 +36,7 @@ public class DevicesControllerTests
             _mockDataService.Object,
             _mockHubContext.Object,
             _mockSessionCache.Object,
+            new Mock<IDataProtectionProvider>().Object,
             _mockLogger.Object)
         {
             ControllerContext = new ControllerContext

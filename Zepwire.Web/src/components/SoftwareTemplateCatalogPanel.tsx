@@ -123,6 +123,11 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
                   {status.totalCount.toLocaleString()} apps
                 </span>
               )}
+              {status && status.totalCount > 0 && (
+                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                  macOS {status.macCount.toLocaleString()} · Win {status.windowsCount.toLocaleString()} · Linux {status.linuxCount.toLocaleString()}
+                </span>
+              )}
             </h3>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
               One-click publish verified apps from Homebrew Cask (macOS), Winget (Windows), and Flathub (Linux).
@@ -221,6 +226,9 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-muted)]">
                           {tpl.platform === 'MacOS' ? 'macOS' : tpl.platform}
+                        </span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--input-bg)] border border-[var(--border)] text-[var(--text-muted)]">
+                          {tpl.architecture === 'All' ? 'Universal' : tpl.architecture}
                         </span>
                         {tpl.version && (
                           <span className="text-[10px] font-mono text-[var(--text-muted)] truncate max-w-[110px]">

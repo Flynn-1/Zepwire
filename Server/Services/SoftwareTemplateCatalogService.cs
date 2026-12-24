@@ -56,7 +56,7 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
 {
     private const string HomebrewCaskUrl = "https://formulae.brew.sh/api/cask.json";
     private const string FlathubPopularUrl = "https://flathub.org/api/v2/collection/popular?page=1&per_page=100";
-    private const string WingetApiUrl = "https://api.winget.run/v2/packages?take=100&sort=updatedAt&order=-1";
+    private const string WingetApiUrl = "https://api.winget.run/v2/packages?take=100";
     private static readonly TimeSpan SyncInterval = TimeSpan.FromHours(24);
 
     private readonly IHttpClientFactory _httpClientFactory;
@@ -323,6 +323,8 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
                 }
             }
 
+            var arch = InferArchitecture(url);
+
             results.Add(new SoftwareTemplateItem
             {
                 Id = $"brew:{token}",
@@ -332,7 +334,7 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
                 Description = desc,
                 Version = version,
                 Platform = "MacOS",
-                Architecture = "All",
+                Architecture = arch,
                 Category = InferCategory(name, desc),
                 DownloadUrl = url,
                 Sha256Hash = sha256,
@@ -440,7 +442,7 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
                 Description = desc,
                 Version = version,
                 Platform = "Windows",
-                Architecture = "All",
+                Architecture = InferArchitecture(id),
                 Category = InferCategory(name, desc),
                 DownloadUrl = $"https://winget.run/pkg/{id}",
                 Homepage = homepage ?? $"https://winget.run/pkg/{id}"
@@ -448,6 +450,20 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
         }
 
         return results;
+    }
+
+    private static string InferArchitecture(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "All";
+        var lower = value.ToLowerInvariant();
+        if (lower.Contains("universal")) return "All";
+        if (lower.Contains("arm64") || lower.Contains("aarch64") || lower.Contains("apple-silicon") || lower.Contains("applesilicon"))
+            return "arm64";
+        if (lower.Contains("x86_64") || lower.Contains("amd64") || lower.Contains("x64") || lower.Contains("intel"))
+            return "x64";
+        if (lower.Contains("i386") || lower.Contains("win32") || lower.Contains("x86"))
+            return "x86";
+        return "All";
     }
 
     private static string InferCategory(string name, string desc)

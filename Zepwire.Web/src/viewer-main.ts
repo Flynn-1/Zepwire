@@ -13,6 +13,7 @@ async function applyViewerBranding() {
                     orgId = parsed?.organizationID || parsed?.organizationId || '';
                 }
             } catch {
+                // Ignore invalid or inaccessible localStorage JSON.
             }
         }
 
@@ -56,7 +57,9 @@ async function applyViewerBranding() {
                         setFavicon(canvas.toDataURL('image/png'));
                         return;
                     }
-                } catch { }
+                } catch {
+                    // Fall back to original iconHref if canvas export fails.
+                }
                 setFavicon(iconHref);
             };
             img.onerror = () => setFavicon('/ZepwireIcon.png');
@@ -77,6 +80,7 @@ async function applyViewerBranding() {
             });
         }
     } catch {
+        // Viewer falls back to default branding on fetch failure.
     }
 }
 

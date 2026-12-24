@@ -107,7 +107,9 @@ export default function ServerConfigView({
       await navigator.clipboard.writeText(text);
       setCopiedBinaryId(id);
       setTimeout(() => setCopiedBinaryId(null), 2000);
-    } catch { }
+    } catch {
+      // Clipboard API may be blocked in non-HTTPS contexts.
+    }
   };
 
   useEffect(() => {

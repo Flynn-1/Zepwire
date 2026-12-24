@@ -70,8 +70,8 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
       setItems(res.items);
       setTotal(res.total);
       setStatus(res.status);
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load software template catalog.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to load software template catalog.');
     } finally {
       setLoading(false);
     }
@@ -88,8 +88,8 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
       const nextStatus = await api.syncSoftwareTemplates();
       setStatus(nextStatus);
       await loadTemplates();
-    } catch (err: any) {
-      setError(err?.message || 'Catalog sync failed.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Catalog sync failed.');
     } finally {
       setSyncing(false);
     }
@@ -102,8 +102,8 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
       await api.publishSoftwareTemplate(tpl.id, targetGroupId || undefined);
       setPublishedIds(prev => new Set(prev).add(tpl.id));
       onPublished();
-    } catch (err: any) {
-      setError(err?.message || `Failed to publish ${tpl.name}`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : `Failed to publish ${tpl.name}`);
     } finally {
       setPublishingId(null);
     }

@@ -9,8 +9,35 @@ interface AppSummary {
   targetOS?: string;
 }
 
+interface ApprovalRequest {
+  id: string;
+  appName: string;
+  deviceId: string;
+  deviceName?: string;
+  requestedBy: string;
+  createdAtUtc: string;
+  status: string;
+  resolvedBy?: string;
+}
+
+interface DeploymentEvent {
+  id: string;
+  appName: string;
+  deviceId: string;
+  deviceName?: string;
+  action: string;
+  requestedBy: string;
+  state: string;
+  error?: string;
+  updatedAtUtc: string;
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 export function SelfServiceApprovalsPanel({ apps }: { apps: AppSummary[] }) {
-  const [requests, setRequests] = useState<any[]>([]);
+  const [requests, setRequests] = useState<ApprovalRequest[]>([]);
   const [policyIds, setPolicyIds] = useState<Set<string>>(new Set());
   const [statusFilter, setStatusFilter] = useState('All');
   const [loading, setLoading] = useState(true);
@@ -27,8 +54,8 @@ export function SelfServiceApprovalsPanel({ apps }: { apps: AppSummary[] }) {
       ]);
       setRequests(reqs);
       setPolicyIds(new Set(policies.approvalRequiredAppIds || []));
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load approvals.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to load approvals.'));
     } finally {
       setLoading(false);
     }
@@ -48,8 +75,8 @@ export function SelfServiceApprovalsPanel({ apps }: { apps: AppSummary[] }) {
         else copy.delete(appId);
         return copy;
       });
-    } catch (err: any) {
-      setError(err?.message || 'Failed to update approval rule.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to update approval rule.'));
     }
   };
 
@@ -60,8 +87,8 @@ export function SelfServiceApprovalsPanel({ apps }: { apps: AppSummary[] }) {
       if (approve) await api.approveSelfServiceRequest(id);
       else await api.denySelfServiceRequest(id);
       await load();
-    } catch (err: any) {
-      setError(err?.message || 'Failed to update request.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to update request.'));
     } finally {
       setBusyId(null);
     }
@@ -261,8 +288,8 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
           setBackgroundImageUrl(cfg.backgroundImageUrl || null);
           setCustomBanners(cfg.customBanners || []);
         }
-      } catch (err: any) {
-        if (mounted) setError(err?.message || 'Failed to load featured config.');
+      } catch (err: unknown) {
+        if (mounted) setError(getErrorMessage(err, 'Failed to load featured config.'));
       } finally {
         if (mounted) setLoading(false);
       }
@@ -294,8 +321,8 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
     try {
       const res = await api.uploadFeaturedBackground(file);
       setBackgroundImageUrl(res.backgroundImageUrl);
-    } catch (err: any) {
-      setError(err?.message || 'Failed to upload background image.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to upload background image.'));
     } finally {
       setUploadingBg(false);
     }
@@ -333,8 +360,8 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
         customBanners,
       });
       setSavedMsg('Saved! Endpoints update automatically on next open/sync — no reinstall required.');
-    } catch (err: any) {
-      setError(err?.message || 'Failed to save featured showcase.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to save featured showcase.'));
     } finally {
       setSaving(false);
     }
@@ -551,7 +578,7 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
 }
 
 export function SelfServiceHistoryPanel() {
-  const [events, setEvents] = useState<any[]>([]);
+  const [events, setEvents] = useState<DeploymentEvent[]>([]);
   const [statusFilter, setStatusFilter] = useState('All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -562,8 +589,8 @@ export function SelfServiceHistoryPanel() {
     try {
       const data = await api.getSelfServiceHistory(statusFilter, 200);
       setEvents(data);
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load deployment history.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Failed to load deployment history.'));
     } finally {
       setLoading(false);
     }

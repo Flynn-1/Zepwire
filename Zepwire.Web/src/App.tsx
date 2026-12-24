@@ -259,7 +259,9 @@ export default function App() {
             applyFaviconHref(canvas.toDataURL('image/png'));
             return;
           }
-        } catch { }
+        } catch {
+          // Fall back to unscaled iconHref if canvas export fails.
+        }
         applyFaviconHref(iconHref);
       };
       img.onerror = () => applyFaviconHref('/ZepwireIcon.png');

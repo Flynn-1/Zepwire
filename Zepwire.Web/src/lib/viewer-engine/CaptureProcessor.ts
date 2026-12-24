@@ -23,6 +23,7 @@ function ensureH264Decoder(width: number, height: number): VideoDecoder | null {
     try {
         h264Decoder?.close();
     } catch {
+        // Ignore errors when closing an already-closed decoder.
     }
 
     try {

@@ -9,7 +9,7 @@
  
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, RefreshCw, Search, Building, Info } from 'lucide-react';
+import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, RefreshCw, Search, Info } from 'lucide-react';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import SoftwareTemplateCatalogPanel from './SoftwareTemplateCatalogPanel';

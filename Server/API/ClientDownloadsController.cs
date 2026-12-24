@@ -1049,7 +1049,6 @@ public class ClientDownloadsController : ControllerBase
                         "--root", payloadDir,
                         "--identifier", pkgIdentifier,
                         "--version", pkgVersion,
-                        "--compression", "latest",
                         "--install-location", "/"
                     };
                     if (Directory.Exists(scriptsDir))

@@ -7,8 +7,10 @@ using Zepwire.Shared.Extensions;
 using Zepwire.Shared.Models;
 using Zepwire.Shared.Services;
 using Zepwire.Shared.Utilities;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml.Linq;
 using FileIO = System.IO.File;
 
 namespace Zepwire.Server.API;
@@ -19,6 +21,7 @@ public class ClientDownloadsController : ControllerBase
 {
     private readonly IDataService _dataService;
     private readonly IEmbeddedServerDataProvider _embeddedDataSearcher;
+    private static readonly SemaphoreSlim _macBrandLock = new(1, 1);
     private readonly SemaphoreSlim _fileLock = new(1, 1);
     private readonly IWebHostEnvironment _hostEnv;
     private readonly ILogger<ClientDownloadsController> _logger;
@@ -752,7 +755,8 @@ public class ClientDownloadsController : ControllerBase
                             var serverUrl = await GetServerUrl();
                             var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
                             var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
-                            return PhysicalFile(filePath, "application/octet-stream", fileName);
+                            var brandedPath = await GetBrandedMacPkgPathAsync(filePath, organizationId);
+                            return PhysicalFile(brandedPath, "application/octet-stream", fileName);
                         }
                         return NotFound();
                     }
@@ -764,7 +768,8 @@ public class ClientDownloadsController : ControllerBase
                             var serverUrl = await GetServerUrl();
                             var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
                             var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
-                            return PhysicalFile(filePath, "application/octet-stream", fileName);
+                            var brandedPath = await GetBrandedMacPkgPathAsync(filePath, organizationId);
+                            return PhysicalFile(brandedPath, "application/octet-stream", fileName);
                         }
                         return NotFound();
                     }
@@ -788,7 +793,8 @@ public class ClientDownloadsController : ControllerBase
                             var serverUrl = await GetServerUrl();
                             var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
                             var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
-                            return PhysicalFile(filePath, "application/octet-stream", fileName);
+                            var brandedPath = await GetBrandedMacPkgPathAsync(filePath, organizationId);
+                            return PhysicalFile(brandedPath, "application/octet-stream", fileName);
                         }
                         return NotFound();
                     }
@@ -918,5 +924,271 @@ public class ClientDownloadsController : ControllerBase
         }
 
         return System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip);
+    }
+
+    private async Task<string> GetBrandedMacPkgPathAsync(string basePkgPath, string organizationId)
+    {
+        if (!OperatingSystem.IsMacOS() || string.IsNullOrWhiteSpace(organizationId))
+        {
+            return basePkgPath;
+        }
+
+        try
+        {
+            var brandingResult = await _dataService.GetBrandingInfo(organizationId);
+            if (!brandingResult.IsSuccess || brandingResult.Value is null)
+            {
+                return basePkgPath;
+            }
+
+            var product = (brandingResult.Value.Product ?? string.Empty).Trim();
+            var iconBytes = brandingResult.Value.Icon;
+            var hasCustomProduct = !string.IsNullOrWhiteSpace(product) && !product.Equals("Zepwire", StringComparison.OrdinalIgnoreCase);
+            var hasCustomIcon = iconBytes is { Length: > 0 };
+
+            if (!hasCustomProduct && !hasCustomIcon)
+            {
+                return basePkgPath;
+            }
+
+            var baseTicks = FileIO.GetLastWriteTimeUtc(basePkgPath).Ticks;
+            var hashInput = new List<byte>();
+            hashInput.AddRange(BitConverter.GetBytes(baseTicks));
+            hashInput.AddRange(Encoding.UTF8.GetBytes(product));
+            if (hasCustomIcon)
+            {
+                hashInput.AddRange(iconBytes!);
+            }
+            var hashHex = Convert.ToHexString(SHA256.HashData(hashInput.ToArray())).ToLowerInvariant()[..16];
+            var safeOrg = new string(organizationId.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').ToArray());
+            var cacheDir = Path.Combine(Path.GetTempPath(), "zepwire_branded_pkgs");
+            Directory.CreateDirectory(cacheDir);
+            var cachedPkgPath = Path.Combine(cacheDir, $"{safeOrg}_{hashHex}_{Path.GetFileName(basePkgPath)}");
+
+            if (FileIO.Exists(cachedPkgPath))
+            {
+                return cachedPkgPath;
+            }
+
+            await _macBrandLock.WaitAsync();
+            try
+            {
+                if (FileIO.Exists(cachedPkgPath))
+                {
+                    return cachedPkgPath;
+                }
+
+                var workDir = Path.Combine(cacheDir, $"work_{Guid.NewGuid():N}");
+                Directory.CreateDirectory(workDir);
+                try
+                {
+                    var expandedDir = Path.Combine(workDir, "expanded");
+                    if (!await RunToolAsync("/usr/sbin/pkgutil", ["--expand-full", basePkgPath, expandedDir]))
+                    {
+                        return basePkgPath;
+                    }
+
+                    var pkgInfoPath = Path.Combine(expandedDir, "component.pkg", "PackageInfo");
+                    var pkgIdentifier = "com.zepwire.agent.universal";
+                    var pkgVersion = AppVersionHelper.GetAppVersion("7.8.0");
+                    if (FileIO.Exists(pkgInfoPath))
+                    {
+                        var doc = XDocument.Load(pkgInfoPath);
+                        pkgIdentifier = doc.Root?.Attribute("identifier")?.Value ?? pkgIdentifier;
+                        pkgVersion = doc.Root?.Attribute("version")?.Value ?? pkgVersion;
+                    }
+
+                    var payloadDir = Path.Combine(expandedDir, "component.pkg", "Payload");
+                    var scriptsDir = Path.Combine(expandedDir, "component.pkg", "Scripts");
+                    var distPath = Path.Combine(expandedDir, "Distribution");
+
+                    var appBundles = new (string RelativePath, string DisplayName)[]
+                    {
+                        (Path.Combine("Applications", "Zepwire Agent.app"), hasCustomProduct ? $"{product} Agent" : "Zepwire Agent"),
+                        (Path.Combine("Library", "Application Support", "Zepwire", "Tray", "Zepwire Tray.app"), hasCustomProduct ? $"{product} Tray" : "Zepwire Tray"),
+                        (Path.Combine("Applications", "Uninstall Zepwire.app"), hasCustomProduct ? $"Uninstall {product}" : "Uninstall Zepwire"),
+                    };
+
+                    string? icnsPath = null;
+                    if (hasCustomIcon)
+                    {
+                        icnsPath = await BuildSquircleIcnsAsync(iconBytes!, workDir);
+                    }
+
+                    foreach (var (relPath, displayName) in appBundles)
+                    {
+                        var bundlePath = Path.Combine(payloadDir, relPath);
+                        if (!Directory.Exists(bundlePath))
+                        {
+                            continue;
+                        }
+
+                        if (!string.IsNullOrEmpty(icnsPath) && FileIO.Exists(icnsPath))
+                        {
+                            var resDir = Path.Combine(bundlePath, "Contents", "Resources");
+                            Directory.CreateDirectory(resDir);
+                            FileIO.Copy(icnsPath, Path.Combine(resDir, "AppIcon.icns"), overwrite: true);
+                        }
+
+                        if (hasCustomProduct)
+                        {
+                            var plistPath = Path.Combine(bundlePath, "Contents", "Info.plist");
+                            if (FileIO.Exists(plistPath))
+                            {
+                                await RunToolAsync("/usr/libexec/PlistBuddy", ["-c", $"Set :CFBundleDisplayName {displayName}", plistPath]);
+                                await RunToolAsync("/usr/libexec/PlistBuddy", ["-c", $"Set :CFBundleName {displayName}", plistPath]);
+                            }
+                        }
+
+                        await RunToolAsync("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundlePath]);
+                    }
+
+                    var rebuiltComponentPath = Path.Combine(workDir, "component.pkg");
+                    var pkgBuildArgs = new List<string>
+                    {
+                        "--root", payloadDir,
+                        "--identifier", pkgIdentifier,
+                        "--version", pkgVersion,
+                        "--install-location", "/"
+                    };
+                    if (Directory.Exists(scriptsDir))
+                    {
+                        pkgBuildArgs.Add("--scripts");
+                        pkgBuildArgs.Add(scriptsDir);
+                    }
+                    pkgBuildArgs.Add(rebuiltComponentPath);
+
+                    if (!await RunToolAsync("/usr/bin/pkgbuild", pkgBuildArgs))
+                    {
+                        return basePkgPath;
+                    }
+
+                    var tmpOutPkg = Path.Combine(workDir, "branded.pkg");
+                    var productBuildArgs = FileIO.Exists(distPath)
+                        ? new[] { "--distribution", distPath, "--package-path", workDir, tmpOutPkg }
+                        : new[] { "--package", rebuiltComponentPath, tmpOutPkg };
+
+                    if (!await RunToolAsync("/usr/bin/productbuild", productBuildArgs) || !FileIO.Exists(tmpOutPkg))
+                    {
+                        return basePkgPath;
+                    }
+
+                    FileIO.Move(tmpOutPkg, cachedPkgPath, overwrite: true);
+                    _logger.LogInformation("Built branded macOS installer for org {OrgId}: {Path}", organizationId, cachedPkgPath);
+                    return cachedPkgPath;
+                }
+                finally
+                {
+                    try { Directory.Delete(workDir, recursive: true); } catch { }
+                }
+            }
+            finally
+            {
+                _macBrandLock.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to build branded macOS installer for org {OrgId}; serving base package.", organizationId);
+            return basePkgPath;
+        }
+    }
+
+    private async Task<string?> BuildSquircleIcnsAsync(byte[] iconBytes, string workDir)
+    {
+        var rawPng = Path.Combine(workDir, "raw.png");
+        var squirclePng = Path.Combine(workDir, "squircle.png");
+        var iconsetDir = Path.Combine(workDir, "AppIcon.iconset");
+        var icnsOut = Path.Combine(workDir, "AppIcon.icns");
+
+        await FileIO.WriteAllBytesAsync(rawPng, iconBytes);
+
+        var jxaScript =
+            "ObjC.import('AppKit');" +
+            $"var src = $.NSImage.alloc.initWithContentsOfFile('{rawPng}');" +
+            "if (src) {" +
+            "  var size = 1024;" +
+            "  var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, size, size, 8, 4, true, false, $.NSCalibratedRGBColorSpace, 0, 0);" +
+            "  var ctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep);" +
+            "  $.NSGraphicsContext.saveGraphicsState;" +
+            "  $.NSGraphicsContext.setCurrentContext(ctx);" +
+            "  var rect = $.NSMakeRect(100, 100, 824, 824);" +
+            "  var path = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(rect, 185, 185);" +
+            "  var topColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.92, 0.92, 0.93, 1.0);" +
+            "  var botColor = $.NSColor.colorWithSRGBRedGreenBlueAlpha(0.76, 0.77, 0.79, 1.0);" +
+            "  var grad = $.NSGradient.alloc.initWithStartingColorEndingColor(botColor, topColor);" +
+            "  grad.drawInBezierPathAngle(path, 90);" +
+            "  var srcSize = src.size;" +
+            "  var maxInner = 580;" +
+            "  var scale = Math.min(maxInner / srcSize.width, maxInner / srcSize.height);" +
+            "  var dw = srcSize.width * scale;" +
+            "  var dh = srcSize.height * scale;" +
+            "  var dx = (size - dw) / 2;" +
+            "  var dy = (size - dh) / 2;" +
+            "  src.drawInRectFromRectOperationFraction($.NSMakeRect(dx, dy, dw, dh), $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);" +
+            "  ctx.flushGraphics;" +
+            "  $.NSGraphicsContext.restoreGraphicsState;" +
+            $"  var pngData = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({{}}));" +
+            $"  if (pngData) {{ pngData.writeToFileAtomically('{squirclePng}', true); }}" +
+            "}";
+
+        if (!await RunToolAsync("/usr/bin/osascript", ["-l", "JavaScript", "-e", jxaScript]) || !FileIO.Exists(squirclePng))
+        {
+            return null;
+        }
+
+        Directory.CreateDirectory(iconsetDir);
+        var sizes = new[] { 16, 32, 128, 256, 512 };
+        foreach (var s in sizes)
+        {
+            await RunToolAsync("/usr/bin/sips", ["-z", s.ToString(), s.ToString(), squirclePng, "--out", Path.Combine(iconsetDir, $"icon_{s}x{s}.png")]);
+            var s2 = s * 2;
+            await RunToolAsync("/usr/bin/sips", ["-z", s2.ToString(), s2.ToString(), squirclePng, "--out", Path.Combine(iconsetDir, $"icon_{s}x{s}@2x.png")]);
+        }
+
+        return await RunToolAsync("/usr/bin/iconutil", ["-c", "icns", iconsetDir, "-o", icnsOut]) && FileIO.Exists(icnsOut)
+            ? icnsOut
+            : null;
+    }
+
+    private async Task<bool> RunToolAsync(string fileName, IEnumerable<string> args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (var arg in args)
+            {
+                psi.ArgumentList.Add(arg);
+            }
+
+            using var proc = Process.Start(psi);
+            if (proc is null)
+            {
+                return false;
+            }
+
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+            await proc.WaitForExitAsync();
+            if (proc.ExitCode != 0)
+            {
+                var stderr = await stderrTask;
+                _logger.LogWarning("Command {Tool} exited with {Code}: {Stderr}", fileName, proc.ExitCode, stderr);
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to run {Tool}.", fileName);
+            return false;
+        }
     }
 }

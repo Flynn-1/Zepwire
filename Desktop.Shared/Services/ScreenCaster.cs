@@ -171,6 +171,8 @@ internal class ScreenCaster : IScreenCaster
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var lastChangeTicks = stopwatch.ElapsedMilliseconds;
+        var needKeyFrame = true;
+        long videoFrameCount = 0;
         const int activeIntervalMs = 33;
         const int idleIntervalMs = 200;
         const int idleThresholdMs = 1000;
@@ -201,7 +203,7 @@ internal class ScreenCaster : IScreenCaster
 
                 var diffArea = viewer.Capturer.GetFrameDiffArea();
 
-                if (diffArea.IsEmpty)
+                if (diffArea.IsEmpty && !needKeyFrame)
                 {
                     var isIdle = (stopwatch.ElapsedMilliseconds - lastChangeTicks) > idleThresholdMs;
                     await Task.Delay(isIdle ? idleIntervalMs : activeIntervalMs);
@@ -211,27 +213,52 @@ internal class ScreenCaster : IScreenCaster
                 lastChangeTicks = stopwatch.ElapsedMilliseconds;
                 viewer.Capturer.CaptureFullscreen = false;
 
-                using var croppedFrame = _imageHelper.CropBitmap(result.Value, diffArea);
-
-                var encodedImageBytes = _imageHelper.EncodeBitmap(croppedFrame, SKEncodedImageFormat.Jpeg, viewer.ImageQuality);
-
-                if (encodedImageBytes.Length == 0)
-                {
-                    await Task.Delay(activeIntervalMs);
-                    continue;
-                }
-
-                viewer.AppendSentFrame(new SentFrame(encodedImageBytes.Length, _systemTime.Now));
-
                 using var frameStream = _recycleStreams.GetStream();
                 using var writer = new BinaryWriter(frameStream);
-                writer.Write(encodedImageBytes.Length);
-                writer.Write(diffArea.Left);
-                writer.Write(diffArea.Top);
-                writer.Write(diffArea.Width);
-                writer.Write(diffArea.Height);
-                writer.Write(DateTimeOffset.Now.ToUnixTimeMilliseconds());
-                writer.Write(encodedImageBytes);
+
+                var sentVideo = false;
+                if (viewer.Capturer.SupportsHardwareVideo)
+                {
+                    var forceKey = needKeyFrame || (videoFrameCount % 60 == 0);
+                    if (viewer.Capturer.TryEncodeVideoFrame(
+                        result.Value,
+                        stopwatch.ElapsedMilliseconds,
+                        forceKey,
+                        out var h264Data,
+                        out var isKeyFrame))
+                    {
+                        writer.Write(-1);
+                        writer.Write(h264Data.Length);
+                        writer.Write(result.Value.Width & ~1);
+                        writer.Write(result.Value.Height & ~1);
+                        writer.Write(isKeyFrame ? 1 : 0);
+                        writer.Write(DateTimeOffset.Now.ToUnixTimeMilliseconds());
+                        writer.Write(h264Data);
+                        viewer.AppendSentFrame(new SentFrame(h264Data.Length, _systemTime.Now));
+                        needKeyFrame = false;
+                        videoFrameCount++;
+                        sentVideo = true;
+                    }
+                }
+
+                if (!sentVideo)
+                {
+                    using var croppedFrame = _imageHelper.CropBitmap(result.Value, diffArea);
+                    var encodedImageBytes = _imageHelper.EncodeBitmap(croppedFrame, SKEncodedImageFormat.Jpeg, viewer.ImageQuality);
+                    if (encodedImageBytes.Length == 0)
+                    {
+                        await Task.Delay(activeIntervalMs);
+                        continue;
+                    }
+                    viewer.AppendSentFrame(new SentFrame(encodedImageBytes.Length, _systemTime.Now));
+                    writer.Write(encodedImageBytes.Length);
+                    writer.Write(diffArea.Left);
+                    writer.Write(diffArea.Top);
+                    writer.Write(diffArea.Width);
+                    writer.Write(diffArea.Height);
+                    writer.Write(DateTimeOffset.Now.ToUnixTimeMilliseconds());
+                    writer.Write(encodedImageBytes);
+                }
 
                 var buffer = frameStream.GetBuffer();
                 var totalLen = (int)frameStream.Length;

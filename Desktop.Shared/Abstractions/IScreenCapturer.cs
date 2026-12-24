@@ -11,8 +11,15 @@ public interface IScreenCapturer : IDisposable
     bool CaptureFullscreen { get; set; }
     Rectangle CurrentScreenBounds { get; }
     bool IsGpuAccelerated { get; }
+    bool SupportsHardwareVideo => false;
     string CaptureEngineName => IsGpuAccelerated ? "GPU" : "Software";
     bool SetCaptureEngine(string engine) => false;
+    bool TryEncodeVideoFrame(SKBitmap frame, long ptsMs, bool forceKeyFrame, out byte[] h264Data, out bool isKeyFrame)
+    {
+        h264Data = Array.Empty<byte>();
+        isKeyFrame = false;
+        return false;
+    }
     string SelectedScreen { get; }
     IEnumerable<string> GetDisplayNames();
     SKRect GetFrameDiffArea();

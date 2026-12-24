@@ -2,7 +2,10 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
+#import <VideoToolbox/VideoToolbox.h>
 #import <os/lock.h>
+
+typedef void (*H264PacketCallback)(const uint8_t* data, int length, int isKeyFrame, int64_t ptsMs);
 
 typedef void (*FrameCallback)(int width, int height, int bytesPerRow, const void* data);
 
@@ -184,4 +187,233 @@ bool HasScreenCapturePermission() {
     // SCShareableContent getShareableContentExcludingDesktopWindows returns empty if no permission
     // But CGPreflightScreenCaptureAccess is still the standard way to check.
     return CGPreflightScreenCaptureAccess();
+}
+
+static VTCompressionSessionRef gH264Session = NULL;
+static H264PacketCallback gH264Callback = NULL;
+static int gH264Width = 0;
+static int gH264Height = 0;
+static os_unfair_lock gH264Lock = OS_UNFAIR_LOCK_INIT;
+
+static const uint8_t kAnnexBStartCode[4] = { 0x00, 0x00, 0x00, 0x01 };
+
+static void H264OutputCallback(
+    void *outputCallbackRefCon,
+    void *sourceFrameRefCon,
+    OSStatus status,
+    VTEncodeInfoFlags infoFlags,
+    CMSampleBufferRef sampleBuffer)
+{
+    if (status != noErr || !sampleBuffer || !CMSampleBufferDataIsReady(sampleBuffer)) {
+        return;
+    }
+
+    H264PacketCallback cb = gH264Callback;
+    if (!cb) return;
+
+    bool isKeyFrame = false;
+    CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false);
+    if (attachments && CFArrayGetCount(attachments) > 0) {
+        CFDictionaryRef dict = (CFDictionaryRef)CFArrayGetValueAtIndex(attachments, 0);
+        if (dict) {
+            CFBooleanRef notSync = (CFBooleanRef)CFDictionaryGetValue(dict, kCMSampleAttachmentKey_NotSync);
+            isKeyFrame = (notSync == NULL || !CFBooleanGetValue(notSync));
+        }
+    } else {
+        isKeyFrame = true;
+    }
+
+    NSMutableData *packet = [[NSMutableData alloc] initWithCapacity:65536];
+
+    if (isKeyFrame) {
+        CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(sampleBuffer);
+        if (format) {
+            size_t paramCount = 0;
+            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 0, NULL, NULL, &paramCount, NULL);
+            for (size_t i = 0; i < paramCount; i++) {
+                const uint8_t *paramSet = NULL;
+                size_t paramSize = 0;
+                if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, i, &paramSet, &paramSize, NULL, NULL) == noErr && paramSet && paramSize > 0) {
+                    [packet appendBytes:kAnnexBStartCode length:4];
+                    [packet appendBytes:paramSet length:paramSize];
+                }
+            }
+        }
+    }
+
+    CMBlockBufferRef blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer);
+    if (!blockBuffer) return;
+
+    size_t lengthAtOffset = 0;
+    size_t totalLength = 0;
+    char *dataPointer = NULL;
+    if (CMBlockBufferGetDataPointer(blockBuffer, 0, &lengthAtOffset, &totalLength, &dataPointer) != noErr || !dataPointer) {
+        return;
+    }
+
+    size_t offset = 0;
+    while (offset + 4 <= totalLength) {
+        uint32_t naluLength = 0;
+        memcpy(&naluLength, dataPointer + offset, 4);
+        naluLength = CFSwapInt32BigToHost(naluLength);
+        offset += 4;
+        if (offset + naluLength > totalLength) break;
+        [packet appendBytes:kAnnexBStartCode length:4];
+        [packet appendBytes:dataPointer + offset length:naluLength];
+        offset += naluLength;
+    }
+
+    if (packet.length > 0) {
+        CMTime pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer);
+        int64_t ptsMs = CMTIME_IS_VALID(pts) ? (int64_t)(CMTimeGetSeconds(pts) * 1000.0) : 0;
+        cb((const uint8_t *)packet.bytes, (int)packet.length, isKeyFrame ? 1 : 0, ptsMs);
+    }
+}
+
+__attribute__((visibility("default")))
+bool InitH264Encoder(int width, int height, int fps, int bitrateBps, H264PacketCallback callback) {
+    os_unfair_lock_lock(&gH264Lock);
+    if (gH264Session) {
+        VTCompressionSessionInvalidate(gH264Session);
+        CFRelease(gH264Session);
+        gH264Session = NULL;
+    }
+
+    int evenW = (width & ~1);
+    int evenH = (height & ~1);
+    if (evenW < 16 || evenH < 16) {
+        os_unfair_lock_unlock(&gH264Lock);
+        return false;
+    }
+
+    gH264Callback = callback;
+    gH264Width = evenW;
+    gH264Height = evenH;
+
+    OSStatus status = VTCompressionSessionCreate(
+        kCFAllocatorDefault,
+        evenW,
+        evenH,
+        kCMVideoCodecType_H264,
+        NULL,
+        NULL,
+        kCFAllocatorDefault,
+        H264OutputCallback,
+        NULL,
+        &gH264Session);
+
+    if (status != noErr || !gH264Session) {
+        gH264Session = NULL;
+        os_unfair_lock_unlock(&gH264Lock);
+        return false;
+    }
+
+    VTSessionSetProperty(gH264Session, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
+    VTSessionSetProperty(gH264Session, kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Baseline_AutoLevel);
+    VTSessionSetProperty(gH264Session, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
+
+    int targetFps = fps > 0 ? fps : 30;
+    CFNumberRef fpsNum = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &targetFps);
+    VTSessionSetProperty(gH264Session, kVTCompressionPropertyKey_ExpectedFrameRate, fpsNum);
+    CFRelease(fpsNum);
+
+    int keyInterval = targetFps * 2;
+    CFNumberRef keyNum = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &keyInterval);
+    VTSessionSetProperty(gH264Session, kVTCompressionPropertyKey_MaxKeyFrameInterval, keyNum);
+    CFRelease(keyNum);
+
+    int targetBitrate = bitrateBps > 100000 ? bitrateBps : 2500000;
+    CFNumberRef brNum = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &targetBitrate);
+    VTSessionSetProperty(gH264Session, kVTCompressionPropertyKey_AverageBitRate, brNum);
+    CFRelease(brNum);
+
+    status = VTCompressionSessionPrepareToEncodeFrames(gH264Session);
+    if (status != noErr) {
+        VTCompressionSessionInvalidate(gH264Session);
+        CFRelease(gH264Session);
+        gH264Session = NULL;
+        os_unfair_lock_unlock(&gH264Lock);
+        return false;
+    }
+
+    os_unfair_lock_unlock(&gH264Lock);
+    return true;
+}
+
+__attribute__((visibility("default")))
+bool EncodeH264Frame(const void* bgra, int width, int height, int bytesPerRow, int64_t ptsMs, int forceKeyFrame) {
+    if (!bgra || width <= 0 || height <= 0) return false;
+
+    os_unfair_lock_lock(&gH264Lock);
+    VTCompressionSessionRef session = gH264Session;
+    int targetW = gH264Width;
+    int targetH = gH264Height;
+    if (!session) {
+        os_unfair_lock_unlock(&gH264Lock);
+        return false;
+    }
+    CFRetain(session);
+    os_unfair_lock_unlock(&gH264Lock);
+
+    CVPixelBufferRef pixelBuffer = NULL;
+    NSDictionary *attrs = @{
+        (id)kCVPixelBufferCGImageCompatibilityKey: @YES,
+        (id)kCVPixelBufferCGBitmapContextCompatibilityKey: @YES,
+        (id)kCVPixelBufferIOSurfacePropertiesKey: @{}
+    };
+    CVReturn cvStatus = CVPixelBufferCreate(
+        kCFAllocatorDefault,
+        targetW,
+        targetH,
+        kCVPixelFormatType_32BGRA,
+        (__bridge CFDictionaryRef)attrs,
+        &pixelBuffer);
+
+    if (cvStatus != kCVReturnSuccess || !pixelBuffer) {
+        CFRelease(session);
+        return false;
+    }
+
+    CVPixelBufferLockBaseAddress(pixelBuffer, 0);
+    uint8_t *dst = (uint8_t *)CVPixelBufferGetBaseAddress(pixelBuffer);
+    size_t dstStride = CVPixelBufferGetBytesPerRow(pixelBuffer);
+    const uint8_t *src = (const uint8_t *)bgra;
+    int copyRows = height < targetH ? height : targetH;
+    int copyBytes = (width < targetW ? width : targetW) * 4;
+    for (int y = 0; y < copyRows; y++) {
+        memcpy(dst + y * dstStride, src + y * bytesPerRow, copyBytes);
+    }
+    CVPixelBufferUnlockBaseAddress(pixelBuffer, 0);
+
+    NSDictionary *frameProps = forceKeyFrame
+        ? @{ (__bridge NSString *)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES }
+        : nil;
+    CMTime pts = CMTimeMake(ptsMs, 1000);
+    OSStatus encStatus = VTCompressionSessionEncodeFrame(
+        session,
+        pixelBuffer,
+        pts,
+        kCMTimeInvalid,
+        (__bridge CFDictionaryRef)frameProps,
+        NULL,
+        NULL);
+    VTCompressionSessionCompleteFrames(session, pts);
+
+    CVPixelBufferRelease(pixelBuffer);
+    CFRelease(session);
+    return encStatus == noErr;
+}
+
+__attribute__((visibility("default")))
+void DestroyH264Encoder(void) {
+    os_unfair_lock_lock(&gH264Lock);
+    if (gH264Session) {
+        VTCompressionSessionInvalidate(gH264Session);
+        CFRelease(gH264Session);
+        gH264Session = NULL;
+    }
+    gH264Callback = NULL;
+    gH264Width = 0;
+    gH264Height = 0;
+    os_unfair_lock_unlock(&gH264Lock);
 }

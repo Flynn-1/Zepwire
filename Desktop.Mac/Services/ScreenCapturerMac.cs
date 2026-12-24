@@ -94,6 +94,38 @@ public sealed class ScreenCapturerMac : IScreenCapturer
         CallingConvention = CallingConvention.Cdecl)]
     private static extern void StopScreenCapture();
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void H264PacketCallback(
+        IntPtr data,
+        int length,
+        int isKeyFrame,
+        long ptsMs);
+
+    [DllImport("libZepwireMacNative.dylib",
+        CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool InitH264Encoder(
+        int width,
+        int height,
+        int fps,
+        int bitrateBps,
+        H264PacketCallback callback);
+
+    [DllImport("libZepwireMacNative.dylib",
+        CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool EncodeH264Frame(
+        IntPtr bgra,
+        int width,
+        int height,
+        int bytesPerRow,
+        long ptsMs,
+        int forceKeyFrame);
+
+    [DllImport("libZepwireMacNative.dylib",
+        CallingConvention = CallingConvention.Cdecl)]
+    private static extern void DestroyH264Encoder();
+
     [DllImport("libZepwireMacNative.dylib",
         CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
@@ -184,9 +216,90 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     // Logical display bounds, not captured pixel dimensions.
     public Rectangle CurrentScreenBounds { get; private set; }
 
-    public bool IsGpuAccelerated => !_useCoreGraphicsFallback && _captureStarted;
+    private static readonly object _h264Lock = new();
+    private static byte[]? _lastH264Packet;
+    private static bool _lastH264IsKeyFrame;
+    private static readonly H264PacketCallback SharedH264Callback = static (data, length, isKeyFrame, _) =>
+    {
+        if (data == IntPtr.Zero || length <= 0) return;
+        var copy = new byte[length];
+        Marshal.Copy(data, copy, 0, length);
+        lock (_h264Lock)
+        {
+            _lastH264Packet = copy;
+            _lastH264IsKeyFrame = isKeyFrame != 0;
+        }
+    };
+    private int _h264Width;
+    private int _h264Height;
+    private bool _h264Initialized;
+    private bool _h264Unavailable;
+
+    public bool IsGpuAccelerated => _h264Initialized || (!_useCoreGraphicsFallback && _captureStarted);
+
+    public bool SupportsHardwareVideo => !_h264Unavailable && !_disposed;
 
     public string CaptureEngineName => _useCoreGraphicsFallback ? "CoreGraphics" : "ScreenCaptureKit";
+
+    public bool TryEncodeVideoFrame(SKBitmap frame, long ptsMs, bool forceKeyFrame, out byte[] h264Data, out bool isKeyFrame)
+    {
+        h264Data = Array.Empty<byte>();
+        isKeyFrame = false;
+        if (_disposed || _h264Unavailable || frame is null || frame.Width < 16 || frame.Height < 16)
+        {
+            return false;
+        }
+
+        var evenW = frame.Width & ~1;
+        var evenH = frame.Height & ~1;
+
+        lock (_h264Lock)
+        {
+            if (!_h264Initialized || _h264Width != evenW || _h264Height != evenH)
+            {
+                try
+                {
+                    _h264Initialized = InitH264Encoder(evenW, evenH, 30, 2_500_000, SharedH264Callback);
+                    if (!_h264Initialized)
+                    {
+                        _h264Unavailable = true;
+                        _logger.LogWarning("VideoToolbox H.264 encoder unavailable; falling back to JPEG.");
+                        return false;
+                    }
+                    _h264Width = evenW;
+                    _h264Height = evenH;
+                    forceKeyFrame = true;
+                    _logger.LogInformation("Initialized VideoToolbox H.264 encoder ({Width}x{Height}).", evenW, evenH);
+                }
+                catch (Exception ex)
+                {
+                    _h264Unavailable = true;
+                    _logger.LogWarning(ex, "VideoToolbox H.264 encoder failed to initialize; falling back to JPEG.");
+                    return false;
+                }
+            }
+
+            _lastH264Packet = null;
+            _lastH264IsKeyFrame = false;
+            var pixels = frame.GetPixels();
+            if (pixels == IntPtr.Zero) return false;
+
+            if (!EncodeH264Frame(pixels, evenW, evenH, frame.RowBytes, ptsMs, forceKeyFrame ? 1 : 0))
+            {
+                return false;
+            }
+
+            if (_lastH264Packet is { Length: > 0 } packet)
+            {
+                h264Data = packet;
+                isKeyFrame = _lastH264IsKeyFrame;
+                _lastH264Packet = null;
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public bool SetCaptureEngine(string engine)
     {

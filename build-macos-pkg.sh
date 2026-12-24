@@ -140,7 +140,7 @@ build_arch() {
     chmod +x "$APP_STAGING/Contents/MacOS/Zepwire_Agent" 2>/dev/null || true
 
     # Compile native ScreenCaptureKit library
-    clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -arch "$DIST_ARCH" -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$APP_STAGING/Contents/MacOS/libZepwireMacNative.dylib" || warn "Failed to compile libZepwireMacNative.dylib"
+    clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -framework VideoToolbox -arch "$DIST_ARCH" -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$APP_STAGING/Contents/MacOS/libZepwireMacNative.dylib" || warn "Failed to compile libZepwireMacNative.dylib"
 
     # ── Create standalone Zepwire Tray.app ─────────────────────────────────────
     # Installed separately at /Library/Application Support/Zepwire/Tray/Zepwire Tray.app
@@ -926,8 +926,8 @@ build_universal() {
     fi
 
     if [ -f "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" ]; then
-        clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -arch arm64 -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$UNI_DIR/lib_arm64.dylib" 2>/dev/null || true
-        clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -arch x86_64 -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$UNI_DIR/lib_x64.dylib" 2>/dev/null || true
+        clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -framework VideoToolbox -arch arm64 -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$UNI_DIR/lib_arm64.dylib" 2>/dev/null || true
+        clang -dynamiclib -fobjc-arc -framework Foundation -framework CoreGraphics -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -framework VideoToolbox -arch x86_64 -mmacosx-version-min=13.0 "$SCRIPT_DIR/Desktop.Native/Mac/MacCapturer.m" -o "$UNI_DIR/lib_x64.dylib" 2>/dev/null || true
         if [ -f "$UNI_DIR/lib_arm64.dylib" ] && [ -f "$UNI_DIR/lib_x64.dylib" ]; then
             lipo -create "$UNI_DIR/lib_arm64.dylib" "$UNI_DIR/lib_x64.dylib" -output "$UNI_DIR/libZepwireMacNative.dylib"
             cp -f "$UNI_DIR/libZepwireMacNative.dylib" "$STAGE_AGENT/common/libZepwireMacNative.dylib"

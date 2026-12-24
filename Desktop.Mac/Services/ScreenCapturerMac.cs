@@ -909,21 +909,33 @@ public sealed class ScreenCapturerMac : IScreenCapturer
 
         if (IsLoginWindowOrNoUser())
         {
+            var switched = false;
             lock (_lifecycleLock)
             {
+                switched = !_useCoreGraphicsFallback;
                 StopNativeCaptureCore();
                 _useCoreGraphicsFallback = true;
+            }
+            if (switched)
+            {
+                _logger.LogWarning("Console is at login window or has no active user; using CoreGraphics.");
             }
 
             return CaptureViaCoreGraphics();
         }
 
-        if (!CheckScreenCapturePermission())
+        if (_preferredEngine != "screencapturekit" && !CheckScreenCapturePermission())
         {
+            var switched = false;
             lock (_lifecycleLock)
             {
+                switched = !_useCoreGraphicsFallback;
                 StopNativeCaptureCore();
                 _useCoreGraphicsFallback = true;
+            }
+            if (switched)
+            {
+                _logger.LogWarning("CGPreflightScreenCaptureAccess returned false; falling back to CoreGraphics.");
             }
 
             var attempt = TryCoreGraphicsCapture();

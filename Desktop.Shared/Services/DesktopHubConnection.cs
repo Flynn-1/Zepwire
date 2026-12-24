@@ -642,20 +642,28 @@ public class DesktopHubConnection : IDesktopHubConnection, IDesktopHubClient
         connection.On<string>(nameof(SetCaptureEngine), SetCaptureEngine);
     }
 
-    public Task SetCaptureEngine(string engine)
+    public async Task SetCaptureEngine(string engine)
     {
         foreach (var viewer in _appState.Viewers.Values)
         {
             try
             {
-                viewer.Capturer.SetCaptureEngine(engine);
+                if (viewer.Capturer.SetCaptureEngine(engine))
+                {
+                    var metrics = new Zepwire.Shared.Models.Dtos.SessionMetricsDto(
+                        Math.Round(viewer.CurrentMbps, 2),
+                        viewer.CurrentFps,
+                        viewer.RoundTripLatency.TotalMilliseconds,
+                        viewer.Capturer.IsGpuAccelerated,
+                        viewer.Capturer.CaptureEngineName);
+                    await viewer.SendSessionMetrics(metrics);
+                }
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to switch capture engine to {Engine}.", engine);
             }
         }
-        return Task.CompletedTask;
     }
 
     public Task RelayAssigned(string relayUrl, string token)

@@ -122,6 +122,7 @@ export function CloseAllPopupMenus(exceptMenuId: string | null) {
         [ScreenScaleButton, "screenScaleMenu"],
         [ColorResolutionButton, "colorResolutionMenu"],
         [FileTransferButton, "fileTransferMenu"],
+        [document.getElementById("captureEngineButton") as HTMLButtonElement | null, "captureEngineMenu"],
     ];
     parentMap.forEach(([btn, id]) => {
         if (btn && exceptMenuId !== id) {
@@ -418,12 +419,13 @@ export function UpdateMetrics(metricsDto: SessionMetricsDto) {
     if (engineDiv) {
         engineDiv.textContent = engine;
     }
-    const captureEngineSelect = document.getElementById("captureEngineSelect") as HTMLSelectElement | null;
-    if (captureEngineSelect) {
-        const autoOption = captureEngineSelect.querySelector<HTMLOptionElement>('option[value="auto"]');
-        if (autoOption && engine) {
-            autoOption.textContent = `Auto (${engine})`;
-        }
+    const autoText = document.getElementById("captureEngineAutoText");
+    if (autoText && engine) {
+        autoText.textContent = `Auto (${engine})`;
+    }
+    const engineLabel = document.getElementById("captureEngineLabel");
+    if (engineLabel && engine) {
+        engineLabel.textContent = engine;
     }
 }
 
@@ -529,21 +531,51 @@ export function ApplyPlatformAdjustments(platform: string) {
     });
 
     if (isMac) {
-        const captureEngineSelect = document.getElementById("captureEngineSelect") as HTMLSelectElement | null;
-        if (captureEngineSelect && !captureEngineSelect.dataset.wired) {
-            captureEngineSelect.dataset.wired = "true";
-            captureEngineSelect.addEventListener("change", () => {
-                const engine = captureEngineSelect.value || "auto";
-                const engineDiv = document.getElementById("captureEngineDiv");
-                if (engineDiv) {
-                    engineDiv.textContent = engine === "coregraphics"
-                        ? "CoreGraphics (switching...)"
-                        : engine === "screencapturekit"
-                            ? "ScreenCaptureKit (switching...)"
-                            : "Auto (switching...)";
+        const captureEngineButton = document.getElementById("captureEngineButton");
+        const captureEngineMenu = document.getElementById("captureEngineMenu");
+        if (captureEngineButton && captureEngineMenu && !captureEngineButton.dataset.wired) {
+            captureEngineButton.dataset.wired = "true";
+            captureEngineButton.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                const isOpen = captureEngineMenu.classList.contains("open");
+                CloseAllPopupMenus(captureEngineMenu.id);
+                if (!isOpen) {
+                    captureEngineMenu.classList.add("open");
+                    captureEngineButton.classList.add("active");
+                } else {
+                    captureEngineMenu.classList.remove("open");
+                    captureEngineButton.classList.remove("active");
                 }
-                void ViewerApp.ViewerHubConnection?.SetCaptureEngine(engine);
-                ShowToast(`Switching capture engine to ${captureEngineSelect.options[captureEngineSelect.selectedIndex]?.text || engine}...`);
+            });
+
+            document.querySelectorAll<HTMLElement>(".capture-engine-option").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const engine = btn.getAttribute("data-engine") || "auto";
+                    document.querySelectorAll(".capture-engine-option").forEach(b => b.classList.remove("toggled"));
+                    btn.classList.add("toggled");
+                    captureEngineMenu.classList.remove("open");
+                    captureEngineButton.classList.remove("active");
+
+                    const engineDiv = document.getElementById("captureEngineDiv");
+                    if (engineDiv) {
+                        engineDiv.textContent = engine === "coregraphics"
+                            ? "CoreGraphics (switching...)"
+                            : engine === "screencapturekit"
+                                ? "ScreenCaptureKit (switching...)"
+                                : "Auto (switching...)";
+                    }
+                    const engineLabel = document.getElementById("captureEngineLabel");
+                    if (engineLabel) {
+                        engineLabel.textContent = engine === "coregraphics"
+                            ? "CoreGraphics"
+                            : engine === "screencapturekit"
+                                ? "ScreenCaptureKit"
+                                : "Auto";
+                    }
+                    void ViewerApp.ViewerHubConnection?.SetCaptureEngine(engine);
+                    const label = btn.textContent?.trim() || engine;
+                    ShowToast(`Switching capture engine to ${label}...`);
+                });
             });
         }
         if (CmdPromptButtonText) CmdPromptButtonText.innerText = "Terminal";

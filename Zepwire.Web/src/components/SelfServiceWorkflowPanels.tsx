@@ -351,7 +351,7 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
   return (
     <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-5 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--accent)]" />
             Featured App Showcase
@@ -366,7 +366,7 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
             value={String(autoRotateSeconds)}
             onChange={(val) => { setSavedMsg(null); setAutoRotateSeconds(Number(val)); }}
             searchable={false}
-            className="w-[120px] shrink-0"
+            className="w-[125px] shrink-0"
             options={[
               { value: '0', label: 'Off' },
               { value: '4', label: 'Every 4s' },
@@ -379,7 +379,7 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
             type="button"
             onClick={handleSave}
             disabled={saving || loading}
-            className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-black text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+            className="h-9 px-4 rounded-[10px] bg-[var(--accent)] text-black text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
           >
             {saving ? 'Saving...' : 'Save'}
           </button>

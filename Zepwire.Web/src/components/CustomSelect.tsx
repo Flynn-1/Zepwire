@@ -176,8 +176,9 @@ export default function CustomSelect({
     );
   }, [options, searchTerm]);
 
+  const hasExplicitWidth = /(^|\s)(w-|min-w-|max-w-)/.test(className);
   return (
-    <div className={`relative w-full ${className}`}>
+    <div className={`relative ${hasExplicitWidth ? '' : 'w-full'} ${className}`}>
       {label && (
         <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1.5">
           {label}

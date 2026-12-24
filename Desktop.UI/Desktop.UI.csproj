@@ -16,6 +16,7 @@
 	  <None Remove="Assets\ZepwireIcon.ico" />
 	  <None Remove="Assets\DefaultIcon.ico" />
 	  <None Remove="Assets\ZepwireIcon.png" />
+	  <None Remove="Assets\ZepwireTrayIcon.png" />
 	  <None Remove="Assets\Gear.png" />
 	</ItemGroup>
 
@@ -23,6 +24,7 @@
 	  <AvaloniaResource Include="Assets\ZepwireIcon.ico" />
 	  <AvaloniaResource Include="Assets\DefaultIcon.ico" />
 	  <AvaloniaResource Include="Assets\ZepwireIcon.png" />
+	  <AvaloniaResource Include="Assets\ZepwireTrayIcon.png" />
 	  <AvaloniaResource Include="Assets\Gear.png" />
 	  <AvaloniaResource Include="Assets\AppIcons\*.png" />
 	</ItemGroup>

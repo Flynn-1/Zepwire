@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 
 namespace Zepwire.Desktop.UI.Views;
@@ -34,10 +34,9 @@ public partial class SessionIndicatorWindow : Window
         }
     }
 
-    private async void SessionIndicatorWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    private async void SessionIndicatorWindow_Closing(object? sender, WindowClosingEventArgs e)
     {
-        // This event appears to fire in design mode too.
-        if (Design.IsDesignMode)
+        if (Design.IsDesignMode || e.IsProgrammatic || e.CloseReason != WindowCloseReason.WindowClosing)
         {
             return;
         }

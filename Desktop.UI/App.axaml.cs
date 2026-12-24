@@ -301,7 +301,7 @@ public partial class App : Application
     private void InitializeTrayIcon()
     {
         var iconUri = OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()
-            ? new Uri("avares://Desktop.UI/Assets/ZepwireIcon.png")
+            ? new Uri("avares://Desktop.UI/Assets/ZepwireTrayIcon.png")
             : new Uri("avares://Desktop.UI/Assets/ZepwireIcon.ico");
 
         var toolTipText = "Zepwire Control";

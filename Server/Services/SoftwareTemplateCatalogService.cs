@@ -21,6 +21,7 @@ public sealed class SoftwareTemplateItem
     public string? Sha256Hash { get; set; }
     public string? Homepage { get; set; }
     public string? IconUrl { get; set; }
+    public string? UninstallPath { get; set; }
 }
 
 public sealed class SoftwareTemplateCatalogStatus
@@ -289,6 +290,26 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
                 ? hpProp.GetString()
                 : null;
 
+            string? uninstallPath = null;
+            if (el.TryGetProperty("artifacts", out var artProp) && artProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var art in artProp.EnumerateArray())
+                {
+                    if (art.ValueKind == JsonValueKind.Object &&
+                        art.TryGetProperty("app", out var appArr) &&
+                        appArr.ValueKind == JsonValueKind.Array &&
+                        appArr.GetArrayLength() > 0)
+                    {
+                        var appBundle = appArr[0].GetString();
+                        if (!string.IsNullOrWhiteSpace(appBundle) && appBundle.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+                        {
+                            uninstallPath = $"/Applications/{Path.GetFileName(appBundle)}";
+                            break;
+                        }
+                    }
+                }
+            }
+
             results.Add(new SoftwareTemplateItem
             {
                 Id = $"brew:{token}",
@@ -302,7 +323,8 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
                 Category = InferCategory(name, desc),
                 DownloadUrl = url,
                 Sha256Hash = sha256,
-                Homepage = homepage
+                Homepage = homepage,
+                UninstallPath = uninstallPath
             });
         }
 

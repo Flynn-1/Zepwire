@@ -109,6 +109,7 @@ public class SoftwareTemplatesController : ControllerBase
             Description = template.Description,
             DownloadUrl = template.DownloadUrl,
             SHA256Hash = template.Sha256Hash,
+            UninstallPath = template.UninstallPath,
             Category = category,
             TargetOS = template.Platform,
             TargetArchitecture = template.Architecture,

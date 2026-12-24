@@ -1923,36 +1923,75 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
 
             await SendSelfServiceStatusAsync(appName, "uninstalling", 0);
 
-            if (OperatingSystem.IsMacOS() && string.IsNullOrWhiteSpace(uninstallPath))
+            if (OperatingSystem.IsMacOS())
             {
                 const string appsRoot = "/Applications";
-                var candidates = Directory.GetDirectories(appsRoot, "*.app");
-                var normalizedApp = new string(appName.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-                var targetBundle = candidates.FirstOrDefault(dir =>
-                {
-                    var bundleBase = Path.GetFileNameWithoutExtension(dir);
-                    var normalizedBundle = new string(bundleBase.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-                    return string.Equals(bundleBase, appName, StringComparison.OrdinalIgnoreCase) ||
-                           (!string.IsNullOrEmpty(normalizedApp) && normalizedBundle == normalizedApp);
-                });
+                string? targetBundle = null;
 
-                if (string.IsNullOrEmpty(targetBundle))
+                if (!string.IsNullOrWhiteSpace(uninstallPath) &&
+                    uninstallPath.Trim().EndsWith(".app", StringComparison.OrdinalIgnoreCase))
                 {
-                    await SendSelfServiceStatusAsync(appName, "failed", 0, $"Could not find {appName}.app in /Applications.");
-                    return;
+                    var candidate = Path.GetFullPath(uninstallPath.Trim());
+                    if (candidate.StartsWith(appsRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+                        Directory.Exists(candidate))
+                    {
+                        targetBundle = candidate;
+                    }
                 }
 
-                var fullTarget = Path.GetFullPath(targetBundle);
-                if (!fullTarget.StartsWith(appsRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                if (string.IsNullOrEmpty(targetBundle) && string.IsNullOrWhiteSpace(uninstallPath))
                 {
-                    await SendSelfServiceStatusAsync(appName, "failed", 0, "Resolved app path is outside /Applications.");
-                    return;
+                    var candidates = Directory.GetDirectories(appsRoot, "*.app");
+                    var normalizedApp = new string(appName.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                    var appWords = appName.Split(new[] { ' ', '-', '_', '.' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(w => new string(w.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant())
+                        .Where(w => w.Length >= 4)
+                        .ToList();
+
+                    targetBundle = candidates.FirstOrDefault(dir =>
+                    {
+                        var bundleBase = Path.GetFileNameWithoutExtension(dir);
+                        var normalizedBundle = new string(bundleBase.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                        return string.Equals(bundleBase, appName, StringComparison.OrdinalIgnoreCase) ||
+                               (!string.IsNullOrEmpty(normalizedApp) && normalizedBundle == normalizedApp);
+                    });
+
+                    if (string.IsNullOrEmpty(targetBundle))
+                    {
+                        targetBundle = candidates.FirstOrDefault(dir =>
+                        {
+                            var bundleBase = Path.GetFileNameWithoutExtension(dir);
+                            var normalizedBundle = new string(bundleBase.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+                            if (normalizedBundle.Length < 4 || normalizedBundle.Contains("uninstaller"))
+                                return false;
+                            return normalizedApp.Contains(normalizedBundle, StringComparison.OrdinalIgnoreCase) ||
+                                   normalizedBundle.Contains(normalizedApp, StringComparison.OrdinalIgnoreCase) ||
+                                   appWords.Any(w => normalizedBundle == w);
+                        });
+                    }
                 }
 
-                Directory.Delete(fullTarget, recursive: true);
-                _logger.LogInformation("Removed macOS app bundle {TargetBundle} for {AppName}.", fullTarget, appName);
-                await SendSelfServiceStatusAsync(appName, "uninstalled", 100);
-                return;
+                if (string.IsNullOrEmpty(uninstallPath) || uninstallPath.Trim().EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrEmpty(targetBundle))
+                    {
+                        _logger.LogWarning("Could not find macOS app bundle in /Applications for {AppName} (uninstallPath='{UninstallPath}').", appName, uninstallPath);
+                        await SendSelfServiceStatusAsync(appName, "failed", 0, $"Could not find {appName}.app in /Applications.");
+                        return;
+                    }
+
+                    var fullTarget = Path.GetFullPath(targetBundle);
+                    if (!fullTarget.StartsWith(appsRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    {
+                        await SendSelfServiceStatusAsync(appName, "failed", 0, "Resolved app path is outside /Applications.");
+                        return;
+                    }
+
+                    Directory.Delete(fullTarget, recursive: true);
+                    _logger.LogInformation("Removed macOS app bundle {TargetBundle} for {AppName}.", fullTarget, appName);
+                    await SendSelfServiceStatusAsync(appName, "uninstalled", 100);
+                    return;
+                }
             }
 
             _logger.LogInformation("Starting elevated self-service uninstallation of {appName} using {uninstallPath} with args: {arguments}", appName, uninstallPath, arguments);

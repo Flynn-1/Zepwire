@@ -1,16 +1,23 @@
 /* Legacy lint rules disabled for legacy code (pragmatic scoping) */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/no-unused-vars */
- 
- 
- 
- 
- 
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { AdminUser } from '../types';
 import { api } from '../lib/api';
-import { Clipboard, Check, Upload, KeyRound, Plus, Trash2, ShieldCheck, X, RefreshCw } from 'lucide-react';
+import { Button, Badge } from './ui';
+import {
+  Clipboard,
+  Check,
+  Upload,
+  KeyRound,
+  Plus,
+  Trash2,
+  ShieldCheck,
+  X,
+  RefreshCw,
+  Terminal,
+  AlertTriangle,
+} from 'lucide-react';
 
 export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
   const [activeOrgId, setActiveOrgId] = useState<string>(
@@ -18,7 +25,7 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [uploadingArch, setUploadingArch] = useState<'x64' | 'x86' | null>(null);
-  const [message, setMessage] = useState<{ text: string, type: 'success' | 'error' } | null>(null);
+  const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const x64FileRef = useRef<HTMLInputElement>(null);
   const x86FileRef = useRef<HTMLInputElement>(null);
   const [enrollmentTokens, setEnrollmentTokens] = useState<any[]>([]);
@@ -48,6 +55,15 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
   useEffect(() => {
     loadEnrollmentData();
   }, [activeOrgId, loadEnrollmentData]);
+
+  useEffect(() => {
+    const handleOrgSwitch = (e: any) => {
+      const newOrg = e.detail?.orgId || localStorage.getItem('activeOrgId') || adminUser?.organizationId || '';
+      setActiveOrgId(newOrg);
+    };
+    window.addEventListener('zepwire_org_switched', handleOrgSwitch);
+    return () => window.removeEventListener('zepwire_org_switched', handleOrgSwitch);
+  }, [adminUser?.organizationId]);
 
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,26 +124,14 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
       setMessage({ text: err.message || 'Failed to dismiss pending enrollment.', type: 'error' });
     }
   };
-  
-  useEffect(() => {
-    const handleOrgSwitch = (e: any) => {
-      const newOrg = e.detail?.orgId || localStorage.getItem('activeOrgId') || adminUser?.organizationId || '';
-      setActiveOrgId(newOrg);
-    };
-    window.addEventListener('zepwire_org_switched', handleOrgSwitch);
-    return () => window.removeEventListener('zepwire_org_switched', handleOrgSwitch);
-  }, [adminUser?.organizationId]);
 
   const orgId = activeOrgId || adminUser?.organizationId || '';
   const baseUrl = window.location.origin + '/';
 
   const windowsScript = `irm '${baseUrl}api/ClientDownloads/WindowsInstaller/${orgId}'|iex`;
-  
   const linuxBinScript = `curl -fsSL ${baseUrl}api/ClientDownloads/LinuxInstaller-x64/${orgId} -o /tmp/Zepwire_LinuxAgent_x64.bin && sudo bash /tmp/Zepwire_LinuxAgent_x64.bin`;
   const macArmScript = `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-arm64/${orgId} | sudo bash`;
   const macIntelScript = `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-x64/${orgId} | sudo bash`;
-  const ubuntuScript = linuxBinScript;
-  const manjaroScript = linuxBinScript;
 
   const winX64Uri = `${baseUrl}api/custom-binaries/win-x64/desktop/${orgId}`;
   const winX86Uri = `${baseUrl}api/custom-binaries/win-x86/desktop/${orgId}`;
@@ -138,14 +142,14 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 2000);
     } catch (err) {
-      console.error("Failed to copy", err);
+      console.error('Failed to copy', err);
     }
   };
 
   const handleUpload = async (arch: 'x64' | 'x86', e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || !e.target.files[0]) return;
     const file = e.target.files[0];
-    
+
     setUploadingArch(arch);
     setMessage(null);
     try {
@@ -161,39 +165,199 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
     }
   };
 
+  const agentScripts = [
+    { id: 'win', label: 'Windows 10/11 (32-bit & 64-bit)', cmd: windowsScript },
+    { id: 'linux', label: 'Universal Linux (Ubuntu, Debian, RHEL, Arch, etc.)', cmd: linuxBinScript },
+    { id: 'mac-arm', label: 'macOS Apple Silicon (M1/M2/M3/M4)', cmd: macArmScript },
+    { id: 'mac-intel', label: 'macOS Intel (x64)', cmd: macIntelScript },
+  ];
+
   return (
- <div className="max-w-4xl mx-auto space-y-8">
-      <div>
- <h2 className="font-sans text-2xl font-semibold text-[var(--text-primary)] tracking-tight">Deploy</h2>
- <p className="font-sans text-xs text-[var(--text-muted)] mt-1">Copy and paste on a remote computer to install the agent.</p>
+    <div className="w-full space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="font-sans text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Deploy</h2>
+          <p className="font-sans text-xs mt-1 text-[var(--text-muted)]">
+            Install agents with one-line commands, manage custom attended binaries, and control device enrollment.
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={RefreshCw}
+          onClick={loadEnrollmentData}
+          disabled={loadingEnrollment}
+        >
+          Refresh
+        </Button>
       </div>
 
       {message && (
- <div className={`p-4 rounded-md font-sans text-sm ${message.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
-          {message.text}
+        <div
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-lg border text-xs font-medium ${
+            message.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-400'
+              : 'bg-rose-500/10 border-rose-500/25 text-rose-600 dark:text-rose-400'
+          }`}
+        >
+          <span>{message.text}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X size={14} />
+          </button>
         </div>
       )}
 
-      <div className="bg-[var(--bg-surface)] p-8 rounded-xl border border-[var(--border)] shadow-sm space-y-6">
-        <div className="flex items-center justify-between gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="p-6 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-sm space-y-5">
+          <div className="flex items-center gap-3.5 pb-4 border-b border-[var(--border)]">
+            <div className="squircle w-10 h-10 rounded-[12px] bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center shrink-0">
+              <Terminal size={20} />
+            </div>
+            <div>
+              <h3 className="font-medium text-base text-[var(--text-primary)]">Persistent Agents</h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Copy and run on a remote computer to install the unattended agent.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {agentScripts.map((item) => (
+              <div key={item.id} className="space-y-1.5">
+                <label className="block text-xs font-medium text-[var(--text-muted)]">{item.label}</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={item.cmd}
+                    className="flex-1 min-w-0 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--input-focus-ring)]"
+                  />
+                  <Button
+                    variant={copiedId === item.id ? 'primary' : 'secondary'}
+                    size="sm"
+                    icon={copiedId === item.id ? Check : Clipboard}
+                    onClick={() => handleCopy(item.cmd, item.id)}
+                    className="shrink-0 min-w-[82px]"
+                  >
+                    {copiedId === item.id ? 'Copied' : 'Copy'}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="p-6 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-sm flex flex-col gap-5">
+          <div className="flex items-center gap-3.5 pb-4 border-b border-[var(--border)]">
+            <div className="squircle w-10 h-10 rounded-[12px] bg-sky-500/10 text-sky-500 flex items-center justify-center shrink-0">
+              <Upload size={20} />
+            </div>
+            <div>
+              <h3 className="font-medium text-base text-[var(--text-primary)]">Attended Support Binaries</h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Upload signed custom attended support clients for end-users.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="p-4 rounded-lg border border-[var(--border)] bg-[var(--bg-app)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">Windows 10/11 (64-bit)</span>
+                {adminUser.isServerAdmin && (
+                  <>
+                    <input type="file" ref={x64FileRef} className="hidden" accept=".exe" onChange={(e) => handleUpload('x64', e)} />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={Upload}
+                      onClick={() => x64FileRef.current?.click()}
+                      disabled={uploadingArch === 'x64'}
+                    >
+                      {uploadingArch === 'x64' ? 'Uploading...' : 'Upload'}
+                    </Button>
+                  </>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={winX64Uri}
+                  className="flex-1 min-w-0 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-[var(--text-muted)] outline-none"
+                />
+                <Button
+                  variant={copiedId === 'win64-uri' ? 'primary' : 'secondary'}
+                  size="sm"
+                  icon={copiedId === 'win64-uri' ? Check : Clipboard}
+                  onClick={() => handleCopy(winX64Uri, 'win64-uri')}
+                  className="shrink-0 min-w-[82px]"
+                >
+                  {copiedId === 'win64-uri' ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-lg border border-[var(--border)] bg-[var(--bg-app)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">Windows 10/11 (32-bit)</span>
+                {adminUser.isServerAdmin && (
+                  <>
+                    <input type="file" ref={x86FileRef} className="hidden" accept=".exe" onChange={(e) => handleUpload('x86', e)} />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={Upload}
+                      onClick={() => x86FileRef.current?.click()}
+                      disabled={uploadingArch === 'x86'}
+                    >
+                      {uploadingArch === 'x86' ? 'Uploading...' : 'Upload'}
+                    </Button>
+                  </>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={winX86Uri}
+                  className="flex-1 min-w-0 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs font-mono tabular-nums text-[var(--text-muted)] outline-none"
+                />
+                <Button
+                  variant={copiedId === 'win86-uri' ? 'primary' : 'secondary'}
+                  size="sm"
+                  icon={copiedId === 'win86-uri' ? Check : Clipboard}
+                  onClick={() => handleCopy(winX86Uri, 'win86-uri')}
+                  className="shrink-0 min-w-[82px]"
+                >
+                  {copiedId === 'win86-uri' ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-auto flex items-start gap-2.5 p-3 rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[11px] leading-relaxed">
+            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+            <span>Custom attended binaries must be re-uploaded whenever a new server Docker image is deployed.</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="p-6 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-sm space-y-5">
+        <div className="flex items-center gap-3.5 pb-4 border-b border-[var(--border)]">
+          <div className="squircle w-10 h-10 rounded-[12px] bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+            <KeyRound size={20} />
+          </div>
           <div>
-            <h3 className="font-medium text-lg text-[var(--text-primary)] flex items-center gap-2">
-              <KeyRound size={18} className="text-sky-500" />
-              Reusable Enrollment Tokens
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-1">
-              Use one token across unlimited devices (or set a max device cap). Each machine exchanges it for its own unique device credential on first boot.
+            <h3 className="font-medium text-base text-[var(--text-primary)]">Reusable Enrollment Tokens</h3>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Use one token across unlimited devices (or set a cap). Each device exchanges it for a unique credential on first boot.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={loadEnrollmentData}
-            disabled={loadingEnrollment}
-            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw size={13} className={loadingEnrollment ? 'animate-spin' : ''} />
-            Refresh
-          </button>
         </div>
 
         <form onSubmit={handleCreateToken} className="grid grid-cols-1 md:grid-cols-[1fr_140px_140px_auto] gap-3 items-end">
@@ -204,7 +368,7 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
               value={newTokenLabel}
               onChange={(e) => setNewTokenLabel(e.target.value)}
               placeholder="e.g. HQ Windows Rollout"
-              className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-primary)] outline-none"
+              className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--input-focus-ring)]"
             />
           </div>
           <div>
@@ -215,7 +379,7 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
               value={newTokenMaxUses}
               onChange={(e) => setNewTokenMaxUses(e.target.value)}
               placeholder="Unlimited"
-              className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-primary)] outline-none"
+              className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--input-focus-ring)]"
             />
           </div>
           <div>
@@ -226,29 +390,24 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
               value={newTokenExpiryDays}
               onChange={(e) => setNewTokenExpiryDays(e.target.value)}
               placeholder="Never"
-              className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-primary)] outline-none"
+              className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--input-focus-ring)]"
             />
           </div>
-          <button
-            type="submit"
-            disabled={creatingToken}
-            className="px-4 py-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white rounded-md text-sm font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Plus size={16} />
+          <Button type="submit" variant="primary" size="sm" icon={Plus} disabled={creatingToken} className="h-[34px]">
             {creatingToken ? 'Creating...' : 'Create Token'}
-          </button>
+          </Button>
         </form>
 
         {revealedToken && (
-          <div className="p-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 space-y-2">
+          <div className="p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                 Copy this enrollment token now (shown once)
               </span>
               <button
                 type="button"
                 onClick={() => setRevealedToken(null)}
-                className="text-emerald-700 dark:text-emerald-300 hover:opacity-75 cursor-pointer"
+                className="text-emerald-600 dark:text-emerald-400 hover:opacity-75 cursor-pointer"
               >
                 <X size={14} />
               </button>
@@ -258,16 +417,16 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
                 type="text"
                 readOnly
                 value={revealedToken}
-                className="flex-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-md px-3 py-1.5 text-xs font-mono text-[var(--text-primary)] outline-none"
+                className="flex-1 min-w-0 bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-xs font-mono text-[var(--text-primary)] outline-none"
               />
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
+                icon={copiedId === 'revealed-token' ? Check : Clipboard}
                 onClick={() => handleCopy(revealedToken, 'revealed-token')}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               >
-                {copiedId === 'revealed-token' ? <Check size={14} /> : <Clipboard size={14} />}
-                Copy
-              </button>
+                {copiedId === 'revealed-token' ? 'Copied' : 'Copy'}
+              </Button>
             </div>
             <div className="text-[11px] font-mono text-[var(--text-muted)] break-all pt-1">
               POST {baseUrl}api/Devices/enroll — body: &#123;&quot;enrollmentToken&quot;:&quot;{revealedToken}&quot;&#125;
@@ -279,24 +438,24 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
           <table className="w-full text-left text-xs">
             <thead className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)]">
               <tr>
-                <th className="py-2.5 px-3">Label</th>
-                <th className="py-2.5 px-3">Prefix</th>
-                <th className="py-2.5 px-3">Usage</th>
-                <th className="py-2.5 px-3">Expires</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Action</th>
+                <th className="py-2.5 px-3 font-medium">Label</th>
+                <th className="py-2.5 px-3 font-medium">Prefix</th>
+                <th className="py-2.5 px-3 font-medium">Usage</th>
+                <th className="py-2.5 px-3 font-medium">Expires</th>
+                <th className="py-2.5 px-3 font-medium">Status</th>
+                <th className="py-2.5 px-3 font-medium text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
               {enrollmentTokens.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-[var(--text-muted)]">
+                  <td colSpan={6} className="py-8 text-center text-[var(--text-muted)]">
                     No reusable enrollment tokens created yet.
                   </td>
                 </tr>
               ) : (
                 enrollmentTokens.map((t) => (
-                  <tr key={t.id}>
+                  <tr key={t.id} className="hover:bg-[var(--bg-app)]/50 transition-colors">
                     <td className="py-2.5 px-3 font-medium text-[var(--text-primary)]">{t.label}</td>
                     <td className="py-2.5 px-3 font-mono text-[var(--text-muted)]">{t.tokenPrefix}...</td>
                     <td className="py-2.5 px-3 font-mono tabular-nums text-[var(--text-primary)]">
@@ -306,16 +465,16 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
                       {t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : 'Never'}
                     </td>
                     <td className="py-2.5 px-3">
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${t.isRevoked ? 'bg-rose-500/15 text-rose-500' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'}`}>
+                      <Badge variant={t.isRevoked ? 'danger' : 'success'} size="sm" dot>
                         {t.isRevoked ? 'Revoked' : 'Active'}
-                      </span>
+                      </Badge>
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       {!t.isRevoked && (
                         <button
                           type="button"
                           onClick={() => handleRevokeToken(t.id)}
-                          className="text-rose-500 hover:text-rose-600 font-medium inline-flex items-center gap-1 cursor-pointer"
+                          className="text-rose-500 hover:text-rose-400 font-medium inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Trash2 size={13} />
                           Revoke
@@ -330,27 +489,36 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
         </div>
       </div>
 
-      <div className="bg-[var(--bg-surface)] p-8 rounded-xl border border-[var(--border)] shadow-sm space-y-4">
-        <div>
-          <h3 className="font-medium text-lg text-[var(--text-primary)] flex items-center gap-2">
-            <ShieldCheck size={18} className="text-amber-500" />
-            Pending Enrollments ({pendingEnrollments.length})
-          </h3>
-          <p className="text-xs text-[var(--text-muted)] mt-1">
-            Unknown or stale agents rejected by DeviceCameOnline appear here for admin approval or dismissal.
-          </p>
+      <div className="p-6 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-sm space-y-5">
+        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+          <div className="flex items-center gap-3.5">
+            <div className="squircle w-10 h-10 rounded-[12px] bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+              <ShieldCheck size={20} />
+            </div>
+            <div>
+              <h3 className="font-medium text-base text-[var(--text-primary)] flex items-center gap-2">
+                Pending Enrollments
+                <Badge variant={pendingEnrollments.length > 0 ? 'warning' : 'neutral'} size="sm">
+                  {pendingEnrollments.length}
+                </Badge>
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Unknown or stale agents awaiting administrator approval or dismissal.
+              </p>
+            </div>
+          </div>
         </div>
 
         {approvedSecret && (
-          <div className="p-4 rounded-lg border border-sky-500/40 bg-sky-500/10 space-y-2">
+          <div className="p-4 rounded-lg border border-sky-500/30 bg-sky-500/10 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-sky-700 dark:text-sky-300">
+              <span className="text-xs font-semibold text-sky-600 dark:text-sky-400">
                 Approved {approvedSecret.deviceId} — one-time enrollment secret
               </span>
               <button
                 type="button"
                 onClick={() => setApprovedSecret(null)}
-                className="text-sky-700 dark:text-sky-300 hover:opacity-75 cursor-pointer"
+                className="text-sky-600 dark:text-sky-400 hover:opacity-75 cursor-pointer"
               >
                 <X size={14} />
               </button>
@@ -360,16 +528,16 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
                 type="text"
                 readOnly
                 value={approvedSecret.secret}
-                className="flex-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-md px-3 py-1.5 text-xs font-mono text-[var(--text-primary)] outline-none"
+                className="flex-1 min-w-0 bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-xs font-mono text-[var(--text-primary)] outline-none"
               />
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
+                icon={copiedId === 'approved-secret' ? Check : Clipboard}
                 onClick={() => handleCopy(approvedSecret.secret, 'approved-secret')}
-                className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               >
-                {copiedId === 'approved-secret' ? <Check size={14} /> : <Clipboard size={14} />}
-                Copy
-              </button>
+                {copiedId === 'approved-secret' ? 'Copied' : 'Copy'}
+              </Button>
             </div>
           </div>
         )}
@@ -378,40 +546,34 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
           <table className="w-full text-left text-xs">
             <thead className="bg-[var(--input-bg)] border-b border-[var(--border)] text-[var(--text-muted)]">
               <tr>
-                <th className="py-2.5 px-3">Device ID</th>
-                <th className="py-2.5 px-3">Hostname</th>
-                <th className="py-2.5 px-3">Reason</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
+                <th className="py-2.5 px-3 font-medium">Device ID</th>
+                <th className="py-2.5 px-3 font-medium">Hostname</th>
+                <th className="py-2.5 px-3 font-medium">Reason</th>
+                <th className="py-2.5 px-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
               {pendingEnrollments.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-[var(--text-muted)]">
+                  <td colSpan={4} className="py-8 text-center text-[var(--text-muted)]">
                     No pending enrollment requests.
                   </td>
                 </tr>
               ) : (
                 pendingEnrollments.map((p) => (
-                  <tr key={p.id}>
+                  <tr key={p.id} className="hover:bg-[var(--bg-app)]/50 transition-colors">
                     <td className="py-2.5 px-3 font-mono text-[var(--text-primary)]">{p.claimedDeviceID || p.deviceId}</td>
                     <td className="py-2.5 px-3 text-[var(--text-primary)]">{p.deviceName || '-'}</td>
                     <td className="py-2.5 px-3 text-[var(--text-muted)]">{p.reason || 'Unknown device'}</td>
-                    <td className="py-2.5 px-3 text-right space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => handleApprovePending(p.id)}
-                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-medium cursor-pointer"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDismissPending(p.id)}
-                        className="px-2.5 py-1 bg-rose-600/15 hover:bg-rose-600/25 text-rose-500 rounded text-xs font-medium cursor-pointer"
-                      >
-                        Dismiss
-                      </button>
+                    <td className="py-2.5 px-3 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <Button variant="primary" size="sm" onClick={() => handleApprovePending(p.id)}>
+                          Approve
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={() => handleDismissPending(p.id)}>
+                          Dismiss
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -420,111 +582,6 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
           </table>
         </div>
       </div>
-
-      <div className="bg-[var(--bg-surface)] p-8 rounded-xl border border-[var(--border)] shadow-sm space-y-6">
- <h3 className="font-medium text-lg text-emerald-600 mb-2">Persistent Agents</h3>
-        
- <div className="space-y-4">
-          <div>
- <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">Windows 10/11 (32-Bit and 64-Bit)</label>
- <div className="flex gap-2">
- <input type="text" readOnly value={windowsScript} className="flex-1 bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-muted)] font-mono tabular-nums outline-none" />
- <button onClick={() => handleCopy(windowsScript, 'win')} className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md transition-colors flex items-center justify-center min-w-[48px]">
-                {copiedId === 'win' ? <Check size={18} /> : <Clipboard size={18} />}
-              </button>
-            </div>
-          </div>
-
-          <div>
- <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">Universal Linux (Ubuntu, Debian, RHEL, CentOS, Fedora, Arch, Manjaro, etc.)</label>
- <div className="flex gap-2">
- <input type="text" readOnly value={linuxBinScript} className="flex-1 bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-muted)] font-mono tabular-nums outline-none" />
- <button onClick={() => handleCopy(linuxBinScript, 'linux')} className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md transition-colors flex items-center justify-center min-w-[48px]">
-                {copiedId === 'linux' ? <Check size={18} /> : <Clipboard size={18} />}
-              </button>
-            </div>
-          </div>
-
-          <div>
- <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">macOS Apple Silicon (M1/M2/M3/M4)</label>
- <div className="flex gap-2">
- <input type="text" readOnly value={macArmScript} className="flex-1 bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-muted)] font-mono tabular-nums outline-none" />
- <button onClick={() => handleCopy(macArmScript, 'mac-arm')} className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md transition-colors flex items-center justify-center min-w-[48px]">
-                {copiedId === 'mac-arm' ? <Check size={18} /> : <Clipboard size={18} />}
-              </button>
-            </div>
-          </div>
-
-          <div>
- <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">macOS Intel (x64)</label>
- <div className="flex gap-2">
- <input type="text" readOnly value={macIntelScript} className="flex-1 bg-[var(--input-bg)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-muted)] font-mono tabular-nums outline-none" />
- <button onClick={() => handleCopy(macIntelScript, 'mac-intel')} className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md transition-colors flex items-center justify-center min-w-[48px]">
-                {copiedId === 'mac-intel' ? <Check size={18} /> : <Clipboard size={18} />}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
- <div className="bg-[var(--bg-surface)] p-8 rounded-xl border border-[var(--border)] shadow-sm space-y-6">
-        <div>
- <h3 className="font-medium text-lg text-emerald-600 mb-2">Attended Support</h3>
- <p className="text-sm text-[var(--text-muted)] mb-2">
-            You can upload custom versions of the attended support client (i.e. "Zepwire_Desktop.exe") 
-            and send the download link to end-users when they need support. For example, you could sign 
-            the EXE with a commercial certificate so the end-user (hopefully) doesn't see a SmartScreen warning about the file.
-          </p>
- <p className="text-sm text-amber-600 font-semibold">
-            NOTE: These binaries must be manually updated each time a new Docker image is pulled.
-          </p>
-        </div>
-
- <div className="space-y-6">
- <div className="space-y-2 border border-[var(--border)] rounded-lg p-4 bg-[var(--input-bg)]">
- <div className="flex items-center justify-between">
- <label className="block text-sm font-semibold text-[var(--text-primary)]">Windows 10/11 (64-Bit)</label>
-              {adminUser.isServerAdmin && (
- <div className="flex items-center gap-2">
- <input type="file" ref={x64FileRef} className="hidden" accept=".exe" onChange={e => handleUpload('x64', e)} />
- <button onClick={() => x64FileRef.current?.click()} disabled={uploadingArch === 'x64'} className="text-xs px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-muted)] font-semibold rounded hover:bg-[var(--input-bg)] transition-colors flex items-center gap-1">
-                    <Upload size={14} /> {uploadingArch === 'x64' ? 'Uploading...' : 'Upload Binary'}
-                  </button>
-                </div>
-              )}
-            </div>
- <div className="flex gap-2">
- <input type="text" readOnly value={winX64Uri} className="flex-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-muted)] font-mono tabular-nums outline-none" />
- <button onClick={() => handleCopy(winX64Uri, 'win64-uri')} className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md transition-colors flex items-center justify-center min-w-[48px]">
-                {copiedId === 'win64-uri' ? <Check size={18} /> : <Clipboard size={18} />}
-              </button>
-            </div>
-          </div>
-
- <div className="space-y-2 border border-[var(--border)] rounded-lg p-4 bg-[var(--input-bg)]">
- <div className="flex items-center justify-between">
- <label className="block text-sm font-semibold text-[var(--text-primary)]">Windows 10/11 (32-Bit)</label>
-              {adminUser.isServerAdmin && (
- <div className="flex items-center gap-2">
- <input type="file" ref={x86FileRef} className="hidden" accept=".exe" onChange={e => handleUpload('x86', e)} />
- <button onClick={() => x86FileRef.current?.click()} disabled={uploadingArch === 'x86'} className="text-xs px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border)] text-[var(--text-muted)] font-semibold rounded hover:bg-[var(--input-bg)] transition-colors flex items-center gap-1">
-                    <Upload size={14} /> {uploadingArch === 'x86' ? 'Uploading...' : 'Upload Binary'}
-                  </button>
-                </div>
-              )}
-            </div>
- <div className="flex gap-2">
- <input type="text" readOnly value={winX86Uri} className="flex-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-md px-3 py-2 text-sm text-[var(--text-muted)] font-mono tabular-nums outline-none" />
- <button onClick={() => handleCopy(winX86Uri, 'win86-uri')} className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md transition-colors flex items-center justify-center min-w-[48px]">
-                {copiedId === 'win86-uri' ? <Check size={18} /> : <Clipboard size={18} />}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
-
-
-

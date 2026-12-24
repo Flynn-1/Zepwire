@@ -380,10 +380,125 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         return Path.Combine(cacheDir, "self-service-catalog.json");
     }
 
-    public AppModelItem? FeaturedApp => Apps.FirstOrDefault(a => a.IsUpdateAvailable) ?? Apps.FirstOrDefault();
+    private List<string> _featuredAppIds = new();
+    private int _featuredAutoRotateSeconds = 6;
+    private int _featuredIndex = 0;
+    private bool _isFeaturedHovered = false;
+    private double _featuredSlideOffset = 0;
+    private double _featuredSlideOpacity = 1;
+    private Avalonia.Threading.DispatcherTimer? _featuredTimer;
+
+    public double FeaturedSlideOffset
+    {
+        get => _featuredSlideOffset;
+        set { _featuredSlideOffset = value; OnPropertyChanged(); }
+    }
+
+    public double FeaturedSlideOpacity
+    {
+        get => _featuredSlideOpacity;
+        set { _featuredSlideOpacity = value; OnPropertyChanged(); }
+    }
+
+    private List<AppModelItem> GetFeaturedAppList()
+    {
+        if (_featuredAppIds.Count > 0)
+        {
+            var resolved = new List<AppModelItem>();
+            foreach (var id in _featuredAppIds)
+            {
+                var found = Apps.FirstOrDefault(a => string.Equals(a.AppId, id, StringComparison.OrdinalIgnoreCase));
+                if (found != null) resolved.Add(found);
+            }
+            if (resolved.Count > 0) return resolved;
+        }
+        var fallback = Apps.FirstOrDefault(a => a.IsUpdateAvailable) ?? Apps.FirstOrDefault();
+        return fallback != null ? new List<AppModelItem> { fallback } : new List<AppModelItem>();
+    }
+
+    public AppModelItem? FeaturedApp
+    {
+        get
+        {
+            var list = GetFeaturedAppList();
+            if (list.Count == 0) return null;
+            var idx = ((_featuredIndex % list.Count) + list.Count) % list.Count;
+            return list[idx];
+        }
+    }
+
+    public bool HasMultipleFeatured => GetFeaturedAppList().Count > 1;
+    public string FeaturedCounterText
+    {
+        get
+        {
+            var list = GetFeaturedAppList();
+            if (list.Count <= 1) return "";
+            var idx = ((_featuredIndex % list.Count) + list.Count) % list.Count;
+            return $"{idx + 1} / {list.Count}";
+        }
+    }
+
     public bool HasFeaturedApp => !IsEmpty && FeaturedApp != null;
     public string FeaturedAppButtonText => FeaturedApp?.IsUpdateAvailable == true ? "UPDATE NOW" : (FeaturedApp?.IsInstalled == true ? "OPEN" : "GET NOW");
     public string FeaturedAppVersionText => FeaturedApp != null ? (string.IsNullOrEmpty(FeaturedApp.Version) ? "" : $"Version {FeaturedApp.Version}") : "";
+
+    private void NotifyFeaturedChanged()
+    {
+        OnPropertyChanged(nameof(FeaturedApp));
+        OnPropertyChanged(nameof(HasFeaturedApp));
+        OnPropertyChanged(nameof(HasMultipleFeatured));
+        OnPropertyChanged(nameof(FeaturedCounterText));
+        OnPropertyChanged(nameof(FeaturedAppButtonText));
+        OnPropertyChanged(nameof(FeaturedAppVersionText));
+    }
+
+    private void ResetFeaturedTimer()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_featuredTimer != null)
+            {
+                _featuredTimer.Stop();
+                _featuredTimer = null;
+            }
+            if (_featuredAutoRotateSeconds <= 0 || GetFeaturedAppList().Count <= 1) return;
+
+            _featuredTimer = new Avalonia.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(_featuredAutoRotateSeconds)
+            };
+            _featuredTimer.Tick += async (_, _) =>
+            {
+                if (_isFeaturedHovered) return;
+                await StepFeaturedAsync(1);
+            };
+            _featuredTimer.Start();
+        });
+    }
+
+    private async Task StepFeaturedAsync(int delta)
+    {
+        var list = GetFeaturedAppList();
+        if (list.Count <= 1) return;
+
+        FeaturedSlideOpacity = 0.0;
+        FeaturedSlideOffset = delta > 0 ? -24 : 24;
+        await Task.Delay(180);
+
+        _featuredIndex = (((_featuredIndex + delta) % list.Count) + list.Count) % list.Count;
+        FeaturedSlideOffset = delta > 0 ? 24 : -24;
+        NotifyFeaturedChanged();
+
+        await Task.Delay(16);
+        FeaturedSlideOffset = 0;
+        FeaturedSlideOpacity = 1.0;
+    }
+
+    private void OnFeaturedPointerEntered(object? sender, Avalonia.Input.PointerEventArgs e) => _isFeaturedHovered = true;
+    private void OnFeaturedPointerExited(object? sender, Avalonia.Input.PointerEventArgs e) => _isFeaturedHovered = false;
+    private async void OnPrevFeaturedClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await StepFeaturedAsync(-1);
+    private async void OnNextFeaturedClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await StepFeaturedAsync(1);
 
     /// <summary>True while any app is actively downloading/installing. Blocks the window from being closed.</summary>
     public bool IsAnyInstalling => Apps.Any(a => a.IsDownloading);
@@ -824,13 +939,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
     private static string GetAdvertisedAppSize(string appName)
     {
-        if (appName.Contains("Chrome", StringComparison.OrdinalIgnoreCase)) return "184 MB";
-        if (appName.Contains("Slack", StringComparison.OrdinalIgnoreCase)) return "128 MB";
-        if (appName.Contains("Code", StringComparison.OrdinalIgnoreCase) || appName.Contains("Visual Studio", StringComparison.OrdinalIgnoreCase)) return "240 MB";
-        if (appName.Contains("Docker", StringComparison.OrdinalIgnoreCase)) return "512 MB";
-        if (appName.Contains("Zscaler", StringComparison.OrdinalIgnoreCase)) return "65 MB";
-        if (appName.Contains("WireGuard", StringComparison.OrdinalIgnoreCase)) return "14 MB";
-        return "50 MB";
+        return string.Empty;
     }
 
     private static bool MatchesAppName(string installedName, string catalogName)
@@ -1163,7 +1272,35 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                     await File.WriteAllTextAsync(GetCatalogCachePath(), ipcResponse.Body);
                 }
                 catch { }
+                try
+                {
+                    var featRes = await SendSelfServiceIpcAsync(new { Action = "featured" });
+                    if (featRes.Ok && !string.IsNullOrWhiteSpace(featRes.Body))
+                    {
+                        using var fDoc = System.Text.Json.JsonDocument.Parse(featRes.Body);
+                        var fRoot = fDoc.RootElement;
+                        var ids = new List<string>();
+                        if ((fRoot.TryGetProperty("featuredAppIds", out var arr) || fRoot.TryGetProperty("FeaturedAppIds", out arr)) &&
+                            arr.ValueKind == System.Text.Json.JsonValueKind.Array)
+                        {
+                            foreach (var el in arr.EnumerateArray())
+                            {
+                                var s = el.GetString();
+                                if (!string.IsNullOrWhiteSpace(s)) ids.Add(s);
+                            }
+                        }
+                        var secs = 6;
+                        if (fRoot.TryGetProperty("autoRotateSeconds", out var secEl) || fRoot.TryGetProperty("AutoRotateSeconds", out secEl))
+                        {
+                            secs = secEl.GetInt32();
+                        }
+                        _featuredAppIds = ids;
+                        _featuredAutoRotateSeconds = secs;
+                    }
+                }
+                catch { }
                 PopulateAppsFromJson(ipcResponse.Body, config, localOs, localArch, offline: false);
+                ResetFeaturedTimer();
             }
             else if (Apps.Count == 0)
             {
@@ -1375,10 +1512,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         OnPropertyChanged(nameof(FooterText));
         OnPropertyChanged(nameof(AvailableSubtitleText));
         FilteredApps = new ObservableCollection<AppModelItem>(filtered);
-        OnPropertyChanged(nameof(FeaturedApp));
-        OnPropertyChanged(nameof(HasFeaturedApp));
-        OnPropertyChanged(nameof(FeaturedAppButtonText));
-        OnPropertyChanged(nameof(FeaturedAppVersionText));
+        NotifyFeaturedChanged();
         UpdateEmptyStateContent();
     }
 
@@ -1468,9 +1602,12 @@ public class AppModelItem : INotifyPropertyChanged
     public string Description => _description;
     public string DownloadUrl => _downloadUrl;
     public string Category => _category;
+    public string AppId => _appId;
     public string Version => _version;
     public bool HasVersion => !string.IsNullOrWhiteSpace(_version);
     public string Size => _size;
+    public bool HasSize => !string.IsNullOrWhiteSpace(_size);
+    public bool ShowMetaSeparator => HasVersion && HasSize;
     public string LastUpdated => _lastUpdated;
     public string SoftwareName { get; set; } = string.Empty;
     public string Remarks

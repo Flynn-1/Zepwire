@@ -426,6 +426,35 @@ public class SelfServiceAppsController : ControllerBase
         return NotFound(new { Message = "Progress not found" });
     }
 
+    [HttpGet("featured")]
+    public async Task<IActionResult> GetFeatured([FromQuery] string? deviceId = null)
+    {
+        string? orgId = null;
+        var userRes = await _authService.GetUser();
+        if (userRes.IsSuccess && userRes.Value != null)
+        {
+            orgId = userRes.Value.IsServerAdmin
+                ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID)
+                : userRes.Value.OrganizationID;
+        }
+        else if (!string.IsNullOrWhiteSpace(deviceId))
+        {
+            using var dbContext = _appDbFactory.GetContext();
+            var device = await dbContext.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.ID == deviceId.Trim());
+            if (device == null || !VerifyDeviceTokenHeader(device))
+            {
+                return Unauthorized();
+            }
+            orgId = device.OrganizationID;
+        }
+        else
+        {
+            return Unauthorized();
+        }
+
+        return Ok(_workflowService.GetFeaturedConfig(orgId ?? string.Empty));
+    }
+
     [HttpPost("install")]
     public async Task<IActionResult> InstallApp([FromBody] SelfServiceInstallRequest request)
     {

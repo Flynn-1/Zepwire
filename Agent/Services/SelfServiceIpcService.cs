@@ -410,6 +410,14 @@ public class SelfServiceIpcService : BackgroundService
                 var listUrl = $"{host}/api/SelfServiceApps?deviceId={Uri.EscapeDataString(deviceId)}&os={Uri.EscapeDataString(req.Os ?? string.Empty)}&arch={Uri.EscapeDataString(req.Arch ?? string.Empty)}";
                 return await SendSignedRequestAsync(HttpMethod.Get, listUrl, null, token, cancellationToken);
 
+            case "featured":
+                if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(token))
+                {
+                    return new IpcResponse { Ok = false, StatusCode = 503, Error = "Agent is not configured or verified." };
+                }
+                var featuredUrl = $"{host}/api/SelfServiceApps/featured?deviceId={Uri.EscapeDataString(deviceId)}";
+                return await SendSignedRequestAsync(HttpMethod.Get, featuredUrl, null, token, cancellationToken);
+
             case "progress":
                 if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(token))
                 {

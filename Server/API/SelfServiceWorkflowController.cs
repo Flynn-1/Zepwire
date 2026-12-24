@@ -1,11 +1,15 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Distributed;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Zepwire.Server.Auth;
 using Zepwire.Server.Data;
 using Zepwire.Server.Hubs;
 using Zepwire.Server.Services;
+using Zepwire.Shared;
 using Zepwire.Shared.Interfaces;
 
 namespace Zepwire.Server.API;
@@ -51,6 +55,58 @@ public class SelfServiceWorkflowController : ControllerBase
         _hubContext = hubContext;
         _agentSessionCache = agentSessionCache;
         _distributedCache = distributedCache;
+    }
+
+    [HttpGet("featured")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetFeatured([FromQuery] string? deviceId = null)
+    {
+        string? orgId = null;
+        var userRes = await _authService.GetUser();
+        if (userRes.IsSuccess && userRes.Value != null)
+        {
+            orgId = userRes.Value.IsServerAdmin
+                ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID)
+                : userRes.Value.OrganizationID;
+        }
+        else if (!string.IsNullOrWhiteSpace(deviceId))
+        {
+            using var db = _appDbFactory.GetContext();
+            var device = await db.Devices.FindAsync(deviceId.Trim());
+            if (device != null &&
+                Request.Headers.TryGetValue(AppConstants.DeviceVerificationTokenHeaderName, out var tok) &&
+                !string.IsNullOrWhiteSpace(tok) &&
+                !string.IsNullOrWhiteSpace(device.ServerVerificationToken))
+            {
+                var expected = Encoding.UTF8.GetBytes(device.ServerVerificationToken);
+                var actual = Encoding.UTF8.GetBytes(tok.ToString().Trim());
+                if (expected.Length == actual.Length && CryptographicOperations.FixedTimeEquals(expected, actual))
+                {
+                    orgId = device.OrganizationID;
+                }
+            }
+            if (string.IsNullOrWhiteSpace(orgId)) return Unauthorized();
+        }
+        else
+        {
+            return Unauthorized();
+        }
+
+        return Ok(_workflowService.GetFeaturedConfig(orgId ?? string.Empty));
+    }
+
+    [HttpPost("featured")]
+    public async Task<IActionResult> SaveFeatured([FromBody] SelfServiceFeaturedConfig request)
+    {
+        var userRes = await _authService.GetUser();
+        if (!userRes.IsSuccess || userRes.Value == null) return Unauthorized();
+        var orgId = userRes.Value.IsServerAdmin
+            ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID)
+            : userRes.Value.OrganizationID;
+        if (string.IsNullOrWhiteSpace(orgId)) return BadRequest("Organization is required.");
+
+        _workflowService.SetFeaturedConfig(orgId, request ?? new SelfServiceFeaturedConfig());
+        return Ok(_workflowService.GetFeaturedConfig(orgId));
     }
 
     [HttpGet("history")]

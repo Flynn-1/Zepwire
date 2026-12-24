@@ -2364,6 +2364,18 @@ export const api = {
     return res.json();
   },
 
+  async getSelfServiceFeatured(): Promise<{ featuredAppIds: string[]; autoRotateSeconds: number }> {
+    const res = await fetch(`${API_URL}/api/SelfServiceApps/featured`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to load featured showcase');
+    return res.json();
+  },
+
+  async saveSelfServiceFeatured(featuredAppIds: string[], autoRotateSeconds: number): Promise<{ featuredAppIds: string[]; autoRotateSeconds: number }> {
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/featured`, getFetchOptions('POST', { featuredAppIds, autoRotateSeconds }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to save featured showcase');
+    return res.json();
+  },
+
   async installSelfServiceApp(deviceId: string, appName: string, downloadUrl: string): Promise<void> {
     const absoluteUrl = downloadUrl.startsWith('/')
       ? `${window.location.origin}${downloadUrl}`

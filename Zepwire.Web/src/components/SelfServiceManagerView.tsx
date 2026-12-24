@@ -13,7 +13,7 @@ import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, RefreshCw, S
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import SoftwareTemplateCatalogPanel from './SoftwareTemplateCatalogPanel';
-import { SelfServiceApprovalsPanel, SelfServiceHistoryPanel } from './SelfServiceWorkflowPanels';
+import { SelfServiceApprovalsPanel, SelfServiceHistoryPanel, SelfServiceFeaturedPanel } from './SelfServiceWorkflowPanels';
 import { AdminUser } from '../types';
 
 interface SelfServiceApp {
@@ -410,7 +410,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
     });
   }, [apps, searchText, osFilter]);
 
-  const [activeTab, setActiveTab] = useState<'apps' | 'catalog' | 'approvals' | 'history'>('apps');
+  const [activeTab, setActiveTab] = useState<'apps' | 'catalog' | 'featured' | 'approvals' | 'history'>('apps');
 
   const existingAppKeys = useMemo(() => {
     const set = new Set<string>();
@@ -447,6 +447,17 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('featured')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+            activeTab === 'featured'
+              ? 'bg-[var(--accent)] text-black font-semibold'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          Featured
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('approvals')}
           className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
             activeTab === 'approvals'
@@ -475,6 +486,8 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
           existingAppKeys={existingAppKeys}
           deviceGroups={deviceGroups}
         />
+      ) : activeTab === 'featured' ? (
+        <SelfServiceFeaturedPanel apps={apps} />
       ) : activeTab === 'approvals' ? (
         <SelfServiceApprovalsPanel apps={apps} />
       ) : activeTab === 'history' ? (

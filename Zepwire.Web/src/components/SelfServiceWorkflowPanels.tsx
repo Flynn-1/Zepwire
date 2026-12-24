@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, Check, X, ShieldCheck, History, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { RefreshCw, Check, X, ShieldCheck, History, Clock, CheckCircle2, XCircle, Sparkles, ArrowUp, ArrowDown } from 'lucide-react';
 import { api } from '../lib/api';
 
 interface AppSummary {
@@ -207,6 +207,163 @@ export function SelfServiceApprovalsPanel({ apps }: { apps: AppSummary[] }) {
             })}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
+  const [featuredIds, setFeaturedIds] = useState<string[]>([]);
+  const [autoRotateSeconds, setAutoRotateSeconds] = useState<number>(6);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const cfg = await api.getSelfServiceFeatured();
+        if (mounted) {
+          setFeaturedIds(cfg.featuredAppIds || []);
+          setAutoRotateSeconds(typeof cfg.autoRotateSeconds === 'number' ? cfg.autoRotateSeconds : 6);
+        }
+      } catch (err: any) {
+        if (mounted) setError(err?.message || 'Failed to load featured config.');
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => { mounted = false; };
+  }, []);
+
+  const toggleFeatured = (appId: string) => {
+    setSavedMsg(null);
+    setFeaturedIds(prev => prev.includes(appId) ? prev.filter(id => id !== appId) : [...prev, appId]);
+  };
+
+  const move = (idx: number, dir: -1 | 1) => {
+    setSavedMsg(null);
+    setFeaturedIds(prev => {
+      const next = [...prev];
+      const target = idx + dir;
+      if (target < 0 || target >= next.length) return prev;
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return next;
+    });
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError(null);
+    setSavedMsg(null);
+    try {
+      await api.saveSelfServiceFeatured(featuredIds, autoRotateSeconds);
+      setSavedMsg('Saved! Endpoints update automatically on next open/sync — no reinstall required.');
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save featured showcase.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const appById = new Map(apps.map(a => [a.id, a]));
+
+  return (
+    <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[var(--accent)]" />
+            Featured App Showcase (OTA Carousel)
+          </h3>
+          <p className="text-xs text-[var(--text-muted)]">
+            Choose and order apps for the horizontal auto-rotating banner in the Self-Service Portal. Updates live without reinstalling.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="text-xs text-[var(--text-muted)]">Auto-rotate:</label>
+          <select
+            value={autoRotateSeconds}
+            onChange={(e) => { setSavedMsg(null); setAutoRotateSeconds(Number(e.target.value)); }}
+            className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2 py-1 text-xs text-[var(--text-primary)] outline-none"
+          >
+            <option value={0}>Off</option>
+            <option value={4}>Every 4s</option>
+            <option value={6}>Every 6s</option>
+            <option value={8}>Every 8s</option>
+            <option value={12}>Every 12s</option>
+          </select>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || loading}
+            className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-black text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+          >
+            {saving ? 'Saving...' : 'Save Showcase'}
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="text-xs px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400">{error}</div>}
+      {savedMsg && <div className="text-xs px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">{savedMsg}</div>}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <h4 className="text-xs font-semibold text-[var(--text-primary)]">Slide Order ({featuredIds.length})</h4>
+          {featuredIds.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)] p-4 rounded-lg border border-dashed border-[var(--border)]">
+              No custom featured apps selected — endpoints will default to the first app in the catalog.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {featuredIds.map((id, idx) => {
+                const app = appById.get(id);
+                return (
+                  <div key={id} className="flex items-center justify-between px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs">
+                    <span className="truncate font-medium text-[var(--text-primary)]">
+                      {idx + 1}. {app ? app.name : id}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0 ml-2">
+                      <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} className="p-1 rounded hover:bg-[var(--border)]/40 disabled:opacity-30 cursor-pointer" title="Move up"><ArrowUp className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => move(idx, 1)} disabled={idx === featuredIds.length - 1} className="p-1 rounded hover:bg-[var(--border)]/40 disabled:opacity-30 cursor-pointer" title="Move down"><ArrowDown className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => toggleFeatured(id)} className="p-1 rounded text-rose-400 hover:bg-rose-500/10 cursor-pointer" title="Remove"><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <h4 className="text-xs font-semibold text-[var(--text-primary)]">Available Apps</h4>
+          <div className="space-y-1.5 max-h-[300px] overflow-y-auto pr-1">
+            {apps.map(app => {
+              const selected = featuredIds.includes(app.id);
+              return (
+                <button
+                  key={app.id}
+                  type="button"
+                  onClick={() => toggleFeatured(app.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-left text-xs cursor-pointer transition-colors ${
+                    selected
+                      ? 'border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--text-primary)]'
+                      : 'border-[var(--border)] bg-[var(--input-bg)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  <span className="truncate font-medium">{app.name}</span>
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ml-2 ${
+                    selected ? 'bg-[var(--accent)] text-black' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                  }`}>
+                    {selected ? 'Featured' : '+ Feature'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );

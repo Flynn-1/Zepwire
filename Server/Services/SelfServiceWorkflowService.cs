@@ -35,6 +35,12 @@ public sealed class SelfServiceApprovalRequest
     public string? ResolvedBy { get; set; }
 }
 
+public sealed class SelfServiceFeaturedConfig
+{
+    public List<string> FeaturedAppIds { get; set; } = new();
+    public int AutoRotateSeconds { get; set; } = 6;
+}
+
 public interface ISelfServiceWorkflowService
 {
     void RecordDeploymentStart(string orgId, string deviceId, string deviceName, string appName, string action, string requestedBy);
@@ -44,6 +50,9 @@ public interface ISelfServiceWorkflowService
     bool IsApprovalRequired(string appId);
     List<string> GetApprovalRequiredAppIds();
     void SetApprovalRequired(string appId, bool required);
+
+    SelfServiceFeaturedConfig GetFeaturedConfig(string orgId);
+    void SetFeaturedConfig(string orgId, SelfServiceFeaturedConfig config);
 
     SelfServiceApprovalRequest CreateOrGetPendingRequest(string orgId, string deviceId, string deviceName, string appId, string appName, string requestedBy);
     List<SelfServiceApprovalRequest> GetApprovalRequests(string orgId, string? status = null);
@@ -66,6 +75,7 @@ public sealed class SelfServiceWorkflowService : ISelfServiceWorkflowService
         public List<SelfServiceDeploymentEvent> History { get; set; } = new();
         public List<SelfServiceApprovalRequest> Approvals { get; set; } = new();
         public HashSet<string> ApprovalRequiredAppIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, SelfServiceFeaturedConfig> FeaturedByOrg { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     public SelfServiceWorkflowService(IHostEnvironment hostEnvironment, ILogger<SelfServiceWorkflowService> logger)
@@ -198,6 +208,37 @@ public sealed class SelfServiceWorkflowService : ISelfServiceWorkflowService
         }
     }
 
+    public SelfServiceFeaturedConfig GetFeaturedConfig(string orgId)
+    {
+        if (string.IsNullOrWhiteSpace(orgId)) return new SelfServiceFeaturedConfig();
+        lock (_lock)
+        {
+            if (_store.FeaturedByOrg.TryGetValue(orgId.Trim(), out var cfg) && cfg != null)
+            {
+                return new SelfServiceFeaturedConfig
+                {
+                    FeaturedAppIds = new List<string>(cfg.FeaturedAppIds ?? new()),
+                    AutoRotateSeconds = cfg.AutoRotateSeconds
+                };
+            }
+            return new SelfServiceFeaturedConfig();
+        }
+    }
+
+    public void SetFeaturedConfig(string orgId, SelfServiceFeaturedConfig config)
+    {
+        if (string.IsNullOrWhiteSpace(orgId)) return;
+        lock (_lock)
+        {
+            _store.FeaturedByOrg[orgId.Trim()] = new SelfServiceFeaturedConfig
+            {
+                FeaturedAppIds = (config.FeaturedAppIds ?? new()).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                AutoRotateSeconds = Math.Clamp(config.AutoRotateSeconds, 0, 30)
+            };
+            Save();
+        }
+    }
+
     public SelfServiceApprovalRequest CreateOrGetPendingRequest(string orgId, string deviceId, string deviceName, string appId, string appName, string requestedBy)
     {
         lock (_lock)
@@ -283,6 +324,7 @@ public sealed class SelfServiceWorkflowService : ISelfServiceWorkflowService
             if (loaded != null)
             {
                 loaded.ApprovalRequiredAppIds ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                loaded.FeaturedByOrg ??= new Dictionary<string, SelfServiceFeaturedConfig>(StringComparer.OrdinalIgnoreCase);
                 loaded.History ??= new List<SelfServiceDeploymentEvent>();
                 loaded.Approvals ??= new List<SelfServiceApprovalRequest>();
                 _store = loaded;

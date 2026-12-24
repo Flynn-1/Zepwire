@@ -1100,6 +1100,7 @@ export default function OrganizationView({
                     </div>
                     <CustomSelect
                       value={String(orgConfig.recordingRetentionDays || 60)}
+                      searchable={false}
                       onChange={(val) => handleRetentionDaysChange(parseInt(val) || 60)}
                       className="w-[155px] shrink-0"
                       options={[

@@ -269,6 +269,7 @@ export default function ApiKeysView({
               <CustomSelect
                 value={String(newKeyScope)}
                 disabled={!canCreateKey}
+                searchable={false}
                 onChange={(val) => setNewKeyScope(Number(val))}
                 className="w-full"
                 options={[
@@ -287,6 +288,7 @@ export default function ApiKeysView({
               <CustomSelect
                 value={newKeyExpiryDays}
                 disabled={!canCreateKey}
+                searchable={false}
                 onChange={(val) => setNewKeyExpiryDays(val)}
                 className="w-full"
                 options={[

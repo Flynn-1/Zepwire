@@ -360,12 +360,13 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
             Customize apps, announcement banners, colors, and background image live — zero reinstall required.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-[var(--text-muted)]">Auto-rotate:</label>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <label className="text-xs text-[var(--text-muted)] whitespace-nowrap">Auto-rotate:</label>
           <CustomSelect
             value={String(autoRotateSeconds)}
             onChange={(val) => { setSavedMsg(null); setAutoRotateSeconds(Number(val)); }}
-            className="w-[125px]"
+            searchable={false}
+            className="w-[120px] shrink-0"
             options={[
               { value: '0', label: 'Off' },
               { value: '4', label: 'Every 4s' },
@@ -378,9 +379,9 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
             type="button"
             onClick={handleSave}
             disabled={saving || loading}
-            className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-black text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-black text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
           >
-            {saving ? 'Saving...' : 'Save Showcase'}
+            {saving ? 'Saving...' : 'Save'}
           </button>
         </div>
       </div>

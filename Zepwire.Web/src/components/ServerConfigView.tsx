@@ -1513,74 +1513,38 @@ export default function ServerConfigView({
               </span>
             </a>
 
-            {/* macOS Apple Silicon */}
+            {/* macOS Universal */}
  <div className="rounded-xl p-4 border border-[var(--border)] bg-[var(--bg-app)] flex flex-col justify-between gap-3">
               <div>
  <div className="flex items-center justify-between">
  <span className="text-xs font-medium text-[var(--text-primary)]">
-                    macOS Apple Silicon (arm64)
+                    macOS Universal (Apple Silicon &amp; Intel)
                   </span>
  <Download size={14} className="text-[var(--text-muted)]" />
                 </div>
- <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] block mt-1">v7.8.0 · M1/M2/M3/M4</span>
+ <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] block mt-1">v7.8.0 · M1/M2/M3/M4 &amp; x86_64</span>
               </div>
  <div className="flex flex-col gap-1 text-[11px] pt-2 border-t border-[var(--border)]">
                 <a
-                  href="/Content/Zepwire-7.8.0-macOS-arm64.pkg"
+                  href="/Content/Zepwire-7.8.0-macOS-Universal.pkg"
                   download
  className="font-semibold text-[var(--accent)] hover:underline"
                 >
-                  Download .PKG Installer &rarr;
-                </a>
-                <a
-                  href="/Content/Zepwire-7.8.0-macOS-arm64.dmg"
-                  download
- className="text-[var(--text-muted)] hover:text-[var(--accent)] hover:underline"
-                >
-                  Download .DMG Image
+                  Download Universal .PKG Installer &rarr;
                 </a>
                 <a
                   href="/Content/Zepwire-MacOS-arm64.zip"
                   download
  className="text-xs text-[var(--text-muted)] hover:underline"
                 >
-                  Raw Archive (.zip)
-                </a>
-              </div>
-            </div>
-
-            {/* macOS Intel x64 */}
- <div className="rounded-xl p-4 border border-[var(--border)] bg-[var(--bg-app)] flex flex-col justify-between gap-3">
-              <div>
- <div className="flex items-center justify-between">
- <span className="text-xs font-medium text-[var(--text-primary)]">
-                    macOS Intel (x86_64)
-                  </span>
- <Download size={14} className="text-[var(--text-muted)]" />
-                </div>
- <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] block mt-1">v7.8.0 · Intel Macs</span>
-              </div>
- <div className="flex flex-col gap-1 text-[11px] pt-2 border-t border-[var(--border)]">
-                <a
-                  href="/Content/Zepwire-7.8.0-macOS-x64.pkg"
-                  download
- className="font-semibold text-[var(--accent)] hover:underline"
-                >
-                  Download .PKG Installer &rarr;
-                </a>
-                <a
-                  href="/Content/Zepwire-7.8.0-macOS-x64.dmg"
-                  download
- className="text-[var(--text-muted)] hover:text-[var(--accent)] hover:underline"
-                >
-                  Download .DMG Image
+                  Raw Archive arm64 (.zip)
                 </a>
                 <a
                   href="/Content/Zepwire-MacOS-x64.zip"
                   download
  className="text-xs text-[var(--text-muted)] hover:underline"
                 >
-                  Raw Archive (.zip)
+                  Raw Archive x64 (.zip)
                 </a>
               </div>
             </div>

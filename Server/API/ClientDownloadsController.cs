@@ -745,56 +745,12 @@ public class ClientDownloadsController : ControllerBase
                         return await GetBashInstaller(fileName, organizationId);
                     }
                 case "MacOSPkg-universal":
-                    {
-                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-Universal.pkg");
-                        if (FileIO.Exists(filePath))
-                        {
-                            var serverUrl = await GetServerUrl();
-                            var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
-                            var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
-                            return PhysicalFile(filePath, "application/octet-stream", fileName);
-                        }
-                        return NotFound();
-                    }
                 case "MacOSPkg-arm64":
-                    {
-                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-arm64.pkg");
-                        if (FileIO.Exists(filePath))
-                        {
-                            var serverUrl = await GetServerUrl();
-                            var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
-                            var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
-                            return PhysicalFile(filePath, "application/octet-stream", fileName);
-                        }
-                        return NotFound();
-                    }
                 case "MacOSDmg-arm64":
-                    {
-                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-arm64.dmg");
-                        if (FileIO.Exists(filePath))
-                        {
-                            var serverUrl = await GetServerUrl();
-                            var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
-                            var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
-                            return PhysicalFile(filePath, "application/octet-stream", fileName);
-                        }
-                        return NotFound();
-                    }
                 case "MacOSPkg-x64":
-                    {
-                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-x64.pkg");
-                        if (FileIO.Exists(filePath))
-                        {
-                            var serverUrl = await GetServerUrl();
-                            var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
-                            var fileName = _embeddedDataSearcher.GetEncodedFileName(filePath, embeddedData);
-                            return PhysicalFile(filePath, "application/octet-stream", fileName);
-                        }
-                        return NotFound();
-                    }
                 case "MacOSDmg-x64":
                     {
-                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-x64.dmg");
+                        var filePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-Universal.pkg");
                         if (FileIO.Exists(filePath))
                         {
                             var serverUrl = await GetServerUrl();

@@ -143,26 +143,8 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
  <a href={`/api/ClientDownloads/MacOSPkg-universal/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> macOS Universal PKG Installer (.pkg)
                 </a>
-              </div>
-            </div>
-
- <div className="space-y-2">
- <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">macOS Apple Silicon arm64 (M1/M2/M3/M4)</span>
- <div className="flex flex-col gap-2 pl-0.5">
- <a href={`/api/ClientDownloads/MacOSPkg-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
-                  <Download size={15} /> macOS Apple Silicon PKG Installer (.pkg)
-                </a>
  <a href={`/api/ClientDownloads/MacOSInstaller-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-xs text-[var(--text-muted)] hover:underline">
                   <Download size={13} /> macOS arm64 Bash Installer (.sh)
-                </a>
-              </div>
-            </div>
-
- <div className="space-y-2">
- <span className="block font-medium text-xs font-mono tabular-nums text-[var(--text-muted)] ">macOS Intel x64</span>
- <div className="flex flex-col gap-2 pl-0.5">
- <a href={`/api/ClientDownloads/MacOSPkg-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
-                  <Download size={15} /> macOS Intel PKG Installer (.pkg)
                 </a>
  <a href={`/api/ClientDownloads/MacOSInstaller-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-xs text-[var(--text-muted)] hover:underline">
                   <Download size={13} /> macOS x64 Bash Installer (.sh)

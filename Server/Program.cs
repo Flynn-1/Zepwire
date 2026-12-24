@@ -938,6 +938,7 @@ app.Use(async (context, next) =>
         var isPublicAuthRoute = path.Equals("/api/Login", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Login/Register", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Login/VerifyResetEmail", StringComparison.OrdinalIgnoreCase) ||
+                                path.Equals("/api/Devices/enroll", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Mdm/checkin", StringComparison.OrdinalIgnoreCase) ||
                                 path.Equals("/api/Mdm/server", StringComparison.OrdinalIgnoreCase);
 

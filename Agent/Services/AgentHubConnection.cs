@@ -229,6 +229,7 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 RegisterMessageHandlers();
 
                 _hubConnection.Reconnected += HubConnection_Reconnected;
+                _hubConnection.Closed += HubConnection_Closed;
 
                 await _hubConnection.StartAsync();
 
@@ -1305,6 +1306,16 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                 return;
             }
 
+            if (_hubConnection.State != HubConnectionState.Connected)
+            {
+                if (_hubConnection.State == HubConnectionState.Disconnected)
+                {
+                    _logger.LogInformation("Hub connection is disconnected during heartbeat; reconnecting.");
+                    _ = Task.Run(Connect);
+                }
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(_connectionInfo.OrganizationID))
             {
                 _logger.LogError("Organization ID is not set.  Please set it in the config file.");
@@ -2306,6 +2317,24 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
         }
     }
 
+    private async Task HubConnection_Closed(Exception? error)
+    {
+        if (error is not null)
+        {
+            _logger.LogWarning(error, "Hub connection closed unexpectedly. Scheduling reconnect.");
+        }
+        else
+        {
+            _logger.LogInformation("Hub connection closed. Scheduling reconnect.");
+        }
+
+        await Task.Delay(5000);
+        if (_hubConnection is null || _hubConnection.State == HubConnectionState.Disconnected)
+        {
+            await Connect();
+        }
+    }
+
     private async Task HubConnection_Reconnected(string? arg)
     {
         if (_connectionInfo is null || _hubConnection is null)
@@ -2313,70 +2342,79 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
             return;
         }
 
-        _isServerVerified = false;
-        _logger.LogInformation("Reconnected to server.");
-
-        var device = await _deviceInfoService.CreateDevice(_connectionInfo.DeviceID, $"{_connectionInfo.OrganizationID}");
-
-        var registrationResult = await _hubConnection.InvokeAsync<DeviceRegistrationResult>("DeviceCameOnline", device, _connectionInfo.ServerVerificationToken);
-
-        if (!registrationResult.IsSuccess)
+        try
         {
-            await Connect();
-            return;
-        }
+            _isServerVerified = false;
+            _logger.LogInformation("Reconnected to server.");
 
-        if (!string.IsNullOrEmpty(registrationResult.IssuedVerificationToken))
-        {
-            _connectionInfo.ServerVerificationToken = registrationResult.IssuedVerificationToken;
-            _configService.SaveConnectionInfo(_connectionInfo);
-        }
+            var device = await _deviceInfoService.CreateDevice(_connectionInfo.DeviceID, $"{_connectionInfo.OrganizationID}");
 
-        // F-01: fetch the server-generated established token (see Connect).
-        await RefreshServerVerificationTokenAsync();
+            var registrationResult = await _hubConnection.InvokeAsync<DeviceRegistrationResult>("DeviceCameOnline", device, _connectionInfo.ServerVerificationToken);
 
-        if (!await VerifyServer())
-        {
-            await Connect();
-            return;
-        }
-
-        // F-17: persist a staged migration only after verification succeeded.
-        PersistPendingMigrationIfVerified();
-
-        await SyncP2PConfigAsync();
-        await _updater.CheckForUpdates();
-
-        if (!string.IsNullOrEmpty(registrationResult.DeviceId) &&
-            (registrationResult.DeviceId != _connectionInfo.DeviceID || registrationResult.OrganizationId != _connectionInfo.OrganizationID))
-        {
-            _logger.LogInformation("Server assigned canonical DeviceID {DeviceId} and OrganizationID {OrgId}. Updating local connection info.", registrationResult.DeviceId, registrationResult.OrganizationId);
-            _connectionInfo.DeviceID = registrationResult.DeviceId;
-            if (!string.IsNullOrEmpty(registrationResult.OrganizationId))
+            if (!registrationResult.IsSuccess)
             {
-                _connectionInfo.OrganizationID = registrationResult.OrganizationId;
+                await Connect();
+                return;
             }
-            _configService.SaveConnectionInfo(_connectionInfo);
+
+            if (!string.IsNullOrEmpty(registrationResult.IssuedVerificationToken))
+            {
+                _connectionInfo.ServerVerificationToken = registrationResult.IssuedVerificationToken;
+                _configService.SaveConnectionInfo(_connectionInfo);
+            }
+
+            // F-01: fetch the server-generated established token (see Connect).
+            await RefreshServerVerificationTokenAsync();
+
+            if (!await VerifyServer())
+            {
+                await Connect();
+                return;
+            }
+
+            // F-17: persist a staged migration only after verification succeeded.
+            PersistPendingMigrationIfVerified();
+
+            await SyncP2PConfigAsync();
+            await _updater.CheckForUpdates();
+
+            if (!string.IsNullOrEmpty(registrationResult.DeviceId) &&
+                (registrationResult.DeviceId != _connectionInfo.DeviceID || registrationResult.OrganizationId != _connectionInfo.OrganizationID))
+            {
+                _logger.LogInformation("Server assigned canonical DeviceID {DeviceId} and OrganizationID {OrgId}. Updating local connection info.", registrationResult.DeviceId, registrationResult.OrganizationId);
+                _connectionInfo.DeviceID = registrationResult.DeviceId;
+                if (!string.IsNullOrEmpty(registrationResult.OrganizationId))
+                {
+                    _connectionInfo.OrganizationID = registrationResult.OrganizationId;
+                }
+                _configService.SaveConnectionInfo(_connectionInfo);
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(3000);
+                    await GetSecurityPosture(Guid.NewGuid().ToString());
+                    await GetNetworkDiagnostics(Guid.NewGuid().ToString());
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Initial security posture or network diagnostics sync failed.");
+                }
+            });
+
+            if (await CheckForServerMigration())
+            {
+                await Connect();
+                return;
+            }
         }
-
-        _ = Task.Run(async () =>
+        catch (Exception ex)
         {
-            try
-            {
-                await Task.Delay(3000);
-                await GetSecurityPosture(Guid.NewGuid().ToString());
-                await GetNetworkDiagnostics(Guid.NewGuid().ToString());
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Initial security posture or network diagnostics sync failed.");
-            }
-        });
-
-        if (await CheckForServerMigration())
-        {
-            await Connect();
-            return;
+            _logger.LogWarning(ex, "Error while finalizing SignalR reconnect; falling back to full Connect().");
+            await Task.Delay(3000);
+            _ = Task.Run(Connect);
         }
     }
 

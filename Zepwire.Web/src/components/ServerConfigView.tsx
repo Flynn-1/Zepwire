@@ -4,14 +4,14 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 
 import { PageSkeleton, getSavedSubTab, saveSubTab } from './PageSkeleton';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import { Button, Badge, Input, Modal, Card, cn } from './ui';
 import {
   Save, Server, Shield, Mail, Globe, Users, RefreshCw, AlertCircle, Sliders, Ban,
   Plus, KeyRound, Copy, CheckCheck, UserCheck, Crown, ShieldAlert, Trash2, Lock, X,
-  Download, Package, Search, Activity, CheckCircle2, LockKeyhole, Radio, Eye, EyeOff, HardDrive
+  Download, Package, Search, Activity, CheckCircle2, LockKeyhole, Radio, Eye, EyeOff, HardDrive, Upload, AlertTriangle, Clipboard, Check
 } from 'lucide-react';
 
 export type ServerConfigSubTab = 'overview' | 'security' | 'admins' | 'smtp' | 'storage' | 'packages';
@@ -75,6 +75,40 @@ export default function ServerConfigView({
 
   // Revoke Admin Confirmation Modal
   const [revokeTarget, setRevokeTarget] = useState<{ id: string; email: string } | null>(null);
+
+  // Attended Support Binaries (custom signed Windows EXEs)
+  const [uploadingArch, setUploadingArch] = useState<'x64' | 'x86' | null>(null);
+  const [binaryMessage, setBinaryMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [copiedBinaryId, setCopiedBinaryId] = useState<string | null>(null);
+  const x64BinaryRef = useRef<HTMLInputElement>(null);
+  const x86BinaryRef = useRef<HTMLInputElement>(null);
+  const activeOrgIdForBinary = localStorage.getItem('activeOrgId') || '';
+  const winX64BinaryUri = `${window.location.origin}/api/custom-binaries/win-x64/desktop/${activeOrgIdForBinary}`;
+  const winX86BinaryUri = `${window.location.origin}/api/custom-binaries/win-x86/desktop/${activeOrgIdForBinary}`;
+
+  const handleBinaryUpload = async (arch: 'x64' | 'x86', e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || !e.target.files[0]) return;
+    const file = e.target.files[0];
+    setUploadingArch(arch);
+    setBinaryMessage(null);
+    try {
+      await api.uploadCustomBinary(arch, file);
+      setBinaryMessage({ text: `Custom binary for ${arch} uploaded successfully.`, type: 'success' });
+    } catch (err: any) {
+      setBinaryMessage({ text: err.message || `Failed to upload ${arch} binary.`, type: 'error' });
+    } finally {
+      setUploadingArch(null);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleCopyBinaryUri = async (text: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedBinaryId(id);
+      setTimeout(() => setCopiedBinaryId(null), 2000);
+    } catch { }
+  };
 
   useEffect(() => {
     loadConfig();
@@ -1547,6 +1581,74 @@ export default function ServerConfigView({
                   Raw Archive x64 (.zip)
                 </a>
               </div>
+            </div>
+          </div>
+
+          <div className="mt-6 pt-6 border-t border-[var(--border)] space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="squircle w-9 h-9 rounded-[10px] bg-sky-500/10 text-sky-500 flex items-center justify-center shrink-0">
+                <Upload size={18} />
+              </div>
+              <div>
+                <h4 className="font-medium text-sm text-[var(--text-primary)]">Attended Support Binaries</h4>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Optional: upload EV code-signed custom Windows attended support clients (Zepwire_Desktop.exe).
+                </p>
+              </div>
+            </div>
+
+            {binaryMessage && (
+              <div
+                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-medium ${
+                  binaryMessage.type === 'success'
+                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-rose-500/10 border-rose-500/25 text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                <span>{binaryMessage.text}</span>
+                <button type="button" onClick={() => setBinaryMessage(null)} className="opacity-70 hover:opacity-100 cursor-pointer">
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-app)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">Windows 10/11 (64-bit)</span>
+                  <input type="file" ref={x64BinaryRef} className="hidden" accept=".exe" onChange={(e) => handleBinaryUpload('x64', e)} />
+                  <Button variant="secondary" size="sm" icon={Upload} onClick={() => x64BinaryRef.current?.click()} disabled={uploadingArch === 'x64'}>
+                    {uploadingArch === 'x64' ? 'Uploading...' : 'Upload'}
+                  </Button>
+                </div>
+                <div className="flex gap-2">
+                  <input type="text" readOnly value={winX64BinaryUri} className="flex-1 min-w-0 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-xs font-mono tabular-nums text-[var(--text-muted)] outline-none" />
+                  <Button variant={copiedBinaryId === 'x64' ? 'primary' : 'secondary'} size="sm" icon={copiedBinaryId === 'x64' ? Check : Clipboard} onClick={() => handleCopyBinaryUri(winX64BinaryUri, 'x64')}>
+                    {copiedBinaryId === 'x64' ? 'Copied' : 'Copy'}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-app)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">Windows 10/11 (32-bit)</span>
+                  <input type="file" ref={x86BinaryRef} className="hidden" accept=".exe" onChange={(e) => handleBinaryUpload('x86', e)} />
+                  <Button variant="secondary" size="sm" icon={Upload} onClick={() => x86BinaryRef.current?.click()} disabled={uploadingArch === 'x86'}>
+                    {uploadingArch === 'x86' ? 'Uploading...' : 'Upload'}
+                  </Button>
+                </div>
+                <div className="flex gap-2">
+                  <input type="text" readOnly value={winX86BinaryUri} className="flex-1 min-w-0 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-xs font-mono tabular-nums text-[var(--text-muted)] outline-none" />
+                  <Button variant={copiedBinaryId === 'x86' ? 'primary' : 'secondary'} size="sm" icon={copiedBinaryId === 'x86' ? Check : Clipboard} onClick={() => handleCopyBinaryUri(winX86BinaryUri, 'x86')}>
+                    {copiedBinaryId === 'x86' ? 'Copied' : 'Copy'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 p-3 rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[11px] leading-relaxed">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+              <span>Custom attended binaries must be re-uploaded whenever a new server Docker image is deployed.</span>
             </div>
           </div>
         </Card>

@@ -736,15 +736,91 @@ public class ClientDownloadsController : ControllerBase
                     {
                         var serverUrl = (await GetServerUrl()).TrimEnd('/');
                         var safeOrg = Uri.EscapeDataString(organizationId ?? string.Empty);
-                        var script =
-                            "#!/bin/bash\n" +
-                            "set -e\n" +
-                            "ARCH=\"$(uname -m)\"\n" +
-                            "if [ \"$ARCH\" = \"arm64\" ]; then\n" +
-                            $"  curl -fsSL \"{serverUrl}/api/ClientDownloads/MacOSInstaller-arm64/{safeOrg}\" | bash\n" +
-                            "else\n" +
-                            $"  curl -fsSL \"{serverUrl}/api/ClientDownloads/MacOSInstaller-x64/{safeOrg}\" | bash\n" +
-                            "fi\n";
+                        var pkgBasePath = Path.Combine(_hostEnv.WebRootPath, "Content", "Zepwire-7.8.0-macOS-Universal.pkg");
+                        var embeddedData = new EmbeddedServerData(new Uri(serverUrl), organizationId);
+                        var pkgFileName = _embeddedDataSearcher.GetEncodedFileName(pkgBasePath, embeddedData);
+                        var script = string.Join("\n", new[]
+                        {
+                            "#!/bin/bash",
+                            "set -euo pipefail",
+                            "",
+                            "if [ \"$EUID\" -ne 0 ]; then",
+                            "  echo \"[ERROR] Must be run as root. Use: curl -fsSL ... | sudo bash\" >&2",
+                            "  exit 1",
+                            "fi",
+                            "",
+                            $"SERVER_URL={BashSingleQuote(serverUrl)}",
+                            $"ORG_ID={BashSingleQuote(organizationId ?? string.Empty)}",
+                            $"PKG_NAME={BashSingleQuote(pkgFileName)}",
+                            "TMPDIR=\"$(mktemp -d /tmp/zepwire-pkg-XXXXXX)\"",
+                            "trap 'rm -rf \"$TMPDIR\"' EXIT",
+                            "PKG_PATH=\"$TMPDIR/$PKG_NAME\"",
+                            "",
+                            "echo \"\"",
+                            "echo \"============================================================\"",
+                            "echo \"  Zepwire Remote Management Agent v7.8.0\"",
+                            "echo \"  Platform : macOS Universal (Apple Silicon & Intel)\"",
+                            "echo \"============================================================\"",
+                            "echo \"\"",
+                            "echo \"[INFO]  Server  : $SERVER_URL\"",
+                            "echo \"[INFO]  Org ID  : $ORG_ID\"",
+                            "if [ -n \"${ZEPWIRE_ENROLLMENT_TOKEN:-}\" ]; then",
+                            "  echo \"[INFO]  Token   : provided via ZEPWIRE_ENROLLMENT_TOKEN\"",
+                            "fi",
+                            "",
+                            "echo \"\"",
+                            "echo \"[INFO]  [1/3] Downloading Universal installer package ...\"",
+                            $"curl -fsSL --retry 3 --retry-delay 5 -o \"$PKG_PATH\" \"{serverUrl}/api/ClientDownloads/MacOSPkg-universal/{safeOrg}\"",
+                            "echo \"[OK]    Downloaded $(du -sh \"$PKG_PATH\" | cut -f1).\"",
+                            "",
+                            "echo \"\"",
+                            "echo \"[INFO]  [2/3] Preparing connection profile ...\"",
+                            "launchctl bootout system /Library/LaunchDaemons/com.zepwire.server.plist 2>/dev/null || true",
+                            "launchctl unload /Library/LaunchDaemons/com.zepwire.server.plist 2>/dev/null || true",
+                            "rm -f /Library/LaunchDaemons/com.zepwire.server.plist 2>/dev/null || true",
+                            "",
+                            "INSTALL_DIR=\"/Library/Application Support/Zepwire\"",
+                            "AGENT_DIR=\"$INSTALL_DIR/Agent\"",
+                            "mkdir -p \"$AGENT_DIR\"",
+                            "CONN_INFO=\"$AGENT_DIR/ConnectionInfo.json\"",
+                            "IDENTITY_FILE=\"$INSTALL_DIR/identity.json\"",
+                            "/usr/bin/python3 - \"$CONN_INFO\" \"$IDENTITY_FILE\" \"$SERVER_URL\" \"$ORG_ID\" \"${ZEPWIRE_ENROLLMENT_TOKEN:-}\" <<'PYEOF'",
+                            "import json, os, sys, uuid",
+                            "conn_path, id_path, server_url, org_id, token = sys.argv[1:6]",
+                            "data = {}",
+                            "for p in (conn_path, id_path):",
+                            "    if os.path.isfile(p):",
+                            "        try:",
+                            "            with open(p, 'r', encoding='utf-8') as f:",
+                            "                data = json.load(f) or {}",
+                            "            break",
+                            "        except Exception:",
+                            "            data = {}",
+                            "if not data.get('DeviceID'):",
+                            "    data['DeviceID'] = str(uuid.uuid4())",
+                            "data['Host'] = server_url",
+                            "data['OrganizationID'] = org_id",
+                            "if token.strip():",
+                            "    data['EnrollmentToken'] = token.strip()",
+                            "    data.pop('ServerVerificationToken', None)",
+                            "for p in (conn_path, id_path):",
+                            "    with open(p, 'w', encoding='utf-8') as f:",
+                            "        json.dump(data, f, indent=2)",
+                            "    os.chmod(p, 0o600)",
+                            "PYEOF",
+                            "echo \"[OK]    Connection profile written.\"",
+                            "",
+                            "echo \"\"",
+                            "echo \"[INFO]  [3/3] Installing Zepwire Agent.app ...\"",
+                            "installer -pkg \"$PKG_PATH\" -target /",
+                            "",
+                            "echo \"\"",
+                            "echo \"============================================================\"",
+                            "echo \"  Zepwire Agent v7.8.0 installed successfully!\"",
+                            "echo \"  Server : $SERVER_URL | Org : $ORG_ID\"",
+                            "echo \"============================================================\"",
+                            "echo \"\"",
+                        }) + "\n";
                         Response.Headers.ContentDisposition = "attachment; filename=\"Install-MacOS-Universal.sh\"";
                         return Content(script, "text/x-shellscript", Encoding.UTF8);
                     }

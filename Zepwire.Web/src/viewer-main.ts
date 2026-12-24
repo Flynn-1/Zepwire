@@ -31,19 +31,39 @@ async function applyViewerBranding() {
 
         const iconHref = data?.icon ? `data:image/png;base64,${data.icon}` : '';
         if (iconHref) {
-            let favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-            if (!favicon && document.head) {
-                favicon = document.createElement('link');
+            const setFavicon = (href: string) => {
+                if (!document.head) return;
+                document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach(el => el.remove());
+                const favicon = document.createElement('link');
                 favicon.rel = 'icon';
-                document.head.appendChild(favicon);
-            }
-            if (favicon) {
                 favicon.type = 'image/png';
-                favicon.href = iconHref;
-            }
+                favicon.sizes = '64x64';
+                favicon.href = href;
+                document.head.appendChild(favicon);
+            };
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 64;
+                    canvas.height = 64;
+                    const ctx = canvas.getContext('2d');
+                    if (ctx) {
+                        const scale = Math.min(64 / img.width, 64 / img.height);
+                        const dw = img.width * scale;
+                        const dh = img.height * scale;
+                        ctx.drawImage(img, (64 - dw) / 2, (64 - dh) / 2, dw, dh);
+                        setFavicon(canvas.toDataURL('image/png'));
+                        return;
+                    }
+                } catch { }
+                setFavicon(iconHref);
+            };
+            img.onerror = () => setFavicon('/ZepwireIcon.png');
+            img.src = iconHref;
 
-            document.querySelectorAll<HTMLImageElement>('img.sidebar-logo').forEach((img) => {
-                img.src = iconHref;
+            document.querySelectorAll<HTMLImageElement>('img.sidebar-logo').forEach((imgEl) => {
+                imgEl.src = iconHref;
             });
         }
 

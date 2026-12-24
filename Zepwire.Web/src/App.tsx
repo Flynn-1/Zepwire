@@ -229,18 +229,43 @@ export default function App() {
     'device-logs': 'Logs',
   };
 
+  const applyFaviconHref = (href: string) => {
+    if (!document.head) return;
+    document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]').forEach(el => el.remove());
+    const favicon = document.createElement('link');
+    favicon.rel = 'icon';
+    favicon.type = 'image/png';
+    favicon.sizes = '64x64';
+    favicon.href = href;
+    document.head.appendChild(favicon);
+  };
+
   const applyDocumentBranding = (product: string, iconDataUrl: string | null) => {
     const cleanName = (product || '').trim() || 'Zepwire';
     const iconHref = iconDataUrl || '/ZepwireIcon.png';
-    let favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (!favicon && document.head) {
-      favicon = document.createElement('link');
-      favicon.rel = 'icon';
-      document.head.appendChild(favicon);
-    }
-    if (favicon) {
-      favicon.type = 'image/png';
-      favicon.href = iconHref;
+    if (iconDataUrl && iconDataUrl.startsWith('data:image/')) {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 64;
+          canvas.height = 64;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            const scale = Math.min(64 / img.width, 64 / img.height);
+            const dw = img.width * scale;
+            const dh = img.height * scale;
+            ctx.drawImage(img, (64 - dw) / 2, (64 - dh) / 2, dw, dh);
+            applyFaviconHref(canvas.toDataURL('image/png'));
+            return;
+          }
+        } catch { }
+        applyFaviconHref(iconHref);
+      };
+      img.onerror = () => applyFaviconHref('/ZepwireIcon.png');
+      img.src = iconDataUrl;
+    } else {
+      applyFaviconHref(iconHref);
     }
     document.title = cleanName;
   };

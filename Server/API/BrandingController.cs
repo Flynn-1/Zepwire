@@ -87,9 +87,9 @@ public class BrandingController : ControllerBase
         byte[] iconBytes = Array.Empty<byte>();
         if (icon is not null)
         {
-            if (icon.Length > 1_024_000)
+            if (icon.Length > 5 * 1024 * 1024)
             {
-                return BadRequest("File size must be under 1 MB.");
+                return BadRequest("File size must be under 5 MB.");
             }
 
             var ext = Path.GetExtension(icon.FileName).ToLowerInvariant();

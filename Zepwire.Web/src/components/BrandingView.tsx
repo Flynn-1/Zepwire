@@ -71,8 +71,8 @@ export default function BrandingView({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
-      if (file.size > 1_024_000) {
-        setMessage({ text: "File size must be under 1 MB.", type: 'error' });
+      if (file.size > 5 * 1024 * 1024) {
+        setMessage({ text: "File size must be under 5 MB.", type: 'error' });
         if (fileInputRef.current) fileInputRef.current.value = "";
         return;
       }
@@ -183,7 +183,7 @@ export default function BrandingView({
                   onChange={handleFileChange}
                   className="w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--input-focus-ring)] file:mr-4 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-[var(--accent)]/10 file:text-[var(--accent)] hover:file:bg-[var(--accent)]/20 transition-colors disabled:opacity-50 cursor-pointer"
                 />
-                <p className="text-xs text-[var(--text-muted)] mt-2 font-medium">Maximum file size: 1 MB. PNG format only.</p>
+                <p className="text-xs text-[var(--text-muted)] mt-2 font-medium">Maximum file size: 5 MB. PNG format only.</p>
               </div>
             </div>
           </div>

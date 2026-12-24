@@ -25,7 +25,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     private const int MaxFrameDimension = 16384;
     private const int MaxOutputWidth = 1920;
     private const int RecoveryIntervalMs = 5000;
-    private const int StartupTimeoutMs = 3000;
+    private const int StartupTimeoutMs = 8000;
     private const int PermissionRetrySeconds = 30;
 
     [DllImport(CoreGraphicsLib)]
@@ -836,6 +836,13 @@ public sealed class ScreenCapturerMac : IScreenCapturer
 
         if (_useCoreGraphicsFallback || startupTimedOut)
         {
+            if (startupTimedOut && !_useCoreGraphicsFallback)
+            {
+                _logger.LogWarning(
+                    "ScreenCaptureKit produced no frame within {TimeoutMs}ms; falling back to CoreGraphics.",
+                    StartupTimeoutMs);
+            }
+
             lock (_lifecycleLock)
             {
                 StopNativeCaptureCore();
@@ -846,10 +853,11 @@ public sealed class ScreenCapturerMac : IScreenCapturer
             return CaptureViaCoreGraphics();
         }
 
-        return CreateFallbackFrame(
-            "Screen Capture Initializing",
-            "Connecting ScreenCaptureKit stream...",
-            _lastErrorMessage ?? "Waiting for display server.");
+        return TryCoreGraphicsCapture()
+            ?? CreateFallbackFrame(
+                "Screen Capture Initializing",
+                "Connecting ScreenCaptureKit stream...",
+                _lastErrorMessage ?? "Waiting for display server.");
     }
 
     private SKBitmap CaptureViaCoreGraphics()

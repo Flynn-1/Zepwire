@@ -413,10 +413,17 @@ export function UpdateMetrics(metricsDto: SessionMetricsDto) {
     MbpsDiv.textContent = metricsDto.Mbps.toFixed(2);
     LatencyDiv.textContent = `${metricsDto.RoundTripLatency.toFixed(2)}ms`;
     GpuDiv.textContent = metricsDto.IsGpuAccelerated ? "Enabled" : "Unavailable";
+    const engine = metricsDto.CaptureEngine || (metricsDto.IsGpuAccelerated ? "GPU" : "Software");
     const engineDiv = document.getElementById("captureEngineDiv");
     if (engineDiv) {
-        const engine = metricsDto.CaptureEngine || (metricsDto.IsGpuAccelerated ? "GPU" : "Software");
         engineDiv.textContent = engine;
+    }
+    const captureEngineSelect = document.getElementById("captureEngineSelect") as HTMLSelectElement | null;
+    if (captureEngineSelect) {
+        const autoOption = captureEngineSelect.querySelector<HTMLOptionElement>('option[value="auto"]');
+        if (autoOption && engine) {
+            autoOption.textContent = `Auto (${engine})`;
+        }
     }
 }
 
@@ -527,6 +534,14 @@ export function ApplyPlatformAdjustments(platform: string) {
             captureEngineSelect.dataset.wired = "true";
             captureEngineSelect.addEventListener("change", () => {
                 const engine = captureEngineSelect.value || "auto";
+                const engineDiv = document.getElementById("captureEngineDiv");
+                if (engineDiv) {
+                    engineDiv.textContent = engine === "coregraphics"
+                        ? "CoreGraphics (switching...)"
+                        : engine === "screencapturekit"
+                            ? "ScreenCaptureKit (switching...)"
+                            : "Auto (switching...)";
+                }
                 void ViewerApp.ViewerHubConnection?.SetCaptureEngine(engine);
                 ShowToast(`Switching capture engine to ${captureEngineSelect.options[captureEngineSelect.selectedIndex]?.text || engine}...`);
             });

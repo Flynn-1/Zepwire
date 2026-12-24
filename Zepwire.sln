@@ -20,7 +20,6 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Assets", "Assets", "{D96B47F6-EF3E-4AF6-A1BE-006D531DDBA4}"
 	ProjectSection(SolutionItems) = preProject
 		Assets\Zepwire_Icon.ico = Assets\Zepwire_Icon.ico
-		Assets\Zepwire_Icon.pdn = Assets\Zepwire_Icon.pdn
 		Assets\Zepwire_Icon.png = Assets\Zepwire_Icon.png
 		Assets\Zepwire_Logo.png = Assets\Zepwire_Logo.png
 	EndProjectSection

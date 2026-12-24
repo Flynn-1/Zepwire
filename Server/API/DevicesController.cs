@@ -183,6 +183,25 @@ public class DevicesController : ControllerBase
         });
     }
 
+    [HttpDelete("enrollment-tokens/{id}/permanent")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> DeleteEnrollmentToken(string id)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var ok = await _dataService.DeleteEnrollmentToken(orgId, id);
+        if (!ok)
+        {
+            return NotFound("Revoked enrollment token not found.");
+        }
+
+        return Ok(new { success = true });
+    }
+
     [HttpGet("enrollment-tokens/{id}/reveal")]
     [ServiceFilter(typeof(ApiAuthorizationFilter))]
     [RequiresPermission("inventory:edit")]

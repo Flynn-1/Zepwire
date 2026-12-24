@@ -110,6 +110,17 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
     }
   };
 
+  const handleDeleteToken = async (id: string) => {
+    setMessage(null);
+    try {
+      await api.deleteEnrollmentToken(id);
+      await loadEnrollmentData();
+      setMessage({ text: 'Revoked enrollment token deleted.', type: 'success' });
+    } catch (err: any) {
+      setMessage({ text: err.message || 'Failed to delete enrollment token.', type: 'error' });
+    }
+  };
+
   const handleRevealToken = async (id: string) => {
     setRevealingTokenId(id);
     setMessage(null);
@@ -453,7 +464,16 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
                       </Badge>
                     </td>
                     <td className="py-2.5 px-3 text-right">
-                      {!t.isRevoked && (
+                      {t.isRevoked ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteToken(t.id)}
+                          className="text-[var(--text-muted)] hover:text-rose-400 font-medium inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 size={13} />
+                          Delete
+                        </button>
+                      ) : (
                         <div className="inline-flex items-center gap-3">
                           {t.canReveal && (
                             <button

@@ -45,6 +45,7 @@ public interface IDataService :
     Task<List<EnrollmentTokenSummaryDto>> GetEnrollmentTokens(string orgId);
     Task<(EnrollmentTokenSummaryDto Summary, string PlaintextToken)> CreateEnrollmentToken(string orgId, string label, string? defaultDeviceGroupId, DateTimeOffset? expiresAt, int? maxUses, string createdBy);
     Task<bool> RevokeEnrollmentToken(string orgId, string tokenId);
+    Task<bool> DeleteEnrollmentToken(string orgId, string tokenId);
     Task<EnrollmentToken?> GetEnrollmentTokenById(string orgId, string tokenId);
     Task SetEnrollmentTokenEncrypted(string orgId, string tokenId, string encryptedToken);
     Task<Result<EnrollmentToken>> ValidateAndConsumeEnrollmentTokenAsync(string plaintextToken);
@@ -3596,6 +3597,28 @@ public class DataService : IDataService
             if (target == null) return false;
             target.IsRevoked = true;
             target.EncryptedToken = null;
+            await SaveAllEnrollmentTokensAsync(dbContext, all);
+            return true;
+        }
+        finally
+        {
+            _enrollmentTokenLock.Release();
+        }
+    }
+
+    public async Task<bool> DeleteEnrollmentToken(string orgId, string tokenId)
+    {
+        await _enrollmentTokenLock.WaitAsync();
+        try
+        {
+            using var dbContext = _appDbFactory.GetContext();
+            var all = await LoadAllEnrollmentTokensAsync(dbContext);
+            var target = all.FirstOrDefault(t =>
+                string.Equals(t.Id, tokenId, StringComparison.Ordinal) &&
+                string.Equals(t.OrganizationID, orgId, StringComparison.Ordinal) &&
+                t.IsRevoked);
+            if (target == null) return false;
+            all.Remove(target);
             await SaveAllEnrollmentTokensAsync(dbContext, all);
             return true;
         }

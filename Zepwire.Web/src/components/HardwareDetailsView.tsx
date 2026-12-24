@@ -247,6 +247,7 @@ export default function HardwareDetailsView({
   ]);
   const [isExecutingCommand, setIsExecutingCommand] = useState<boolean>(false);
   const [isInteractiveSessionActive, setIsInteractiveSessionActive] = useState<boolean>(false);
+  const [interactiveSessionId, setInteractiveSessionId] = useState<string | null>(null);
   const [isTerminalActive, setIsTerminalActive] = useState<boolean>(false);
   const [isTerminalConnecting, setIsTerminalConnecting] = useState<boolean>(false);
   const terminalEndRef = useRef<HTMLDivElement>(null);
@@ -1628,6 +1629,15 @@ export default function HardwareDetailsView({
                     {!isOnline ? 'Locked (Offline)' : 'Standby'}
                   </Badge>
                 )}
+
+                {isInteractiveSessionActive && (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--bg-app)] border border-[var(--border)] text-[var(--text-secondary)]">
+                    <span>{shellMode}</span>
+                    {interactiveSessionId && (
+                      <span className="text-[var(--text-muted)] tabular-nums">· {interactiveSessionId.slice(0, 8)}</span>
+                    )}
+                  </span>
+                )}
               </div>
 
               {/* Header Right Actions */}
@@ -1650,7 +1660,10 @@ export default function HardwareDetailsView({
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => setIsInteractiveSessionActive(false)}
+                    onClick={() => {
+                      setIsInteractiveSessionActive(false);
+                      setInteractiveSessionId(null);
+                    }}
                   >
                     Exit Interactive
                   </Button>
@@ -1765,7 +1778,11 @@ export default function HardwareDetailsView({
                     deviceId={asset.id}
                     shellMode={shellMode}
                     signalRConnection={signalRConnection}
-                    onClose={() => setIsInteractiveSessionActive(false)}
+                    onClose={() => {
+                      setIsInteractiveSessionActive(false);
+                      setInteractiveSessionId(null);
+                    }}
+                    onSessionChange={setInteractiveSessionId}
                   />
                 </div>
               ) : (

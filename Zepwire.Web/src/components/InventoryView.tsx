@@ -297,6 +297,7 @@ export default function InventoryView({
   ]);
   const [isExecutingCommand, setIsExecutingCommand] = useState<boolean>(false);
   const [isInteractiveSessionActive, setIsInteractiveSessionActive] = useState<boolean>(false);
+  const [interactiveSessionId, setInteractiveSessionId] = useState<string | null>(null);
   const terminalEndRef = useRef<HTMLDivElement>(null);
   const terminalContainerRef = useRef<HTMLDivElement>(null);
   const [signalRConnection, setSignalRConnection] = useState<any>(null);
@@ -1491,6 +1492,26 @@ export default function InventoryView({
                       <Terminal size={12} /> Connect Interactive Terminal
                     </button>
                   )}
+                  {isInteractiveSessionActive && (
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[var(--bg-app)] border border-[var(--border)] text-[var(--text-secondary)]">
+                        <span>{shellMode}</span>
+                        {interactiveSessionId && (
+                          <span className="text-[var(--text-muted)] tabular-nums">· {interactiveSessionId.slice(0, 8)}</span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsInteractiveSessionActive(false);
+                          setInteractiveSessionId(null);
+                        }}
+                        className="px-2.5 py-1 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border)] text-[var(--text-primary)] font-medium rounded-md transition-colors cursor-pointer"
+                      >
+                        Exit Interactive
+                      </button>
+                    </div>
+                  )}
  <div className="flex items-center gap-1.5">
  <span className={`w-2 h-2 rounded-full ${onlineCount > 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
  <span className="font-mono tabular-nums text-xs text-[var(--text-muted)]">
@@ -1515,7 +1536,11 @@ export default function InventoryView({
                       deviceId={onlineAssets[0].id}
                       shellMode={shellMode}
                       signalRConnection={signalRConnection}
-                      onClose={() => setIsInteractiveSessionActive(false)}
+                      onClose={() => {
+                        setIsInteractiveSessionActive(false);
+                        setInteractiveSessionId(null);
+                      }}
+                      onSessionChange={setInteractiveSessionId}
                     />
                   </div>
                 ) : (

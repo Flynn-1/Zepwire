@@ -732,6 +732,22 @@ public class ClientDownloadsController : ControllerBase
                         var fileName = platformID.Contains("Manjaro") ? "Install-Manjaro-x64.sh" : "Install-Ubuntu-x64.sh";
                         return await GetBashInstaller(fileName, organizationId);
                     }
+                case "MacOSInstaller-universal":
+                    {
+                        var serverUrl = (await GetServerUrl()).TrimEnd('/');
+                        var safeOrg = Uri.EscapeDataString(organizationId ?? string.Empty);
+                        var script =
+                            "#!/bin/bash\n" +
+                            "set -e\n" +
+                            "ARCH=\"$(uname -m)\"\n" +
+                            "if [ \"$ARCH\" = \"arm64\" ]; then\n" +
+                            $"  curl -fsSL \"{serverUrl}/api/ClientDownloads/MacOSInstaller-arm64/{safeOrg}\" | bash\n" +
+                            "else\n" +
+                            $"  curl -fsSL \"{serverUrl}/api/ClientDownloads/MacOSInstaller-x64/{safeOrg}\" | bash\n" +
+                            "fi\n";
+                        Response.Headers.ContentDisposition = "attachment; filename=\"Install-MacOS-Universal.sh\"";
+                        return Content(script, "text/x-shellscript", Encoding.UTF8);
+                    }
                 case "MacOSInstaller-x64":
                     {
                         var fileName = "Install-MacOS-x64.sh";

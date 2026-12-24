@@ -143,11 +143,8 @@ export default function DownloadsView({ adminUser }: { adminUser: AdminUser }) {
  <a href={`/api/ClientDownloads/MacOSPkg-universal/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-sm font-semibold text-[var(--accent)] hover:underline">
                   <Download size={15} /> macOS Universal PKG Installer (.pkg)
                 </a>
- <a href={`/api/ClientDownloads/MacOSInstaller-arm64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-xs text-[var(--text-muted)] hover:underline">
-                  <Download size={13} /> macOS arm64 Bash Installer (.sh)
-                </a>
- <a href={`/api/ClientDownloads/MacOSInstaller-x64/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-xs text-[var(--text-muted)] hover:underline">
-                  <Download size={13} /> macOS x64 Bash Installer (.sh)
+ <a href={`/api/ClientDownloads/MacOSInstaller-universal/${orgId}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-xs text-[var(--text-muted)] hover:underline">
+                  <Download size={13} /> macOS Universal Bash Installer (.sh)
                 </a>
               </div>
             </div>

@@ -130,8 +130,7 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
 
   const windowsScript = `irm '${baseUrl}api/ClientDownloads/WindowsInstaller/${orgId}'|iex`;
   const linuxBinScript = `curl -fsSL ${baseUrl}api/ClientDownloads/LinuxInstaller-x64/${orgId} -o /tmp/Zepwire_LinuxAgent_x64.bin && sudo bash /tmp/Zepwire_LinuxAgent_x64.bin`;
-  const macArmScript = `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-arm64/${orgId} | sudo bash`;
-  const macIntelScript = `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-x64/${orgId} | sudo bash`;
+  const macUniversalScript = `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-universal/${orgId} | sudo bash`;
 
   const winX64Uri = `${baseUrl}api/custom-binaries/win-x64/desktop/${orgId}`;
   const winX86Uri = `${baseUrl}api/custom-binaries/win-x86/desktop/${orgId}`;
@@ -168,8 +167,7 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
   const agentScripts = [
     { id: 'win', label: 'Windows 10/11 (32-bit & 64-bit)', cmd: windowsScript },
     { id: 'linux', label: 'Universal Linux (Ubuntu, Debian, RHEL, Arch, etc.)', cmd: linuxBinScript },
-    { id: 'mac-arm', label: 'macOS Apple Silicon (M1/M2/M3/M4)', cmd: macArmScript },
-    { id: 'mac-intel', label: 'macOS Intel (x64)', cmd: macIntelScript },
+    { id: 'mac-universal', label: 'macOS Universal (Apple Silicon & Intel)', cmd: macUniversalScript },
   ];
 
   return (

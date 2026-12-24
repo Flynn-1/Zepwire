@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Windows.Input;
@@ -101,6 +101,16 @@ public class ChatWindowViewModel : BrandedViewModelBase, IChatWindowViewModel
 
     private void CloseWindow(Window? obj)
     {
+        if (_streamWriter is not null)
+        {
+            try
+            {
+                var disconnectMessage = new ChatMessage(string.Empty, string.Empty, disconnected: true);
+                _streamWriter.WriteLine(JsonSerializer.Serialize(disconnectMessage));
+                _streamWriter.Flush();
+            }
+            catch { }
+        }
         obj?.Close();
     }
 

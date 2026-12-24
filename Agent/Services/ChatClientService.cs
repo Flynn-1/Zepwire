@@ -138,18 +138,42 @@ public class ChatClientService : IChatClientService
 
     private async Task ReadFromStream(NamedPipeClientStream clientPipe, string senderConnectionID, HubConnection hubConnection)
     {
-        using var sr = new StreamReader(clientPipe, leaveOpen: true);
-        while (clientPipe.IsConnected)
+        try
         {
-            var messageJson = await sr.ReadLineAsync();
-            if (!string.IsNullOrWhiteSpace(messageJson))
+            using var sr = new StreamReader(clientPipe, leaveOpen: true);
+            while (clientPipe.IsConnected)
             {
-                var chatMessage = JsonSerializer.Deserialize<ChatMessage>(messageJson);
-                await hubConnection.SendAsync("Chat", $"{chatMessage?.Message}", false, senderConnectionID);
+                var messageJson = await sr.ReadLineAsync();
+                if (messageJson is null)
+                {
+                    break;
+                }
+                if (!string.IsNullOrWhiteSpace(messageJson))
+                {
+                    var chatMessage = JsonSerializer.Deserialize<ChatMessage>(messageJson);
+                    if (chatMessage?.Disconnected == true)
+                    {
+                        break;
+                    }
+                    await hubConnection.SendAsync("Chat", $"{chatMessage?.Message}", false, senderConnectionID);
+                }
             }
         }
-        await hubConnection.SendAsync("Chat", string.Empty, true, senderConnectionID);
-        _chatClients.Remove(senderConnectionID);
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            _chatClients.Remove(senderConnectionID);
+            try
+            {
+                await hubConnection.SendAsync("Chat", string.Empty, true, senderConnectionID);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Failed to notify server of chat disconnect for {SenderConnectionId}.", senderConnectionID);
+            }
+        }
     }
 
     private static async Task<string> ResolveUnixChatSocketPathAsync(string pipeName, TimeSpan timeout)

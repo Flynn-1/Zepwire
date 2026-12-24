@@ -104,10 +104,12 @@ public partial class AboutWindow : Window, INotifyPropertyChanged
         {
             try
             {
+                const string localSquirclePng = "/Library/Application Support/Zepwire/Branding/brand-icon-squircle.png";
                 const string localBrandPng = "/Library/Application Support/Zepwire/Branding/brand-icon.png";
-                if (System.IO.File.Exists(localBrandPng))
+                var iconPath = System.IO.File.Exists(localSquirclePng) ? localSquirclePng : localBrandPng;
+                if (System.IO.File.Exists(iconPath))
                 {
-                    var brandBytes = System.IO.File.ReadAllBytes(localBrandPng);
+                    var brandBytes = System.IO.File.ReadAllBytes(iconPath);
                     if (brandBytes.Length > 0)
                     {
                         using var ms = new System.IO.MemoryStream(brandBytes);

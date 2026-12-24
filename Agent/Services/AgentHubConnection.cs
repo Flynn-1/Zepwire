@@ -943,6 +943,18 @@ public class AgentHubConnection : IAgentHubConnection, IDisposable
                         if (jxa.ExitCode == 0 && File.Exists(tmpSquirclePng))
                         {
                             icnsSourcePng = tmpSquirclePng;
+                            try
+                            {
+                                var squircleDest = Path.Combine(brandDir, "brand-icon-squircle.png");
+                                File.Copy(tmpSquirclePng, squircleDest, overwrite: true);
+                                if (OperatingSystem.IsMacOS())
+                                {
+                                    File.SetUnixFileMode(squircleDest,
+                                        UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                                        UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                                }
+                            }
+                            catch { }
                             if (Directory.Exists(agentApp))
                             {
                                 await RefreshMacOsBundleIconAsync(agentApp);

@@ -41,13 +41,10 @@
             <Image Source="avares://Desktop.UI/Assets/ZepwireIcon.png" Stretch="UniformToFill" Margin="4"/>
           </Border>
           <!-- Dynamic Branding Logo Icon -->
-          <Border CornerRadius="16" ClipToBounds="True" Width="64" Height="64" 
-                  Background="{DynamicResource MacCardBackgroundBrush}"
-                  BorderBrush="{DynamicResource MacCardBorderBrush}" BorderThickness="1"
-                  BoxShadow="0 4 12 0 #15000000"
-                  IsVisible="{Binding !ShowDefaultIcon}">
-            <Image Source="{Binding BrandingLogo}" Stretch="UniformToFill"/>
-          </Border>
+          <Image Source="{Binding BrandingLogo}"
+                 Width="64" Height="64"
+                 Stretch="Uniform"
+                 IsVisible="{Binding !ShowDefaultIcon}"/>
         </Grid>
 
         <!-- Product Name & Version -->

@@ -181,21 +181,28 @@ public partial class App : Application
         {
             if (!OperatingSystem.IsMacOS()) return;
             const string pngPath = "/Library/Application Support/Zepwire/Branding/brand-icon.png";
-            if (!System.IO.File.Exists(pngPath)) return;
-            var iconBytes = System.IO.File.ReadAllBytes(pngPath);
-            if (iconBytes.Length == 0) return;
+            const string squirclePath = "/Library/Application Support/Zepwire/Branding/brand-icon-squircle.png";
+            var trayBytes = System.IO.File.Exists(pngPath) ? System.IO.File.ReadAllBytes(pngPath) : Array.Empty<byte>();
+            var dockBytes = System.IO.File.Exists(squirclePath) ? System.IO.File.ReadAllBytes(squirclePath) : trayBytes;
+            if (trayBytes.Length == 0 && dockBytes.Length == 0) return;
 
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 try
                 {
-                    Zepwire.Desktop.Native.MacOS.AppKit.SetApplicationIconImage(iconBytes);
-                    using var ms = new System.IO.MemoryStream(iconBytes);
-                    var windowIcon = new WindowIcon(ms);
-                    var trayIcons = TrayIcon.GetIcons(this);
-                    if (trayIcons != null && trayIcons.Count > 0)
+                    if (dockBytes.Length > 0)
                     {
-                        trayIcons[0].Icon = windowIcon;
+                        Zepwire.Desktop.Native.MacOS.AppKit.SetApplicationIconImage(dockBytes);
+                    }
+                    if (trayBytes.Length > 0)
+                    {
+                        using var ms = new System.IO.MemoryStream(trayBytes);
+                        var windowIcon = new WindowIcon(ms);
+                        var trayIcons = TrayIcon.GetIcons(this);
+                        if (trayIcons != null && trayIcons.Count > 0)
+                        {
+                            trayIcons[0].Icon = windowIcon;
+                        }
                     }
                 }
                 catch { }

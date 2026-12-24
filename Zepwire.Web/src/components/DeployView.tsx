@@ -273,10 +273,10 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
         </form>
 
         {revealedToken && (
-          <div className="p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 space-y-2">
+          <div className="p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                Copy this enrollment token now (shown once)
+                Copy this enrollment token or a ready-to-run install command (shown once)
               </span>
               <button
                 type="button"
@@ -302,8 +302,46 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
                 {copiedId === 'revealed-token' ? 'Copied' : 'Copy'}
               </Button>
             </div>
-            <div className="text-[11px] font-mono text-[var(--text-muted)] break-all pt-1">
-              POST {baseUrl}api/Devices/enroll — body: &#123;&quot;enrollmentToken&quot;:&quot;{revealedToken}&quot;&#125;
+
+            <div className="pt-2 border-t border-emerald-500/20 space-y-2">
+              {[
+                {
+                  id: 'tok-win',
+                  label: 'Windows (PowerShell as Admin)',
+                  cmd: `$env:ZEPWIRE_ENROLLMENT_TOKEN="${revealedToken}"; irm '${baseUrl}api/ClientDownloads/WindowsInstaller/${orgId}' | iex`,
+                },
+                {
+                  id: 'tok-linux',
+                  label: 'Linux Universal (Terminal)',
+                  cmd: `curl -fsSL ${baseUrl}api/ClientDownloads/LinuxInstaller-x64/${orgId} -o /tmp/Zepwire_LinuxAgent_x64.bin && sudo ZEPWIRE_ENROLLMENT_TOKEN="${revealedToken}" bash /tmp/Zepwire_LinuxAgent_x64.bin`,
+                },
+                {
+                  id: 'tok-mac',
+                  label: 'macOS Universal (Terminal)',
+                  cmd: `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-universal/${orgId} | sudo ZEPWIRE_ENROLLMENT_TOKEN="${revealedToken}" bash`,
+                },
+              ].map((entry) => (
+                <div key={entry.id} className="space-y-1">
+                  <label className="block text-[11px] font-medium text-[var(--text-muted)]">{entry.label}</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={entry.cmd}
+                      className="flex-1 min-w-0 bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-[11px] font-mono text-[var(--text-primary)] outline-none"
+                    />
+                    <Button
+                      variant={copiedId === entry.id ? 'primary' : 'secondary'}
+                      size="sm"
+                      icon={copiedId === entry.id ? Check : Clipboard}
+                      onClick={() => handleCopy(entry.cmd, entry.id)}
+                      className="shrink-0 min-w-[82px]"
+                    >
+                      {copiedId === entry.id ? 'Copied' : 'Copy'}
+                    </Button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}

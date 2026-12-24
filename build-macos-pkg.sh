@@ -1454,8 +1454,10 @@ EOF
         "$SCRIPT_DIR/$PKG_NAME"
 
     local TARGET_SERVER_DIR="$SCRIPT_DIR/Server/wwwroot/Content"
-    mkdir -p "$TARGET_SERVER_DIR"
+    local TARGET_PUBLIC_DIR="$SCRIPT_DIR/Zepwire.Web/public/Content"
+    mkdir -p "$TARGET_SERVER_DIR" "$TARGET_PUBLIC_DIR"
     cp -f "$SCRIPT_DIR/$PKG_NAME" "$TARGET_SERVER_DIR/"
+    cp -f "$SCRIPT_DIR/$PKG_NAME" "$TARGET_PUBLIC_DIR/"
     success "Created client-only Universal PKG: $TARGET_SERVER_DIR/$PKG_NAME ($(du -h "$TARGET_SERVER_DIR/$PKG_NAME" | awk '{print $1}'))"
 
     rm -rf "$UNI_DIR"

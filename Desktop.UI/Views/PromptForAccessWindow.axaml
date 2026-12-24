@@ -110,10 +110,11 @@
               <Panel Width="16" Height="16">
                 <Image Source="avares://Desktop.UI/Assets/ZepwireIcon.png"
                        Width="16" Height="16"
-                       Stretch="UniformToFill" />
+                       Stretch="UniformToFill"
+                       IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNull}}" />
                 <Image Source="{Binding Icon}"
                        Width="16" Height="16"
-                       Stretch="UniformToFill"
+                       Stretch="Uniform"
                        IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
               </Panel>
             </Border>

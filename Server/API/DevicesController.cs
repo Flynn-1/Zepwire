@@ -1,4 +1,5 @@
 using Zepwire.Shared.Extensions;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Zepwire.Server.Auth;
@@ -17,16 +18,19 @@ public class DevicesController : ControllerBase
     private readonly ILogger<DevicesController> _logger;
     private readonly Microsoft.AspNetCore.SignalR.IHubContext<Zepwire.Server.Hubs.AgentHub, Zepwire.Shared.Interfaces.IAgentHubClient> _agentHubContext;
     private readonly IAgentHubSessionCache _serviceSessionCache;
+    private readonly IDataProtector _tokenProtector;
 
     public DevicesController(
         IDataService dataService,
         Microsoft.AspNetCore.SignalR.IHubContext<Zepwire.Server.Hubs.AgentHub, Zepwire.Shared.Interfaces.IAgentHubClient> agentHubContext,
         IAgentHubSessionCache serviceSessionCache,
+        IDataProtectionProvider dataProtectionProvider,
         ILogger<DevicesController> logger)
     {
         _dataService = dataService;
         _agentHubContext = agentHubContext;
         _serviceSessionCache = serviceSessionCache;
+        _tokenProtector = dataProtectionProvider.CreateProtector("Zepwire.EnrollmentTokens.v1");
         _logger = logger;
     }
 
@@ -168,11 +172,53 @@ public class DevicesController : ControllerBase
             request.MaxUses,
             createdBy);
 
+        var encrypted = _tokenProtector.Protect(plaintextToken);
+        await _dataService.SetEnrollmentTokenEncrypted(orgId, summary.Id, encrypted);
+        summary.CanReveal = true;
+
         return Ok(new
         {
             token = summary,
             plaintextToken
         });
+    }
+
+    [HttpGet("enrollment-tokens/{id}/reveal")]
+    [ServiceFilter(typeof(ApiAuthorizationFilter))]
+    [RequiresPermission("inventory:edit")]
+    public async Task<IActionResult> RevealEnrollmentToken(string id)
+    {
+        if (!Request.Headers.TryGetOrganizationId(out var orgId) || string.IsNullOrWhiteSpace(orgId))
+        {
+            return Forbid();
+        }
+
+        var token = await _dataService.GetEnrollmentTokenById(orgId, id);
+        if (token is null)
+        {
+            return NotFound("Enrollment token not found.");
+        }
+
+        if (token.IsRevoked || (token.ExpiresAt.HasValue && token.ExpiresAt.Value <= DateTimeOffset.UtcNow))
+        {
+            return BadRequest("Enrollment token is revoked or expired.");
+        }
+
+        if (string.IsNullOrEmpty(token.EncryptedToken))
+        {
+            return BadRequest("This token was created before command reveal was enabled. Create a new token to copy commands anytime.");
+        }
+
+        try
+        {
+            var plaintext = _tokenProtector.Unprotect(token.EncryptedToken);
+            return Ok(new { token = plaintext });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to decrypt enrollment token {TokenId}.", id);
+            return StatusCode(500, "Could not decrypt enrollment token.");
+        }
     }
 
     [HttpDelete("enrollment-tokens/{id}")]

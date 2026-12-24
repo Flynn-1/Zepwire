@@ -10,6 +10,7 @@ public class EnrollmentToken
     public string? DefaultDeviceGroupId { get; set; }
     public string TokenHash { get; set; } = string.Empty;
     public string TokenPrefix { get; set; } = string.Empty;
+    public string? EncryptedToken { get; set; }
     public DateTimeOffset? ExpiresAt { get; set; }
     public int? MaxUses { get; set; }
     public int UsedCount { get; set; }
@@ -29,6 +30,7 @@ public class EnrollmentTokenSummaryDto
     public int? MaxUses { get; set; }
     public int UsedCount { get; set; }
     public bool IsRevoked { get; set; }
+    public bool CanReveal { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public string CreatedBy { get; set; } = string.Empty;
 }

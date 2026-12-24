@@ -45,6 +45,8 @@ public interface IDataService :
     Task<List<EnrollmentTokenSummaryDto>> GetEnrollmentTokens(string orgId);
     Task<(EnrollmentTokenSummaryDto Summary, string PlaintextToken)> CreateEnrollmentToken(string orgId, string label, string? defaultDeviceGroupId, DateTimeOffset? expiresAt, int? maxUses, string createdBy);
     Task<bool> RevokeEnrollmentToken(string orgId, string tokenId);
+    Task<EnrollmentToken?> GetEnrollmentTokenById(string orgId, string tokenId);
+    Task SetEnrollmentTokenEncrypted(string orgId, string tokenId, string encryptedToken);
     Task<Result<EnrollmentToken>> ValidateAndConsumeEnrollmentTokenAsync(string plaintextToken);
     Task<string> GetOrgAssetMetadataJson(string orgId);
     Task SaveOrgAssetMetadataJson(string orgId, string json);
@@ -3519,6 +3521,7 @@ public class DataService : IDataService
         MaxUses = t.MaxUses,
         UsedCount = t.UsedCount,
         IsRevoked = t.IsRevoked,
+        CanReveal = !t.IsRevoked && !string.IsNullOrEmpty(t.EncryptedToken) && (!t.ExpiresAt.HasValue || t.ExpiresAt.Value > DateTimeOffset.UtcNow),
         CreatedAt = t.CreatedAt,
         CreatedBy = t.CreatedBy
     };
@@ -3592,8 +3595,39 @@ public class DataService : IDataService
                 string.Equals(t.OrganizationID, orgId, StringComparison.Ordinal));
             if (target == null) return false;
             target.IsRevoked = true;
+            target.EncryptedToken = null;
             await SaveAllEnrollmentTokensAsync(dbContext, all);
             return true;
+        }
+        finally
+        {
+            _enrollmentTokenLock.Release();
+        }
+    }
+
+    public async Task<EnrollmentToken?> GetEnrollmentTokenById(string orgId, string tokenId)
+    {
+        if (string.IsNullOrWhiteSpace(orgId) || string.IsNullOrWhiteSpace(tokenId)) return null;
+        using var dbContext = _appDbFactory.GetContext();
+        var all = await LoadAllEnrollmentTokensAsync(dbContext);
+        return all.FirstOrDefault(t =>
+            string.Equals(t.Id, tokenId, StringComparison.Ordinal) &&
+            string.Equals(t.OrganizationID, orgId, StringComparison.Ordinal));
+    }
+
+    public async Task SetEnrollmentTokenEncrypted(string orgId, string tokenId, string encryptedToken)
+    {
+        await _enrollmentTokenLock.WaitAsync();
+        try
+        {
+            using var dbContext = _appDbFactory.GetContext();
+            var all = await LoadAllEnrollmentTokensAsync(dbContext);
+            var target = all.FirstOrDefault(t =>
+                string.Equals(t.Id, tokenId, StringComparison.Ordinal) &&
+                string.Equals(t.OrganizationID, orgId, StringComparison.Ordinal));
+            if (target == null) return;
+            target.EncryptedToken = encryptedToken;
+            await SaveAllEnrollmentTokensAsync(dbContext, all);
         }
         finally
         {

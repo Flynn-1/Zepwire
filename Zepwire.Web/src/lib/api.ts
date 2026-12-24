@@ -1772,6 +1772,14 @@ export const api = {
     }
     return await res.json();
   },
+  async revealEnrollmentToken(tokenId: string): Promise<{ token: string }> {
+    const res = await fetch(`${API_URL}/api/Devices/enrollment-tokens/${encodeURIComponent(tokenId)}/reveal`, getFetchOptions('GET'));
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || "Failed to reveal enrollment token");
+    }
+    return await res.json();
+  },
   async getPendingEnrollments() {
     const res = await fetch(`${API_URL}/api/Devices/pending-enrollments`, getFetchOptions('GET'));
     if (!res.ok) {

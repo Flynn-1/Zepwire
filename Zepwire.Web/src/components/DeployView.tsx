@@ -30,6 +30,9 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
   const [newTokenExpiryDays, setNewTokenExpiryDays] = useState('');
   const [creatingToken, setCreatingToken] = useState(false);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
+  const [selectedTokenId, setSelectedTokenId] = useState<string>('');
+  const [selectedPlaintextToken, setSelectedPlaintextToken] = useState<string | null>(null);
+  const [revealingTokenId, setRevealingTokenId] = useState<string | null>(null);
   const [approvedSecret, setApprovedSecret] = useState<{ deviceId: string; secret: string } | null>(null);
   const [loadingEnrollment, setLoadingEnrollment] = useState(false);
 
@@ -76,11 +79,15 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
         expiresAt,
       });
       setRevealedToken(res?.plaintextToken || null);
+      if (res?.token?.id && res?.plaintextToken) {
+        setSelectedTokenId(res.token.id);
+        setSelectedPlaintextToken(res.plaintextToken);
+      }
       setNewTokenLabel('');
       setNewTokenMaxUses('');
       setNewTokenExpiryDays('');
       await loadEnrollmentData();
-      setMessage({ text: 'Enrollment token created. Copy it now — it will not be shown again.', type: 'success' });
+      setMessage({ text: 'Enrollment token created. You can also copy its commands anytime using "Copy Commands" below.', type: 'success' });
     } catch (err: any) {
       setMessage({ text: err.message || 'Failed to create enrollment token.', type: 'error' });
     } finally {
@@ -92,10 +99,47 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
     setMessage(null);
     try {
       await api.revokeEnrollmentToken(id);
+      if (selectedTokenId === id) {
+        setSelectedTokenId('');
+        setSelectedPlaintextToken(null);
+      }
       await loadEnrollmentData();
       setMessage({ text: 'Enrollment token revoked.', type: 'success' });
     } catch (err: any) {
       setMessage({ text: err.message || 'Failed to revoke enrollment token.', type: 'error' });
+    }
+  };
+
+  const handleRevealToken = async (id: string) => {
+    setRevealingTokenId(id);
+    setMessage(null);
+    try {
+      const res = await api.revealEnrollmentToken(id);
+      if (res?.token) {
+        setRevealedToken(res.token);
+        setSelectedTokenId(id);
+        setSelectedPlaintextToken(res.token);
+      }
+    } catch (err: any) {
+      setMessage({ text: err.message || 'Failed to reveal enrollment token.', type: 'error' });
+    } finally {
+      setRevealingTokenId(null);
+    }
+  };
+
+  const handleSelectTokenForCommands = async (id: string) => {
+    setSelectedTokenId(id);
+    if (!id) {
+      setSelectedPlaintextToken(null);
+      return;
+    }
+    try {
+      const res = await api.revealEnrollmentToken(id);
+      setSelectedPlaintextToken(res?.token || null);
+    } catch (err: any) {
+      setSelectedTokenId('');
+      setSelectedPlaintextToken(null);
+      setMessage({ text: err.message || 'Failed to load enrollment token.', type: 'error' });
     }
   };
 
@@ -123,9 +167,15 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
   const orgId = activeOrgId || adminUser?.organizationId || '';
   const baseUrl = window.location.origin + '/';
 
-  const windowsScript = `irm '${baseUrl}api/ClientDownloads/WindowsInstaller/${orgId}'|iex`;
-  const linuxBinScript = `curl -fsSL ${baseUrl}api/ClientDownloads/LinuxInstaller-x64/${orgId} -o /tmp/Zepwire_LinuxAgent_x64.bin && sudo bash /tmp/Zepwire_LinuxAgent_x64.bin`;
-  const macUniversalScript = `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-universal/${orgId} | sudo bash`;
+  const windowsScript = selectedPlaintextToken
+    ? `$env:ZEPWIRE_ENROLLMENT_TOKEN="${selectedPlaintextToken}"; irm '${baseUrl}api/ClientDownloads/WindowsInstaller/${orgId}' | iex`
+    : `irm '${baseUrl}api/ClientDownloads/WindowsInstaller/${orgId}'|iex`;
+  const linuxBinScript = selectedPlaintextToken
+    ? `curl -fsSL ${baseUrl}api/ClientDownloads/LinuxInstaller-x64/${orgId} -o /tmp/Zepwire_LinuxAgent_x64.bin && sudo ZEPWIRE_ENROLLMENT_TOKEN="${selectedPlaintextToken}" bash /tmp/Zepwire_LinuxAgent_x64.bin`
+    : `curl -fsSL ${baseUrl}api/ClientDownloads/LinuxInstaller-x64/${orgId} -o /tmp/Zepwire_LinuxAgent_x64.bin && sudo bash /tmp/Zepwire_LinuxAgent_x64.bin`;
+  const macUniversalScript = selectedPlaintextToken
+    ? `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-universal/${orgId} | sudo ZEPWIRE_ENROLLMENT_TOKEN="${selectedPlaintextToken}" bash`
+    : `curl -fsSL ${baseUrl}api/ClientDownloads/MacOSInstaller-universal/${orgId} | sudo bash`;
 
   const handleCopy = async (text: string, id: string) => {
     try {
@@ -183,16 +233,37 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
       )}
 
       <div className="p-6 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] shadow-sm space-y-5">
-        <div className="flex items-center gap-3.5 pb-4 border-b border-[var(--border)]">
-          <div className="squircle w-10 h-10 rounded-[12px] bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center shrink-0">
-            <Terminal size={20} />
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[var(--border)]">
+          <div className="flex items-center gap-3.5">
+            <div className="squircle w-10 h-10 rounded-[12px] bg-[var(--accent)]/10 text-[var(--accent)] flex items-center justify-center shrink-0">
+              <Terminal size={20} />
+            </div>
+            <div>
+              <h3 className="font-medium text-base text-[var(--text-primary)]">Persistent Agents</h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                Copy and run on a remote computer to install the unattended agent.
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-medium text-base text-[var(--text-primary)]">Persistent Agents</h3>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Copy and run on a remote computer to install the unattended agent.
-            </p>
-          </div>
+          {enrollmentTokens.some((t) => t.canReveal) && (
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap">Enrollment Token</label>
+              <select
+                value={selectedTokenId}
+                onChange={(e) => handleSelectTokenForCommands(e.target.value)}
+                className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--input-focus-ring)]"
+              >
+                <option value="">None (Standard)</option>
+                {enrollmentTokens
+                  .filter((t) => t.canReveal)
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label} ({t.tokenPrefix}...)
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -383,14 +454,27 @@ export default function DeployView({ adminUser }: { adminUser: AdminUser }) {
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       {!t.isRevoked && (
-                        <button
-                          type="button"
-                          onClick={() => handleRevokeToken(t.id)}
-                          className="text-rose-500 hover:text-rose-400 font-medium inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 size={13} />
-                          Revoke
-                        </button>
+                        <div className="inline-flex items-center gap-3">
+                          {t.canReveal && (
+                            <button
+                              type="button"
+                              onClick={() => handleRevealToken(t.id)}
+                              disabled={revealingTokenId === t.id}
+                              className="text-[var(--accent)] hover:opacity-80 font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Clipboard size={13} />
+                              {revealingTokenId === t.id ? 'Loading...' : 'Copy Commands'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeToken(t.id)}
+                            className="text-rose-500 hover:text-rose-400 font-medium inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                            Revoke
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>

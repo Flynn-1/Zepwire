@@ -132,6 +132,24 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     private volatile string _preferredEngine = "auto";
 
     private bool _acceptNativeFrames;
+    private static volatile ScreenCapturerMac? _activeNativeCapturer;
+    private static readonly FrameCallback SharedFrameCallback = static (width, height, stride, data) =>
+    {
+        var instance = _activeNativeCapturer;
+        if (instance is not null)
+        {
+            instance.OnFrameCaptured(Volatile.Read(ref instance._generation), width, height, stride, data);
+        }
+    };
+    private static readonly ErrorCallback SharedErrorCallback = static (code, message) =>
+    {
+        var instance = _activeNativeCapturer;
+        if (instance is not null)
+        {
+            instance.OnNativeCaptureError(Volatile.Read(ref instance._generation), code, message);
+        }
+    };
+
     private long _generation;
     private DateTime _scKitStartedUtc = DateTime.MinValue;
     private DateTime _lastFrameUtc = DateTime.MinValue;
@@ -558,30 +576,22 @@ public sealed class ScreenCapturerMac : IScreenCapturer
             displayIndex = _selectedDisplayIndex;
         }
 
-        long generation;
-
         lock (_frameLock)
         {
-            generation = ++_generation;
+            ++_generation;
             _acceptNativeFrames = true;
             _lastFrameUtc = DateTime.MinValue;
         }
 
-        FrameCallback frameCallback = (width, height, stride, data) =>
-            OnFrameCaptured(generation, width, height, stride, data);
-
-        ErrorCallback errorCallback = (code, message) =>
-            OnNativeCaptureError(generation, code, message);
-
-        // Root delegates for the duration of the native session.
-        _frameCallbackDelegate = frameCallback;
-        _errorCallbackDelegate = errorCallback;
+        _activeNativeCapturer = this;
+        _frameCallbackDelegate = SharedFrameCallback;
+        _errorCallbackDelegate = SharedErrorCallback;
 
         try
         {
             StartScreenCapture(
-                frameCallback,
-                errorCallback,
+                SharedFrameCallback,
+                SharedErrorCallback,
                 displayIndex);
 
             _captureStarted = true;
@@ -601,8 +611,6 @@ public sealed class ScreenCapturerMac : IScreenCapturer
                 ++_generation;
             }
 
-            _frameCallbackDelegate = null;
-            _errorCallbackDelegate = null;
             _captureStarted = false;
             _useCoreGraphicsFallback = true;
             _lastErrorMessage = ex.Message;
@@ -638,9 +646,6 @@ public sealed class ScreenCapturerMac : IScreenCapturer
                 _captureStarted = false;
             }
         }
-
-        _frameCallbackDelegate = null;
-        _errorCallbackDelegate = null;
     }
 
     private void OnFrameCaptured(

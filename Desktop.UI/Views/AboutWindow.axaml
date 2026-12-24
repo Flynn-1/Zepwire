@@ -63,7 +63,6 @@
         <StackPanel Spacing="2" HorizontalAlignment="Center">
           <TextBlock Text="macOS Universal Binary" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource MacPrimaryTextBrush}" HorizontalAlignment="Center"/>
           <TextBlock Text="Apple Silicon &amp; Intel x86_64" FontSize="11" Foreground="{DynamicResource MacSecondaryTextBrush}" HorizontalAlignment="Center"/>
-          <TextBlock Text="{Binding DeviceId, StringFormat='{}Device: {0}'}" FontSize="10" FontFamily="Consolas, SF Mono, Menlo, monospace" Foreground="{DynamicResource MacSecondaryTextBrush}" HorizontalAlignment="Center" Margin="0, 2, 0, 0"/>
           <TextBlock Text="© 2026 Zepwire Inc. All rights reserved." FontSize="10" Foreground="{DynamicResource MacTertiaryTextBrush}" HorizontalAlignment="Center" Margin="0, 4, 0, 0"/>
         </StackPanel>
 

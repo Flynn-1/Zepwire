@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -64,6 +65,12 @@ public class SelfServiceIpcService : BackgroundService
     {
         var endpoint = AppConstants.ResolveSelfServiceIpcEndpoint();
 
+        if (!OperatingSystem.IsWindows())
+        {
+            await RunUnixSocketLoopAsync(endpoint, stoppingToken);
+            return;
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             NamedPipeServerStream? server = null;
@@ -83,8 +90,76 @@ public class SelfServiceIpcService : BackgroundService
             catch (Exception ex)
             {
                 server?.Dispose();
-                _logger.LogDebug(ex, "Error in SelfServiceIpcService listener loop.");
+                _logger.LogError(ex, "Error in SelfServiceIpcService listener loop.");
                 await Task.Delay(1000, stoppingToken);
+            }
+        }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private async Task RunUnixSocketLoopAsync(string endpoint, CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            Socket? listener = null;
+            try
+            {
+                var parentDir = Path.GetDirectoryName(endpoint);
+                if (!string.IsNullOrEmpty(parentDir))
+                {
+                    Directory.CreateDirectory(parentDir);
+                    try
+                    {
+                        File.SetUnixFileMode(
+                            parentDir,
+                            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                            UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                    }
+                    catch { }
+                }
+
+                if (File.Exists(endpoint))
+                {
+                    try { File.Delete(endpoint); } catch { }
+                }
+
+                listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                listener.Bind(new UnixDomainSocketEndPoint(endpoint));
+                try
+                {
+                    File.SetUnixFileMode(
+                        endpoint,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                        UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+                        UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+                }
+                catch { }
+                listener.Listen(32);
+                _logger.LogInformation("SelfServiceIpcService listening on {Endpoint}.", endpoint);
+
+                while (!stoppingToken.IsCancellationRequested)
+                {
+                    var client = await listener.AcceptAsync(stoppingToken);
+                    _ = Task.Run(async () =>
+                    {
+                        await using var stream = new NetworkStream(client, ownsSocket: true);
+                        await HandleStreamAsync(stream, isPrivilegedCaller: false, stoppingToken);
+                    }, stoppingToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in SelfServiceIpcService Unix socket listener on {Endpoint}.", endpoint);
+                await Task.Delay(1000, stoppingToken);
+            }
+            finally
+            {
+                try { listener?.Dispose(); } catch { }
             }
         }
     }
@@ -246,38 +321,43 @@ public class SelfServiceIpcService : BackgroundService
     {
         await using (pipe)
         {
-            try
+            await HandleStreamAsync(pipe, IsPrivilegedCaller(pipe), cancellationToken);
+        }
+    }
+
+    private async Task HandleStreamAsync(Stream stream, bool isPrivilegedCaller, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            await using var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true };
+
+            var line = await reader.ReadLineAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(line))
             {
-                using var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-                await using var writer = new StreamWriter(pipe, Encoding.UTF8, leaveOpen: true) { AutoFlush = true };
-
-                var line = await reader.ReadLineAsync(cancellationToken);
-                if (string.IsNullOrWhiteSpace(line))
-                {
-                    await writer.WriteLineAsync(JsonSerializer.Serialize(new IpcResponse { Ok = false, StatusCode = 400, Error = "Empty request." }));
-                    return;
-                }
-
-                if (line.Length > MaxIpcLineLength)
-                {
-                    await writer.WriteLineAsync(JsonSerializer.Serialize(new IpcResponse { Ok = false, StatusCode = 413, Error = "Request payload too large." }));
-                    return;
-                }
-
-                var request = JsonSerializer.Deserialize<IpcRequest>(line, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                if (request is null || string.IsNullOrWhiteSpace(request.Action) || request.Action.Length > 32)
-                {
-                    await writer.WriteLineAsync(JsonSerializer.Serialize(new IpcResponse { Ok = false, StatusCode = 400, Error = "Invalid request." }));
-                    return;
-                }
-
-                var response = await DispatchAsync(request, IsPrivilegedCaller(pipe), cancellationToken);
-                await writer.WriteLineAsync(JsonSerializer.Serialize(response));
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new IpcResponse { Ok = false, StatusCode = 400, Error = "Empty request." }));
+                return;
             }
-            catch (Exception ex)
+
+            if (line.Length > MaxIpcLineLength)
             {
-                _logger.LogDebug(ex, "Error handling SelfService IPC request.");
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new IpcResponse { Ok = false, StatusCode = 413, Error = "Request payload too large." }));
+                return;
             }
+
+            var request = JsonSerializer.Deserialize<IpcRequest>(line, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (request is null || string.IsNullOrWhiteSpace(request.Action) || request.Action.Length > 32)
+            {
+                await writer.WriteLineAsync(JsonSerializer.Serialize(new IpcResponse { Ok = false, StatusCode = 400, Error = "Invalid request." }));
+                return;
+            }
+
+            var response = await DispatchAsync(request, isPrivilegedCaller, cancellationToken);
+            await writer.WriteLineAsync(JsonSerializer.Serialize(response));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error handling SelfService IPC request.");
         }
     }
 

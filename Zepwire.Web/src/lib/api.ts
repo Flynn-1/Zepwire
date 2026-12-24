@@ -2226,6 +2226,7 @@ export const api = {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `${API_URL}/api/SelfServiceApps/upload`);
       xhr.withCredentials = true;
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
 
       if (onProgress) {
         xhr.upload.addEventListener('progress', (e) => {

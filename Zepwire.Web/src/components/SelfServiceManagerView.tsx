@@ -495,47 +495,47 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
       ) : (
       <>
       {/* Main Side-by-Side Grid (The requested layout style, fully organized) */}
- <div className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-4">
+ <div className="grid grid-cols-1 lg:grid-cols-[336px_minmax(0,1fr)] gap-4">
         
         {/* Left Column: Form Card */}
- <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-4 shadow-xs h-fit space-y-3">
- <h3 className="font-sans text-xs font-semibold text-[var(--text-primary)] border-b border-[var(--border)] pb-2">
+ <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-4 shadow-xs h-fit space-y-3.5">
+ <h3 className="font-sans text-xs font-semibold text-[var(--text-primary)] border-b border-[var(--border)] pb-2.5">
             Register New App
           </h3>
- <form onSubmit={handleCreateApp} className="space-y-3">
+ <form onSubmit={handleCreateApp} className="space-y-3.5">
             
             {/* Name & Category fields side-by-side for compactness */}
  <div className="grid grid-cols-2 gap-3">
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">App Name</label>
+ <div className="space-y-1.5">
+ <label className="block text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)]">App Name</label>
                 <input
                   type="text"
-                  placeholder="e.g. Google Chrome"
+                  placeholder="e.g. Chrome"
                   required
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
+ className="w-full h-9 bg-[var(--input-bg)] border border-[var(--border)] rounded-[10px] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
               
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Category</label>
+ <div className="space-y-1.5">
+ <label className="block text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)]">Category</label>
                 <input
                   type="text"
                   placeholder="e.g. Browser"
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
+ className="w-full h-9 bg-[var(--input-bg)] border border-[var(--border)] rounded-[10px] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                 />
               </div>
             </div>
 
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Description</label>
+ <div className="space-y-1.5">
+ <label className="block text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)]">Description</label>
               <textarea
                 placeholder="e.g. Popular web browser developed by Google."
                 rows={2}
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none resize-none"
+ className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-[10px] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none resize-none"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
@@ -570,13 +570,13 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
             </div>
 
             {sourceType === 'url' ? (
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Direct Download URL</label>
+ <div className="space-y-1.5">
+ <label className="block text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)]">Direct Download URL</label>
                 <input
                   type="url"
                   placeholder="https://..."
                   required={sourceType === 'url'}
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
+ className="w-full h-9 bg-[var(--input-bg)] border border-[var(--border)] rounded-[10px] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
                   value={downloadUrl}
                   onChange={(e) => setDownloadUrl(e.target.value)}
                 />
@@ -621,11 +621,12 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
             )}
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Target OS</label>
+ <div className="space-y-1.5">
+ <label className="block text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)]">Target OS</label>
                 <CustomSelect
                   value={targetOS}
                   options={OS_OPTIONS}
+                  searchable={false}
                   onChange={(val) => {
                     setTargetOS(val);
                     const validArches = getArchOptionsForOs(val).map(o => o.value);
@@ -636,20 +637,22 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                 />
               </div>
 
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Architecture</label>
+ <div className="space-y-1.5">
+ <label className="block text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)]">Architecture</label>
                 <CustomSelect
                   value={targetOS === 'All' ? 'All' : targetArchitecture}
                   options={getArchOptionsForOs(targetOS)}
+                  searchable={false}
                   onChange={val => setTargetArchitecture(val)}
                 />
               </div>
             </div>
 
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Target Device Group (Optional)</label>
+ <div className="space-y-1.5">
+ <label className="block text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)]">Target Device Group (Optional)</label>
               <CustomSelect
                 value={targetGroupId}
+                searchable={false}
                 options={[
                   { value: '', label: 'Global (All Groups)' },
                   ...deviceGroups.map(g => ({ value: g.id, label: g.name }))

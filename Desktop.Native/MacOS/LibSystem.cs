@@ -24,6 +24,7 @@ public static class LibSystem
         {
             byte[] buf = new byte[256];
             int res;
+            int uidOffset = 16;
             try
             {
                 res = stat64("/dev/console", buf);
@@ -31,14 +32,16 @@ public static class LibSystem
             catch (EntryPointNotFoundException)
             {
                 res = stat_standard("/dev/console", buf);
+                if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+                {
+                    uidOffset = 12;
+                }
             }
 
             if (res == 0)
             {
-                // In macOS 64-bit Darwin stat struct, st_uid is a 32-bit uint at offset 12.
-                uint uid = BitConverter.ToUInt32(buf, 12);
-                // When at loginwindow/lockscreen, /dev/console is owned by root (UID 0) or system accounts (UID < 500)
-                return uid == 0 || uid < 500;
+                uint uid = BitConverter.ToUInt32(buf, uidOffset);
+                return uid < 500;
             }
         }
         catch { }

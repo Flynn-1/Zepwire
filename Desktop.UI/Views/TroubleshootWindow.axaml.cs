@@ -135,13 +135,13 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
         {
             var config = SelfServiceWindow.GetServerConfig();
             ServerUrl = string.IsNullOrWhiteSpace(config.Host) ? "https://api.zepwire.com" : config.Host;
-            DeviceId = string.IsNullOrWhiteSpace(config.DeviceId) ? "665b6e59-c0a5-4f7a-876d-64861f056d96" : config.DeviceId;
+            DeviceId = string.IsNullOrWhiteSpace(config.DeviceId) ? "Unknown" : config.DeviceId;
             OrgId = string.IsNullOrWhiteSpace(config.OrganizationId) ? "Unknown" : config.OrganizationId;
         }
         catch
         {
             ServerUrl = "https://api.zepwire.com";
-            DeviceId = "665b6e59-c0a5-4f7a-876d-64861f056d96";
+            DeviceId = "Unknown";
             OrgId = "Unknown";
         }
 

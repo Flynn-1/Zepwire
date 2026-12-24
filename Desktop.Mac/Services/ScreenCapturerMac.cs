@@ -234,6 +234,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     private int _h264Height;
     private bool _h264Initialized;
     private bool _h264Unavailable;
+    private long _h264PacketsSent;
 
     public bool IsGpuAccelerated => _h264Initialized || (!_useCoreGraphicsFallback && _captureStarted);
 
@@ -294,6 +295,10 @@ public sealed class ScreenCapturerMac : IScreenCapturer
                 h264Data = packet;
                 isKeyFrame = _lastH264IsKeyFrame;
                 _lastH264Packet = null;
+                if (++_h264PacketsSent == 1)
+                {
+                    _logger.LogInformation("First VideoToolbox H.264 packet sent ({Bytes} bytes, keyFrame={IsKey}).", h264Data.Length, isKeyFrame);
+                }
                 return true;
             }
         }

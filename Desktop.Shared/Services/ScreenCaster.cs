@@ -260,15 +260,29 @@ internal class ScreenCaster : IScreenCaster
                     writer.Write(encodedImageBytes);
                 }
 
-                var buffer = frameStream.GetBuffer();
-                var totalLen = (int)frameStream.Length;
+                frameStream.Position = 0;
+                var remaining = (int)frameStream.Length;
                 const int chunkSize = 50_000;
-                for (int offset = 0; offset < totalLen; offset += chunkSize)
+                while (remaining > 0)
                 {
-                    var count = Math.Min(chunkSize, totalLen - offset);
+                    var count = Math.Min(chunkSize, remaining);
                     var chunk = new byte[count];
-                    Buffer.BlockCopy(buffer, offset, chunk, 0, count);
-                    yield return chunk;
+                    var read = frameStream.Read(chunk, 0, count);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+                    remaining -= read;
+                    if (read == count)
+                    {
+                        yield return chunk;
+                    }
+                    else
+                    {
+                        var trimmed = new byte[read];
+                        Buffer.BlockCopy(chunk, 0, trimmed, 0, read);
+                        yield return trimmed;
+                    }
                 }
 
                 var elapsedMs = stopwatch.ElapsedMilliseconds - frameStartMs;

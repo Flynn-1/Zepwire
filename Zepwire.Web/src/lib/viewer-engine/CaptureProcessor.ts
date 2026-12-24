@@ -46,7 +46,7 @@ function ensureH264Decoder(width: number, height: number): VideoDecoder | null {
         });
 
         h264Decoder.configure({
-            codec: "avc1.42E01F",
+            codec: "avc1.42E028",
             codedWidth: width,
             codedHeight: height,
             hardwareAcceleration: "prefer-hardware",
@@ -106,12 +106,17 @@ export async function ProcessStream(streamingState: StreamingState): Promise<voi
                         h264WaitingForKeyFrame = false;
                     }
                     if (!h264WaitingForKeyFrame) {
-                        const bytes = new Uint8Array(await payloadBlob.arrayBuffer());
-                        decoder.decode(new EncodedVideoChunk({
-                            type: isKeyFrame ? "key" : "delta",
-                            timestamp: timestamp * 1000,
-                            data: bytes
-                        }));
+                        try {
+                            const bytes = new Uint8Array(await payloadBlob.arrayBuffer());
+                            decoder.decode(new EncodedVideoChunk({
+                                type: isKeyFrame ? "key" : "delta",
+                                timestamp: timestamp * 1000,
+                                data: bytes
+                            }));
+                        } catch (decErr) {
+                            console.warn("WebCodecs decode failed; waiting for next keyframe.", decErr);
+                            h264WaitingForKeyFrame = true;
+                        }
                     }
                 }
 

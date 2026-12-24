@@ -55,6 +55,7 @@ import { getWarrantyLookupInfo, getWarrantyStatus, addYearsIso } from '../lib/wa
 import { useToast } from './Toast';
 import { usePermissionProps } from '../hooks/usePermission';
 import { PERMISSIONS } from '../lib/permissions';
+import { renderRemoteControlConnecting, renderRemoteControlError } from '../lib/remoteControlTab';
 
 interface HardwareDetailsProps {
   selectedAssetId: string | null;
@@ -755,34 +756,7 @@ export default function HardwareDetailsView({
     if (newTab) {
       newTab.opener = null;
       const targetName = String(asset.brandModel || asset.hostname || asset.id || '');
-      const safeTargetName = targetName
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-
-      newTab.document.write(`<!DOCTYPE html>
-<html>
-<head>
-  <title>Connecting Remote Control - Zepwire</title>
-  <style>
-    body { background-color: black; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; height: 100vh; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-    .background-layers { position: fixed; top: 0; bottom: 0; left: 0; right: 0; z-index: -1; }
-    .background-layer-1 { position: absolute; width: 100%; height: 100%; background-image: radial-gradient(#fafafa 1%, transparent 2.8%); background-color: black; background-position: 0 0; background-size: 40px 40px; }
-    .status-message { font-size: 1.1em; color: deepskyblue; white-space: nowrap; }
-  </style>
-</head>
-<body>
-  <div class="background-layers">
-    <div class="background-layer-1"></div>
-  </div>
-  <div class="status-message">
-    Connecting to ${safeTargetName}...
-  </div>
-</body>
-</html>`);
-      newTab.document.close();
+      renderRemoteControlConnecting(newTab, targetName);
     }
 
     try {
@@ -805,37 +779,7 @@ export default function HardwareDetailsView({
     } catch (e: any) {
       const msg = e.message || "Could not start remote control.";
       if (newTab && !newTab.closed) {
-        const container = newTab.document.createElement('div');
-        container.style.cssText = "background:#0b0f19;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;";
-
-        const card = newTab.document.createElement('div');
-        card.style.cssText = "text-align:center;max-width:440px;padding:36px;background:#131b2e;border:1px solid #ef444455;border-radius:14px;box-shadow:0 20px 40px rgba(0,0,0,0.6);";
-
-        const icon = newTab.document.createElement('div');
-        icon.textContent = "⚠️";
-        icon.style.cssText = "font-size:36px;margin-bottom:12px;";
-
-        const title = newTab.document.createElement('h2');
-        title.textContent = "Remote Control Failed";
-        title.style.cssText = "margin:0 0 10px;font-size:18px;color:#f87171;font-weight:600;";
-
-        const text = newTab.document.createElement('p');
-        text.textContent = msg;
-        text.style.cssText = "margin:0 0 24px;color:#94a3b8;font-size:14px;line-height:1.5;";
-
-        const closeBtn = newTab.document.createElement('button');
-        closeBtn.textContent = "Close Tab";
-        closeBtn.style.cssText = "background:#1e293b;border:1px solid #334155;color:#f8fafc;padding:9px 20px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;transition:background 0.2s;";
-        closeBtn.onclick = function () {
-          newTab.close();
-        };
-
-        card.appendChild(icon);
-        card.appendChild(title);
-        card.appendChild(text);
-        card.appendChild(closeBtn);
-        container.appendChild(card);
-        newTab.document.body.replaceChildren(container);
+        renderRemoteControlError(newTab, msg);
       }
       setErrorMessage(msg);
     }

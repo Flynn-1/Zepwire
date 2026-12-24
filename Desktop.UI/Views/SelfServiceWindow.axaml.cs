@@ -220,10 +220,42 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             _filteredApps = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsEmpty));
+            OnPropertyChanged(nameof(ShowLoadingState));
+            OnPropertyChanged(nameof(ShowEmptyState));
         }
     }
 
+    private bool _isLoading = true;
+    public bool IsLoading
+    {
+        get => _isLoading;
+        set
+        {
+            if (_isLoading == value) return;
+            _isLoading = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowLoadingState));
+            OnPropertyChanged(nameof(ShowEmptyState));
+        }
+    }
+
+    private bool _isSyncing = false;
+    public bool IsSyncing
+    {
+        get => _isSyncing;
+        set
+        {
+            if (_isSyncing == value) return;
+            _isSyncing = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SyncButtonText));
+        }
+    }
+
+    public string SyncButtonText => IsSyncing ? "Syncing..." : "Sync";
     public bool IsEmpty => FilteredApps == null || FilteredApps.Count == 0;
+    public bool ShowLoadingState => IsLoading && IsEmpty;
+    public bool ShowEmptyState => IsEmpty && !IsLoading;
 
     public string EmptyStateTitle
     {
@@ -270,7 +302,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         OnPropertyChanged(nameof(ShowSyncCatalogButton));
     }
 
-    private string _lastUpdated = "Never";
+    private string _lastUpdated = "Syncing...";
     public string LastUpdated
     {
         get => _lastUpdated;
@@ -398,9 +430,10 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
     public ICommand ClearSearchCommand { get; }
     public ICommand ViewAllCommand { get; }
 
-    public async void OnSyncNowClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    public void OnSyncNowClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        await LoadAppsFromServer();
+        if (IsSyncing) return;
+        _ = Task.Run(async () => await LoadAppsFromServer());
     }
 
     public void OnRestartNowClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1076,6 +1109,13 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
     private async Task LoadAppsFromServer()
     {
+        if (IsSyncing) return;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            IsSyncing = true;
+            LastUpdated = "Syncing...";
+        });
         try
         {
             var config = GetServerConfig();
@@ -1091,7 +1131,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                         var cachedJson = await File.ReadAllTextAsync(cachePath);
                         if (!string.IsNullOrWhiteSpace(cachedJson))
                         {
-                            PopulateAppsFromJson(cachedJson, config, localOs, localArch, offline: true);
+                            PopulateAppsFromJson(cachedJson, config, localOs, localArch, offline: true, keepSyncingLabel: true);
                         }
                     }
                     catch { }
@@ -1137,13 +1177,42 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                         return;
                     }
                 }
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => IsOfflineMode = true);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    IsOfflineMode = true;
+                    LastUpdated = $"{DateTime.Now:MM/dd/yyyy hh:mm:ss tt} (Offline)";
+                });
+            }
+            else
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    IsOfflineMode = true;
+                    LastUpdated = $"{DateTime.Now:MM/dd/yyyy hh:mm:ss tt} (Offline Cache)";
+                });
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to load apps dynamically: {ex.Message}");
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => IsOfflineMode = true);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                IsOfflineMode = true;
+                LastUpdated = $"{DateTime.Now:MM/dd/yyyy hh:mm:ss tt} (Offline Cache)";
+            });
+        }
+        finally
+        {
+            var elapsed = sw.ElapsedMilliseconds;
+            if (elapsed < 600)
+            {
+                await Task.Delay((int)(600 - elapsed));
+            }
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                IsLoading = false;
+                IsSyncing = false;
+            });
         }
     }
 
@@ -1152,7 +1221,8 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         (string Host, string DeviceId, string OrganizationId) config,
         string localOs,
         string localArch,
-        bool offline)
+        bool offline,
+        bool keepSyncingLabel = false)
     {
         using var doc = System.Text.Json.JsonDocument.Parse(content);
         var loadedApps = new List<AppModelItem>();
@@ -1248,9 +1318,11 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
             }
 
             OnPropertyChanged(nameof(HasCategories));
-            LastUpdated = offline
-                ? $"{DateTime.Now:MM/dd/yyyy hh:mm:ss tt} (Offline Cache)"
-                : DateTime.Now.ToString("MM/dd/yyyy hh:mm:ss tt");
+            LastUpdated = keepSyncingLabel
+                ? "Syncing..."
+                : (offline
+                    ? $"{DateTime.Now:MM/dd/yyyy hh:mm:ss tt} (Offline Cache)"
+                    : DateTime.Now.ToString("MM/dd/yyyy hh:mm:ss tt"));
             UpdateTabCounts();
             RefreshFilteredList();
         });
@@ -1397,6 +1469,7 @@ public class AppModelItem : INotifyPropertyChanged
     public string DownloadUrl => _downloadUrl;
     public string Category => _category;
     public string Version => _version;
+    public bool HasVersion => !string.IsNullOrWhiteSpace(_version);
     public string Size => _size;
     public string LastUpdated => _lastUpdated;
     public string SoftwareName { get; set; } = string.Empty;

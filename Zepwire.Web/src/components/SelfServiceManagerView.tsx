@@ -13,6 +13,7 @@ import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, RefreshCw, S
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import SoftwareTemplateCatalogPanel from './SoftwareTemplateCatalogPanel';
+import { SelfServiceApprovalsPanel, SelfServiceHistoryPanel } from './SelfServiceWorkflowPanels';
 import { AdminUser } from '../types';
 
 interface SelfServiceApp {
@@ -409,7 +410,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
     });
   }, [apps, searchText, osFilter]);
 
-  const [activeTab, setActiveTab] = useState<'apps' | 'catalog'>('apps');
+  const [activeTab, setActiveTab] = useState<'apps' | 'catalog' | 'approvals' | 'history'>('apps');
 
   const existingAppKeys = useMemo(() => {
     const set = new Set<string>();
@@ -444,13 +445,40 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
         >
           Template Catalog
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('approvals')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+            activeTab === 'approvals'
+              ? 'bg-[var(--accent)] text-black font-semibold'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          Approvals
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('history')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+            activeTab === 'history'
+              ? 'bg-[var(--accent)] text-black font-semibold'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          History
+        </button>
       </div>
 
       {activeTab === 'catalog' ? (
         <SoftwareTemplateCatalogPanel
           onPublished={fetchApps}
           existingAppKeys={existingAppKeys}
+          deviceGroups={deviceGroups}
         />
+      ) : activeTab === 'approvals' ? (
+        <SelfServiceApprovalsPanel apps={apps} />
+      ) : activeTab === 'history' ? (
+        <SelfServiceHistoryPanel />
       ) : (
       <>
       {/* Main Side-by-Side Grid (The requested layout style, fully organized) */}

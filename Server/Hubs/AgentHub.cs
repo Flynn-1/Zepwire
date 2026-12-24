@@ -1313,6 +1313,19 @@ public class AgentHub : Hub<IAgentHubClient>
         {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1)
         });
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var workflow = scope.ServiceProvider.GetService<ISelfServiceWorkflowService>();
+            workflow?.RecordDeploymentStatus(
+                Device.OrganizationID ?? string.Empty,
+                Device.ID,
+                Device.DeviceName ?? Device.ID,
+                appName,
+                state,
+                error);
+        }
+        catch { }
     }
 
     public async Task UpdateSoftwareInventory(List<SoftwareItem> softwareList)

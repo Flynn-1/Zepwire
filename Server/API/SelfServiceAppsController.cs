@@ -55,6 +55,7 @@ public class SelfServiceAppsController : ControllerBase
     private readonly IAuthService _authService;
     private readonly IDataService _dataService;
     private readonly IDistributedCache _distributedCache;
+    private readonly ISelfServiceWorkflowService _workflowService;
 
     public SelfServiceAppsController(
         IAppDbFactory appDbFactory,
@@ -64,7 +65,8 @@ public class SelfServiceAppsController : ControllerBase
         IWebHostEnvironment env,
         IAuthService authService,
         IDataService dataService,
-        IDistributedCache distributedCache)
+        IDistributedCache distributedCache,
+        ISelfServiceWorkflowService workflowService)
     {
         _appDbFactory = appDbFactory;
         _logger = logger;
@@ -74,6 +76,7 @@ public class SelfServiceAppsController : ControllerBase
         _authService = authService;
         _dataService = dataService;
         _distributedCache = distributedCache;
+        _workflowService = workflowService;
     }
 
     private bool VerifyDeviceTokenHeader(Device device)
@@ -500,6 +503,22 @@ public class SelfServiceAppsController : ControllerBase
             return StatusCode(StatusCodes.Status500InternalServerError, "Application catalog record is missing required integrity metadata.");
         }
 
+        var requestedBy = userRes.IsSuccess && userRes.Value != null
+            ? (userRes.Value.UserName ?? userRes.Value.Email ?? "Admin")
+            : (!string.IsNullOrWhiteSpace(device.CurrentUser) ? device.CurrentUser : "End User");
+
+        if ((!userRes.IsSuccess || userRes.Value == null) && _workflowService.IsApprovalRequired(app.ID))
+        {
+            var req = _workflowService.CreateOrGetPendingRequest(
+                device.OrganizationID ?? string.Empty,
+                device.ID,
+                device.DeviceName ?? device.ID,
+                app.ID,
+                app.Name,
+                requestedBy);
+            return Accepted(new { Message = "Approval required. Request submitted to administrator.", approvalRequestId = req.Id, status = "pending_approval" });
+        }
+
         if (_agentSessionCache.TryGetConnectionId(request.DeviceId, out var connectionId))
         {
             var url = app.DownloadUrl;
@@ -511,6 +530,14 @@ public class SelfServiceAppsController : ControllerBase
                     : $"{Request.Scheme}://{Request.Host}";
                 url = $"{baseUrl}{url}";
             }
+
+            _workflowService.RecordDeploymentStart(
+                device.OrganizationID ?? string.Empty,
+                device.ID,
+                device.DeviceName ?? device.ID,
+                app.Name,
+                "install",
+                requestedBy);
 
             var queuedPayload = JsonSerializer.Serialize(new
             {
@@ -601,6 +628,17 @@ public class SelfServiceAppsController : ControllerBase
 
         if (_agentSessionCache.TryGetConnectionId(request.DeviceId, out var connectionId))
         {
+            var requestedBy = userRes.IsSuccess && userRes.Value != null
+                ? (userRes.Value.UserName ?? userRes.Value.Email ?? "Admin")
+                : (!string.IsNullOrWhiteSpace(device.CurrentUser) ? device.CurrentUser : "End User");
+            _workflowService.RecordDeploymentStart(
+                device.OrganizationID ?? string.Empty,
+                device.ID,
+                device.DeviceName ?? device.ID,
+                app.Name,
+                "uninstall",
+                requestedBy);
+
             var uninstallPayload = JsonSerializer.Serialize(new
             {
                 state = "uninstalling",

@@ -56,6 +56,7 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
 {
     private const string HomebrewCaskUrl = "https://formulae.brew.sh/api/cask.json";
     private const string FlathubPopularUrl = "https://flathub.org/api/v2/collection/popular?page=1&per_page=100";
+    private const string WingetApiUrl = "https://api.winget.run/v2/packages?take=100&sort=updatedAt&order=-1";
     private static readonly TimeSpan SyncInterval = TimeSpan.FromHours(24);
 
     private readonly IHttpClientFactory _httpClientFactory;
@@ -204,6 +205,18 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
             {
                 _logger.LogWarning(ex, "Failed to sync Flathub catalog.");
                 errors.Add($"Linux/Flathub: {ex.Message}");
+            }
+
+            try
+            {
+                var wingetItems = await FetchWingetPackagesAsync(cancellationToken);
+                collected.AddRange(wingetItems);
+                _logger.LogInformation("Synced {Count} Windows Winget software templates.", wingetItems.Count);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to sync Winget catalog.");
+                errors.Add($"Windows/Winget: {ex.Message}");
             }
 
             if (collected.Count > 0)
@@ -373,6 +386,64 @@ public sealed class SoftwareTemplateCatalogService : BackgroundService, ISoftwar
                 DownloadUrl = $"https://flathub.org/apps/{appId}",
                 Homepage = $"https://flathub.org/apps/{appId}",
                 IconUrl = icon
+            });
+        }
+
+        return results;
+    }
+
+    private async Task<List<SoftwareTemplateItem>> FetchWingetPackagesAsync(CancellationToken cancellationToken)
+    {
+        using var client = _httpClientFactory.CreateClient();
+        client.Timeout = TimeSpan.FromSeconds(25);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Zepwire-RMM/7.8.0");
+
+        await using var stream = await client.GetStreamAsync(WingetApiUrl, cancellationToken);
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+        var results = new List<SoftwareTemplateItem>();
+        if (!doc.RootElement.TryGetProperty("Packages", out var packages) || packages.ValueKind != JsonValueKind.Array)
+        {
+            return results;
+        }
+
+        foreach (var el in packages.EnumerateArray())
+        {
+            var id = el.TryGetProperty("Id", out var idProp) ? idProp.GetString() : null;
+            if (string.IsNullOrWhiteSpace(id)) continue;
+
+            var name = id;
+            var desc = string.Empty;
+            string? homepage = null;
+            if (el.TryGetProperty("Latest", out var latest) && latest.ValueKind == JsonValueKind.Object)
+            {
+                if (latest.TryGetProperty("Name", out var nProp) && nProp.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(nProp.GetString()))
+                    name = nProp.GetString()!.Trim();
+                if (latest.TryGetProperty("Description", out var dProp) && dProp.ValueKind == JsonValueKind.String)
+                    desc = (dProp.GetString() ?? string.Empty).Trim();
+                if (latest.TryGetProperty("Homepage", out var hProp) && hProp.ValueKind == JsonValueKind.String)
+                    homepage = hProp.GetString();
+            }
+
+            var version = string.Empty;
+            if (el.TryGetProperty("Versions", out var versions) && versions.ValueKind == JsonValueKind.Array && versions.GetArrayLength() > 0)
+            {
+                version = versions[0].GetString() ?? string.Empty;
+            }
+
+            results.Add(new SoftwareTemplateItem
+            {
+                Id = $"winget:{id}",
+                Source = "Winget",
+                Name = name,
+                Token = id,
+                Description = desc,
+                Version = version,
+                Platform = "Windows",
+                Architecture = "All",
+                Category = InferCategory(name, desc),
+                DownloadUrl = $"https://winget.run/pkg/{id}",
+                Homepage = homepage ?? $"https://winget.run/pkg/{id}"
             });
         }
 

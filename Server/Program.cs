@@ -718,6 +718,7 @@ services.AddSingleton<IRemediationDispatcherService, RemediationDispatcherServic
 services.AddHostedService(provider => (RemediationDispatcherService)provider.GetRequiredService<IRemediationDispatcherService>());
 services.AddSingleton<ISoftwareTemplateCatalogService, SoftwareTemplateCatalogService>();
 services.AddHostedService(provider => (SoftwareTemplateCatalogService)provider.GetRequiredService<ISoftwareTemplateCatalogService>());
+services.AddSingleton<ISelfServiceWorkflowService, SelfServiceWorkflowService>();
 services.AddSingleton<IUpgradeService, UpgradeService>();
 services.AddScoped<IToastService, ToastService>();
 services.AddScoped<IModalService, ModalService>();

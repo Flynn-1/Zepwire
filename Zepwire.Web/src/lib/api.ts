@@ -2326,6 +2326,44 @@ export const api = {
     return res.json();
   },
 
+  async getSelfServiceHistory(status = 'All', limit = 200): Promise<any[]> {
+    const qs = new URLSearchParams({ status, limit: String(limit) });
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/history?${qs.toString()}`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to load deployment history');
+    return res.json();
+  },
+
+  async getSelfServiceApprovals(status = 'All'): Promise<any[]> {
+    const qs = new URLSearchParams({ status });
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/approvals?${qs.toString()}`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to load approval requests');
+    return res.json();
+  },
+
+  async approveSelfServiceRequest(id: string, note?: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/approvals/${encodeURIComponent(id)}/approve`, getFetchOptions('POST', { note }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to approve request');
+    return res.json();
+  },
+
+  async denySelfServiceRequest(id: string, note?: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/approvals/${encodeURIComponent(id)}/deny`, getFetchOptions('POST', { note }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to deny request');
+    return res.json();
+  },
+
+  async getSelfServiceApprovalPolicies(): Promise<{ approvalRequiredAppIds: string[] }> {
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/policies`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to load approval policies');
+    return res.json();
+  },
+
+  async toggleSelfServiceApprovalPolicy(appId: string, requiresApproval: boolean): Promise<any> {
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/policies/toggle`, getFetchOptions('POST', { appId, requiresApproval }));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to update approval policy');
+    return res.json();
+  },
+
   async installSelfServiceApp(deviceId: string, appName: string, downloadUrl: string): Promise<void> {
     const absoluteUrl = downloadUrl.startsWith('/')
       ? `${window.location.origin}${downloadUrl}`

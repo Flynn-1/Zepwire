@@ -31,14 +31,16 @@ interface CatalogStatus {
 interface Props {
   onPublished: () => void;
   existingAppKeys: Set<string>;
+  deviceGroups: Array<{ id: string; name: string }>;
 }
 
-const PLATFORM_TABS = ['All', 'MacOS', 'Linux'];
+const PLATFORM_TABS = ['All', 'MacOS', 'Windows', 'Linux'];
 
-export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppKeys }: Props) {
+export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppKeys, deviceGroups }: Props) {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [platform, setPlatform] = useState('All');
+  const [targetGroupId, setTargetGroupId] = useState('');
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<TemplateItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -96,7 +98,7 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
     setPublishingId(tpl.id);
     setError(null);
     try {
-      await api.publishSoftwareTemplate(tpl.id);
+      await api.publishSoftwareTemplate(tpl.id, targetGroupId || undefined);
       setPublishedIds(prev => new Set(prev).add(tpl.id));
       onPublished();
     } catch (err: any) {
@@ -123,7 +125,7 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
               )}
             </h3>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              One-click publish verified apps from Homebrew Cask (macOS) and Flathub (Linux).
+              One-click publish verified apps from Homebrew Cask (macOS), Winget (Windows), and Flathub (Linux).
               {status?.lastSyncedAtUtc && (
                 <> · Last synced {new Date(status.lastSyncedAtUtc).toLocaleString()}</>
               )}
@@ -167,6 +169,19 @@ export default function SoftwareTemplateCatalogPanel({ onPublished, existingAppK
               </button>
             ))}
           </div>
+          {deviceGroups.length > 0 && (
+            <select
+              value={targetGroupId}
+              onChange={(e) => setTargetGroupId(e.target.value)}
+              className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none"
+              title="Target device group when publishing"
+            >
+              <option value="">Publish to: All Devices</option>
+              {deviceGroups.map(g => (
+                <option key={g.id} value={g.id}>Group: {g.name}</option>
+              ))}
+            </select>
+          )}
         </div>
 
         {error && (

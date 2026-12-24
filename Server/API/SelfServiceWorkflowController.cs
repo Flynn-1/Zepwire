@@ -1,0 +1,164 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Caching.Distributed;
+using System.Text.Json;
+using Zepwire.Server.Auth;
+using Zepwire.Server.Data;
+using Zepwire.Server.Hubs;
+using Zepwire.Server.Services;
+using Zepwire.Shared.Interfaces;
+
+namespace Zepwire.Server.API;
+
+public sealed class ResolveApprovalRequest
+{
+    public string? Note { get; set; }
+}
+
+public sealed class ToggleApprovalPolicyRequest
+{
+    public string AppId { get; set; } = string.Empty;
+    public bool RequiresApproval { get; set; }
+}
+
+[ApiController]
+[Route("api/[controller]")]
+[ServiceFilter(typeof(ApiAuthorizationFilter))]
+[RequiresPermission("self-service-apps")]
+public class SelfServiceWorkflowController : ControllerBase
+{
+    private readonly ISelfServiceWorkflowService _workflowService;
+    private readonly IAppDbFactory _appDbFactory;
+    private readonly IAuthService _authService;
+    private readonly IDataService _dataService;
+    private readonly IHubContext<AgentHub, IAgentHubClient> _hubContext;
+    private readonly IAgentHubSessionCache _agentSessionCache;
+    private readonly IDistributedCache _distributedCache;
+
+    public SelfServiceWorkflowController(
+        ISelfServiceWorkflowService workflowService,
+        IAppDbFactory appDbFactory,
+        IAuthService authService,
+        IDataService dataService,
+        IHubContext<AgentHub, IAgentHubClient> hubContext,
+        IAgentHubSessionCache agentSessionCache,
+        IDistributedCache distributedCache)
+    {
+        _workflowService = workflowService;
+        _appDbFactory = appDbFactory;
+        _authService = authService;
+        _dataService = dataService;
+        _hubContext = hubContext;
+        _agentSessionCache = agentSessionCache;
+        _distributedCache = distributedCache;
+    }
+
+    [HttpGet("history")]
+    public async Task<IActionResult> GetHistory(
+        [FromQuery] string? deviceId = null,
+        [FromQuery] string? status = "All",
+        [FromQuery] int limit = 200)
+    {
+        var userRes = await _authService.GetUser();
+        if (!userRes.IsSuccess || userRes.Value == null) return Unauthorized();
+        var orgId = userRes.Value.IsServerAdmin ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID) : userRes.Value.OrganizationID;
+        return Ok(_workflowService.GetHistory(orgId ?? string.Empty, deviceId, status, limit));
+    }
+
+    [HttpGet("approvals")]
+    public async Task<IActionResult> GetApprovals([FromQuery] string? status = "All")
+    {
+        var userRes = await _authService.GetUser();
+        if (!userRes.IsSuccess || userRes.Value == null) return Unauthorized();
+        var orgId = userRes.Value.IsServerAdmin ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID) : userRes.Value.OrganizationID;
+        return Ok(_workflowService.GetApprovalRequests(orgId ?? string.Empty, status));
+    }
+
+    [HttpGet("policies")]
+    public IActionResult GetPolicies()
+    {
+        return Ok(new { approvalRequiredAppIds = _workflowService.GetApprovalRequiredAppIds() });
+    }
+
+    [HttpPost("policies/toggle")]
+    public IActionResult TogglePolicy([FromBody] ToggleApprovalPolicyRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request?.AppId)) return BadRequest("AppId is required.");
+        _workflowService.SetApprovalRequired(request.AppId, request.RequiresApproval);
+        return Ok(new { appId = request.AppId, requiresApproval = request.RequiresApproval });
+    }
+
+    [HttpPost("approvals/{id}/approve")]
+    public async Task<IActionResult> Approve(string id, [FromBody] ResolveApprovalRequest? request)
+    {
+        var userRes = await _authService.GetUser();
+        if (!userRes.IsSuccess || userRes.Value == null) return Unauthorized();
+        var orgId = userRes.Value.IsServerAdmin ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID) : userRes.Value.OrganizationID;
+
+        var resolved = _workflowService.ResolveApprovalRequest(
+            orgId ?? string.Empty,
+            id,
+            approved: true,
+            resolvedBy: userRes.Value.UserName ?? userRes.Value.Email ?? "Admin",
+            adminNote: request?.Note);
+
+        if (resolved == null) return NotFound("Pending approval request not found.");
+
+        using var db = _appDbFactory.GetContext();
+        var app = await db.SelfServiceApps.FindAsync(resolved.AppId);
+        if (app != null && _agentSessionCache.TryGetConnectionId(resolved.DeviceId, out var connectionId))
+        {
+            var url = app.DownloadUrl;
+            if (url.StartsWith("/"))
+            {
+                var settings = await _dataService.GetSettings();
+                var baseUrl = !string.IsNullOrWhiteSpace(settings.ServerUrl)
+                    ? settings.ServerUrl.TrimEnd('/')
+                    : $"{Request.Scheme}://{Request.Host}";
+                url = $"{baseUrl}{url}";
+            }
+
+            _workflowService.RecordDeploymentStart(
+                resolved.OrganizationID,
+                resolved.DeviceId,
+                resolved.DeviceName,
+                app.Name,
+                "install",
+                $"Approved by {resolved.ResolvedBy}");
+
+            var queuedPayload = JsonSerializer.Serialize(new
+            {
+                state = "queued",
+                progress = 0,
+                error = (string?)null,
+                updatedAt = DateTimeOffset.UtcNow
+            });
+            await _distributedCache.SetStringAsync($"app_progress_{resolved.DeviceId}_{app.Name}", queuedPayload, new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1)
+            });
+
+            await _hubContext.Clients.Client(connectionId).InstallSelfServiceApp(app.Name, url, app.SHA256Hash);
+        }
+
+        return Ok(resolved);
+    }
+
+    [HttpPost("approvals/{id}/deny")]
+    public async Task<IActionResult> Deny(string id, [FromBody] ResolveApprovalRequest? request)
+    {
+        var userRes = await _authService.GetUser();
+        if (!userRes.IsSuccess || userRes.Value == null) return Unauthorized();
+        var orgId = userRes.Value.IsServerAdmin ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID) : userRes.Value.OrganizationID;
+
+        var resolved = _workflowService.ResolveApprovalRequest(
+            orgId ?? string.Empty,
+            id,
+            approved: false,
+            resolvedBy: userRes.Value.UserName ?? userRes.Value.Email ?? "Admin",
+            adminNote: request?.Note);
+
+        if (resolved == null) return NotFound("Pending approval request not found.");
+        return Ok(resolved);
+    }
+}

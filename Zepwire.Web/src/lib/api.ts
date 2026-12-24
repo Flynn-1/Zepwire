@@ -2256,6 +2256,76 @@ export const api = {
     });
   },
 
+  async getSoftwareTemplates(params: { q?: string; platform?: string; page?: number; pageSize?: number }): Promise<{
+    items: Array<{
+      id: string;
+      source: string;
+      name: string;
+      token?: string;
+      description: string;
+      version: string;
+      platform: string;
+      architecture: string;
+      category: string;
+      downloadUrl: string;
+      sha256Hash?: string;
+      homepage?: string;
+      iconUrl?: string;
+    }>;
+    total: number;
+    page: number;
+    pageSize: number;
+    status: {
+      totalCount: number;
+      macCount: number;
+      windowsCount: number;
+      linuxCount: number;
+      isSyncing: boolean;
+      lastSyncedAtUtc?: string;
+      lastError?: string;
+    };
+  }> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.platform) qs.set('platform', params.platform);
+    qs.set('page', String(params.page ?? 1));
+    qs.set('pageSize', String(params.pageSize ?? 24));
+    const res = await fetch(`${API_URL}/api/SoftwareTemplates?${qs.toString()}`, getFetchOptions('GET'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to load software templates');
+    return res.json();
+  },
+
+  async syncSoftwareTemplates(): Promise<{
+    totalCount: number;
+    macCount: number;
+    windowsCount: number;
+    linuxCount: number;
+    isSyncing: boolean;
+    lastSyncedAtUtc?: string;
+    lastError?: string;
+  }> {
+    const res = await fetch(`${API_URL}/api/SoftwareTemplates/sync`, getFetchOptions('POST'));
+    if (!res.ok) throw new Error(await res.text() || 'Failed to sync software templates');
+    return res.json();
+  },
+
+  async publishSoftwareTemplate(templateId: string, targetGroupId?: string): Promise<any> {
+    const res = await fetch(`${API_URL}/api/SoftwareTemplates/publish`, getFetchOptions('POST', {
+      templateId,
+      targetGroupId: targetGroupId || undefined,
+    }));
+    if (!res.ok) {
+      const text = await res.text();
+      try {
+        const parsed = JSON.parse(text);
+        throw new Error(parsed.message || text || 'Failed to publish template');
+      } catch {
+        throw new Error(text || 'Failed to publish template');
+      }
+    }
+    return res.json();
+  },
+
   async installSelfServiceApp(deviceId: string, appName: string, downloadUrl: string): Promise<void> {
     const absoluteUrl = downloadUrl.startsWith('/')
       ? `${window.location.origin}${downloadUrl}`

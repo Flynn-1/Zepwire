@@ -12,6 +12,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, RefreshCw, Search, Building } from 'lucide-react';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
+import SoftwareTemplateCatalogPanel from './SoftwareTemplateCatalogPanel';
 import { AdminUser } from '../types';
 
 interface SelfServiceApp {
@@ -408,8 +409,50 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
     });
   }, [apps, searchText, osFilter]);
 
+  const [activeTab, setActiveTab] = useState<'apps' | 'catalog'>('apps');
+
+  const existingAppKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of apps) {
+      set.add(`${(a.name || '').toLowerCase()}::${(a.targetOS || 'All').toLowerCase()}`);
+    }
+    return set;
+  }, [apps]);
+
   return (
  <div className="w-full space-y-6">
+      <div className="flex items-center gap-1 bg-[var(--bg-surface)] p-1 rounded-xl border border-[var(--border)] w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveTab('apps')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+            activeTab === 'apps'
+              ? 'bg-[var(--accent)] text-black font-semibold'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          Org Apps ({apps.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('catalog')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+            activeTab === 'catalog'
+              ? 'bg-[var(--accent)] text-black font-semibold'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          Template Catalog
+        </button>
+      </div>
+
+      {activeTab === 'catalog' ? (
+        <SoftwareTemplateCatalogPanel
+          onPublished={fetchApps}
+          existingAppKeys={existingAppKeys}
+        />
+      ) : (
+      <>
       {/* Main Side-by-Side Grid (The requested layout style, fully organized) */}
  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
@@ -995,6 +1038,8 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

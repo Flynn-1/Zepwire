@@ -716,6 +716,8 @@ services.AddSingleton<IWebhookDispatcherService, WebhookDispatcherService>();
 services.AddHostedService(provider => (WebhookDispatcherService)provider.GetRequiredService<IWebhookDispatcherService>());
 services.AddSingleton<IRemediationDispatcherService, RemediationDispatcherService>();
 services.AddHostedService(provider => (RemediationDispatcherService)provider.GetRequiredService<IRemediationDispatcherService>());
+services.AddSingleton<ISoftwareTemplateCatalogService, SoftwareTemplateCatalogService>();
+services.AddHostedService(provider => (SoftwareTemplateCatalogService)provider.GetRequiredService<ISoftwareTemplateCatalogService>());
 services.AddSingleton<IUpgradeService, UpgradeService>();
 services.AddScoped<IToastService, ToastService>();
 services.AddScoped<IModalService, ModalService>();

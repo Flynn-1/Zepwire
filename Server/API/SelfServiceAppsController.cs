@@ -693,7 +693,7 @@ public class SelfServiceAppsController : ControllerBase
             }
 
             var downloadUrl = $"/Content/SelfServiceInstallers/{orgFolder}/{safeFileName}";
-            return Ok(new { DownloadUrl = downloadUrl, SHA256Hash = sha256Hash, downloadUrl = downloadUrl, sha256Hash = sha256Hash });
+            return Ok(new { downloadUrl, sha256Hash });
         }
         catch (Exception ex)
         {

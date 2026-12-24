@@ -9,7 +9,7 @@
  
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, RefreshCw, Search, Building } from 'lucide-react';
+import { Package, Plus, Trash2, Edit2, Check, X, ShieldAlert, Link, RefreshCw, Search, Building, Info } from 'lucide-react';
 import { api } from '../lib/api';
 import CustomSelect from './CustomSelect';
 import SoftwareTemplateCatalogPanel from './SoftwareTemplateCatalogPanel';
@@ -222,6 +222,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [showSupportedFormatsInfo, setShowSupportedFormatsInfo] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   // Delete states
@@ -233,6 +234,26 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editFileInputRef = useRef<HTMLInputElement>(null);
+  const formatsCloseTimerRef = useRef<number | null>(null);
+
+  const clearFormatsCloseTimer = () => {
+    if (formatsCloseTimerRef.current !== null) {
+      window.clearTimeout(formatsCloseTimerRef.current);
+      formatsCloseTimerRef.current = null;
+    }
+  };
+
+  const scheduleFormatsClose = () => {
+    clearFormatsCloseTimer();
+    formatsCloseTimerRef.current = window.setTimeout(() => {
+      setShowSupportedFormatsInfo(false);
+      formatsCloseTimerRef.current = null;
+    }, 600);
+  };
+
+  useEffect(() => {
+    return () => clearFormatsCloseTimer();
+  }, []);
 
   useEffect(() => {
     const handleOrgSwitch = (e: any) => {
@@ -582,8 +603,37 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                 />
               </div>
             ) : (
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Upload Installer Binary</label>
+ <div className="space-y-1.5">
+ <div className="flex items-center gap-1.5">
+ <label className="block text-[11px] font-medium font-mono tabular-nums text-[var(--text-muted)]">Upload Installer Binary</label>
+ <div
+   className="relative inline-flex items-center"
+   onMouseEnter={clearFormatsCloseTimer}
+   onMouseLeave={scheduleFormatsClose}
+ >
+   <button
+     type="button"
+     onClick={() => {
+       clearFormatsCloseTimer();
+       setShowSupportedFormatsInfo((prev) => !prev);
+     }}
+     aria-label="Supported installer formats"
+     aria-expanded={showSupportedFormatsInfo}
+     className="inline-flex items-center justify-center w-4 h-4 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--input-bg)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+   >
+     <Info size={12} />
+   </button>
+   {showSupportedFormatsInfo && (
+     <div
+       role="tooltip"
+       className="absolute left-0 bottom-full mb-2 z-30 w-64 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 text-[11px] leading-relaxed text-[var(--text-muted)] shadow-xl"
+     >
+       <p className="font-medium text-[var(--text-primary)] mb-1">Supported formats</p>
+       <p>Windows (.exe, .msi) · macOS (.dmg, .pkg) · Linux (.deb, .rpm, .AppImage, .tar.gz, .tar.xz, .sh)</p>
+     </div>
+   )}
+ </div>
+ </div>
  <div className="flex items-center gap-2">
                   <input
                     type="file"
@@ -603,15 +653,12 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                         }
                       }
                     }}
- className="flex-1 bg-[var(--input-bg)] border border-[var(--border)] rounded px-2 py-1 text-xs text-[var(--text-muted)] focus:outline-none file:mr-2 file:py-0.5 file:px-1.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 dark:file:bg-indigo-950/30 file:text-[var(--accent)] dark:file:text-indigo-400 hover:file:bg-indigo-100"
+ className="flex-1 h-9 bg-[var(--input-bg)] border border-[var(--border)] rounded-[10px] px-2 py-1 text-xs text-[var(--text-muted)] focus:outline-none file:mr-2 file:py-1 file:px-2 file:rounded-[6px] file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 dark:file:bg-indigo-950/30 file:text-[var(--accent)] dark:file:text-indigo-400 hover:file:bg-indigo-100"
                   />
                   {uploadProgress !== null && (
                     <UploadProgressRing progress={uploadProgress} />
                   )}
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Supported: Windows (.exe, .msi) · macOS (.dmg, .pkg) · Linux (.deb, .rpm, .AppImage, .tar.gz, .tar.xz, .sh)
-                </p>
                 {uploadProgress !== null && (
  <p className="text-[11px] text-[var(--text-muted)] mt-1">
                     Uploading… {uploadProgress}%

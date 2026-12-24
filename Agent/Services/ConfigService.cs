@@ -194,7 +194,17 @@ public class ConfigService : IConfigService
 
                 if (!OperatingSystem.IsWindows())
                 {
-                    EnsurePosixPermissions(connectionInfoPath, isDirectory: false);
+                    if (persistedKeystore)
+                    {
+                        File.SetUnixFileMode(
+                            connectionInfoPath,
+                            UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                            UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                    }
+                    else
+                    {
+                        EnsurePosixPermissions(connectionInfoPath, isDirectory: false);
+                    }
                 }
             }
             catch (Exception ex)

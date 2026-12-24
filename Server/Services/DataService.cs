@@ -48,7 +48,8 @@ public interface IDataService :
     Task<bool> DeleteEnrollmentToken(string orgId, string tokenId);
     Task<EnrollmentToken?> GetEnrollmentTokenById(string orgId, string tokenId);
     Task SetEnrollmentTokenEncrypted(string orgId, string tokenId, string encryptedToken);
-    Task<Result<EnrollmentToken>> ValidateAndConsumeEnrollmentTokenAsync(string plaintextToken);
+    Task<Result<EnrollmentToken>> ValidateEnrollmentTokenAsync(string plaintextToken);
+    Task IncrementEnrollmentTokenUsageAsync(string tokenId);
     Task<string> GetOrgAssetMetadataJson(string orgId);
     Task SaveOrgAssetMetadataJson(string orgId, string json);
 }
@@ -3658,7 +3659,7 @@ public class DataService : IDataService
         }
     }
 
-    public async Task<Result<EnrollmentToken>> ValidateAndConsumeEnrollmentTokenAsync(string plaintextToken)
+    public async Task<Result<EnrollmentToken>> ValidateEnrollmentTokenAsync(string plaintextToken)
     {
         if (string.IsNullOrWhiteSpace(plaintextToken))
         {
@@ -3700,9 +3701,32 @@ public class DataService : IDataService
                 return Result.Fail<EnrollmentToken>("Enrollment token has reached its maximum device limit.");
             }
 
-            matched.UsedCount += 1;
-            await SaveAllEnrollmentTokensAsync(dbContext, all);
             return Result.Ok(matched);
+        }
+        finally
+        {
+            _enrollmentTokenLock.Release();
+        }
+    }
+
+    public async Task IncrementEnrollmentTokenUsageAsync(string tokenId)
+    {
+        if (string.IsNullOrWhiteSpace(tokenId))
+        {
+            return;
+        }
+
+        await _enrollmentTokenLock.WaitAsync();
+        try
+        {
+            using var dbContext = _appDbFactory.GetContext();
+            var all = await LoadAllEnrollmentTokensAsync(dbContext);
+            var matched = all.FirstOrDefault(t => string.Equals(t.Id, tokenId, StringComparison.OrdinalIgnoreCase));
+            if (matched != null)
+            {
+                matched.UsedCount += 1;
+                await SaveAllEnrollmentTokensAsync(dbContext, all);
+            }
         }
         finally
         {

@@ -268,7 +268,7 @@ public class DevicesController : ControllerBase
             return BadRequest("Enrollment token is required.");
         }
 
-        var tokenResult = await _dataService.ValidateAndConsumeEnrollmentTokenAsync(request.EnrollmentToken);
+        var tokenResult = await _dataService.ValidateEnrollmentTokenAsync(request.EnrollmentToken);
         if (!tokenResult.IsSuccess || tokenResult.Value == null)
         {
             return Unauthorized(tokenResult.Reason ?? "Invalid enrollment token.");
@@ -285,6 +285,8 @@ public class DevicesController : ControllerBase
             _logger.LogResult(issued);
             return BadRequest(issued.Reason);
         }
+
+        await _dataService.IncrementEnrollmentTokenUsageAsync(token.Id);
 
         if (!string.IsNullOrWhiteSpace(token.DefaultDeviceGroupId))
         {

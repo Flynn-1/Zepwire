@@ -166,8 +166,11 @@ public class KeyboardMouseInputMac : IKeyboardMouseInput, IDisposable
     {
         var cancellationToken = _monitorCts.Token;
 
+        int instantExits = 0;
+        const int maxInstantExits = 5;
         while (!cancellationToken.IsCancellationRequested)
         {
+            var runStartUtc = DateTime.UtcNow;
             try
             {
                 _eventTapCallbackDelegate = OnLocalInputEvent;
@@ -232,10 +235,33 @@ public class KeyboardMouseInputMac : IKeyboardMouseInput, IDisposable
                 break;
             }
 
-            _logger.LogInformation("Local input monitor run loop exited. Restarting in 200ms...");
+            var ranMs = (DateTime.UtcNow - runStartUtc).TotalMilliseconds;
+            if (ranMs < 1000)
+            {
+                instantExits++;
+                if (instantExits >= maxInstantExits)
+                {
+                    _logger.LogWarning("Local input monitor run loop exited immediately {Count} times; disabling retry loop to avoid WindowServer churn.", instantExits);
+                    break;
+                }
+            }
+            else
+            {
+                instantExits = 0;
+            }
+
+            var backoffMs = instantExits switch
+            {
+                <= 1 => 200,
+                2 => 1000,
+                3 => 2500,
+                _ => 5000
+            };
+
+            _logger.LogInformation("Local input monitor run loop exited. Restarting in {DelayMs}ms...", backoffMs);
             try
             {
-                Thread.Sleep(200);
+                Thread.Sleep(backoffMs);
             }
             catch (ThreadInterruptedException)
             {

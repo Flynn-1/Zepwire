@@ -169,10 +169,17 @@ internal class ScreenCaster : IScreenCaster
     {
         await Task.Yield();
 
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var lastChangeTicks = stopwatch.ElapsedMilliseconds;
+        const int activeIntervalMs = 33;
+        const int idleIntervalMs = 200;
+        const int idleThresholdMs = 1000;
+
         try
         {
             while (!viewer.DisconnectRequested && viewer.IsResponsive && !_isWindowsSessionEnding)
             {
+                var frameStartMs = stopwatch.ElapsedMilliseconds;
                 viewer.IncrementFpsCount();
 
                 await viewer.ApplyAutoQuality();
@@ -187,7 +194,8 @@ internal class ScreenCaster : IScreenCaster
 
                 if (!result.IsSuccess)
                 {
-                    await Task.Yield();
+                    var isIdle = (stopwatch.ElapsedMilliseconds - lastChangeTicks) > idleThresholdMs;
+                    await Task.Delay(isIdle ? idleIntervalMs : activeIntervalMs);
                     continue;
                 }
 
@@ -195,10 +203,12 @@ internal class ScreenCaster : IScreenCaster
 
                 if (diffArea.IsEmpty)
                 {
-                    await Task.Yield();
+                    var isIdle = (stopwatch.ElapsedMilliseconds - lastChangeTicks) > idleThresholdMs;
+                    await Task.Delay(isIdle ? idleIntervalMs : activeIntervalMs);
                     continue;
                 }
 
+                lastChangeTicks = stopwatch.ElapsedMilliseconds;
                 viewer.Capturer.CaptureFullscreen = false;
 
                 using var croppedFrame = _imageHelper.CropBitmap(result.Value, diffArea);
@@ -207,6 +217,7 @@ internal class ScreenCaster : IScreenCaster
 
                 if (encodedImageBytes.Length == 0)
                 {
+                    await Task.Delay(activeIntervalMs);
                     continue;
                 }
 
@@ -222,11 +233,22 @@ internal class ScreenCaster : IScreenCaster
                 writer.Write(DateTimeOffset.Now.ToUnixTimeMilliseconds());
                 writer.Write(encodedImageBytes);
 
-                frameStream.Seek(0, SeekOrigin.Begin);
-
-                foreach (var chunk in frameStream.ToArray().Chunk(50_000))
+                var buffer = frameStream.GetBuffer();
+                var totalLen = (int)frameStream.Length;
+                const int chunkSize = 50_000;
+                for (int offset = 0; offset < totalLen; offset += chunkSize)
                 {
+                    var count = Math.Min(chunkSize, totalLen - offset);
+                    var chunk = new byte[count];
+                    Buffer.BlockCopy(buffer, offset, chunk, 0, count);
                     yield return chunk;
+                }
+
+                var elapsedMs = stopwatch.ElapsedMilliseconds - frameStartMs;
+                var remainingMs = activeIntervalMs - (int)elapsedMs;
+                if (remainingMs > 0)
+                {
+                    await Task.Delay(remainingMs);
                 }
             }
         }

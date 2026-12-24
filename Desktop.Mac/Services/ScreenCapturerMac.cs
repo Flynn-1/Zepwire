@@ -24,7 +24,8 @@ public sealed class ScreenCapturerMac : IScreenCapturer
 
     private const int MaxFrameDimension = 16384;
     private const int MaxOutputWidth = 1920;
-    private const int RecoveryIntervalMs = 5000;
+    private const int RecoveryIntervalMs = 60000;
+    private const int WarmupCgIntervalMs = 500;
     private const int StartupTimeoutMs = 8000;
     private const int PermissionRetrySeconds = 30;
 
@@ -151,6 +152,9 @@ public sealed class ScreenCapturerMac : IScreenCapturer
     };
 
     private long _generation;
+    private long _scKitFrameSeq;
+    private long _lastConsumedFrameSeq;
+    private DateTime _lastWarmupCgCaptureUtc = DateTime.MinValue;
     private DateTime _scKitStartedUtc = DateTime.MinValue;
     private DateTime _lastFrameUtc = DateTime.MinValue;
     private DateTime _lastRecoveryAttemptUtc = DateTime.MinValue;
@@ -404,6 +408,23 @@ public sealed class ScreenCapturerMac : IScreenCapturer
 
         try
         {
+            if (!_useCoreGraphicsFallback && _captureStarted && !CaptureFullscreen)
+            {
+                lock (_frameLock)
+                {
+                    if (_latestScKitFrame is not null && _scKitFrameSeq == _lastConsumedFrameSeq)
+                    {
+                        return Result.Fail<SKBitmap>("No new ScreenCaptureKit frame.");
+                    }
+                    if (_latestScKitFrame is null &&
+                        _currentFrame is not null &&
+                        (DateTime.UtcNow - _lastWarmupCgCaptureUtc).TotalMilliseconds < WarmupCgIntervalMs)
+                    {
+                        return Result.Fail<SKBitmap>("ScreenCaptureKit warming up.");
+                    }
+                }
+            }
+
             SKBitmap next = CaptureMacScreen();
 
             lock (_frameLock)
@@ -719,6 +740,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
                 _latestScKitFrame = replacement;
                 replacement = null;
 
+                _scKitFrameSeq++;
                 _lastFrameUtc = DateTime.UtcNow;
 
                 old?.Dispose();
@@ -831,6 +853,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
         {
             if (_latestScKitFrame is not null)
             {
+                _lastConsumedFrameSeq = _scKitFrameSeq;
                 return _latestScKitFrame.Copy();
             }
         }
@@ -858,6 +881,7 @@ public sealed class ScreenCapturerMac : IScreenCapturer
             return CaptureViaCoreGraphics();
         }
 
+        _lastWarmupCgCaptureUtc = DateTime.UtcNow;
         return TryCoreGraphicsCapture()
             ?? CreateFallbackFrame(
                 "Screen Capture Initializing",

@@ -64,7 +64,7 @@ public class BrandingController : ControllerBase
     [HttpPost("{organizationId}")]
     [ServiceFilter(typeof(Zepwire.Server.Auth.ApiAuthorizationFilter))]
     [RequiresPermission("branding")]
-    [RequestSizeLimit(1_200_000)]
+    [RequestSizeLimit(6 * 1024 * 1024)]
     public async Task<IActionResult> Post(
         string organizationId,
         [FromForm] string? productName,

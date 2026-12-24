@@ -33,12 +33,6 @@
       <Border Padding="22, 10, 22, 18">
         <StackPanel Spacing="14">
           
-          <!-- Header Info -->
-          <StackPanel Spacing="3">
-            <TextBlock Text="Agent System Diagnostics" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource MacPrimaryTextBrush}"/>
-            <TextBlock Text="Inspect local daemon health, verify hub connectivity, and export diagnostic logs." FontSize="12" Foreground="{DynamicResource MacSecondaryTextBrush}" TextWrapping="Wrap"/>
-          </StackPanel>
-
           <!-- Group 1: DAEMON STATUS -->
           <StackPanel Spacing="5">
             <TextBlock Text="DAEMON STATUS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MacSecondaryTextBrush}" Margin="2,0,0,0"/>
@@ -74,6 +68,14 @@
                 <Grid ColumnDefinitions="Auto, *" Margin="16, 10">
                   <TextBlock Grid.Column="0" Text="Device ID" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center" Margin="0, 0, 16, 0"/>
                   <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding DeviceId}" FontSize="11" FontFamily="Consolas, SF Mono, Menlo, monospace" Foreground="#86868B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+
+                <Rectangle Height="1" Fill="{DynamicResource MacDividerBrush}"/>
+
+                <!-- Org ID -->
+                <Grid ColumnDefinitions="Auto, *" Margin="16, 10">
+                  <TextBlock Grid.Column="0" Text="Org ID" FontSize="12" Foreground="#AEAEB2" VerticalAlignment="Center" Margin="0, 0, 16, 0"/>
+                  <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{Binding OrgId}" FontSize="11" FontFamily="Consolas, SF Mono, Menlo, monospace" Foreground="#86868B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </Grid>
               </StackPanel>
             </Border>

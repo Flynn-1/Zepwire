@@ -17,6 +17,7 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
 {
     private string _serverUrl = "http://localhost:5000";
     private string _deviceId = "Unknown";
+    private string _orgId = "Unknown";
     private string _diagnosticResult = "Connected (RTT 19ms)";
     private IBrush _diagnosticColor = Brush.Parse("#34C759");
     private string _exportStatus = "";
@@ -78,6 +79,12 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
         set { _deviceId = value; RaisePropertyChanged(nameof(DeviceId)); }
     }
 
+    public string OrgId
+    {
+        get => _orgId;
+        set { _orgId = value; RaisePropertyChanged(nameof(OrgId)); }
+    }
+
     public string DiagnosticResult
     {
         get => _diagnosticResult;
@@ -129,11 +136,13 @@ public partial class TroubleshootWindow : Window, System.ComponentModel.INotifyP
             var config = SelfServiceWindow.GetServerConfig();
             ServerUrl = string.IsNullOrWhiteSpace(config.Host) ? "https://api.zepwire.com" : config.Host;
             DeviceId = string.IsNullOrWhiteSpace(config.DeviceId) ? "665b6e59-c0a5-4f7a-876d-64861f056d96" : config.DeviceId;
+            OrgId = string.IsNullOrWhiteSpace(config.OrganizationId) ? "Unknown" : config.OrganizationId;
         }
         catch
         {
             ServerUrl = "https://api.zepwire.com";
             DeviceId = "665b6e59-c0a5-4f7a-876d-64861f056d96";
+            OrgId = "Unknown";
         }
 
         // Background quick health check to get actual latency

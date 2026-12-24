@@ -495,14 +495,14 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
       ) : (
       <>
       {/* Main Side-by-Side Grid (The requested layout style, fully organized) */}
- <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+ <div className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] gap-4">
         
         {/* Left Column: Form Card */}
- <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-5 shadow-xs h-fit space-y-4">
- <h3 className="font-sans text-xs font-medium text-[var(--text-primary)] border-b border-[var(--border)] pb-2">
+ <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-4 shadow-xs h-fit space-y-3">
+ <h3 className="font-sans text-xs font-semibold text-[var(--text-primary)] border-b border-[var(--border)] pb-2">
             Register New App
           </h3>
- <form onSubmit={handleCreateApp} className="space-y-4">
+ <form onSubmit={handleCreateApp} className="space-y-3">
             
             {/* Name & Category fields side-by-side for compactness */}
  <div className="grid grid-cols-2 gap-3">
@@ -658,38 +658,41 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
               />
             </div>
 
-            {/* Uninstall Settings under a clean Divider */}
- <div className="border-t border-[var(--border)] pt-3 space-y-3">
- <span className="block text-xs font-medium text-[var(--text-muted)] ">Uninstall Settings (Optional)</span>
-              
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Uninstall Path</label>
-                <input
-                  type="text"
-                  placeholder={
-                    targetOS === 'MacOS'
-                      ? 'e.g. /Applications/Google Chrome.app'
-                      : targetOS === 'Linux'
-                        ? 'e.g. /usr/bin/apt-get'
-                        : 'e.g. C:\\Program Files\\Chrome\\uninstall.exe'
-                  }
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
-                  value={uninstallPath}
-                  onChange={(e) => setUninstallPath(e.target.value)}
-                />
-              </div>
+            {/* Uninstall Settings under a collapsible divider */}
+            <details className="border-t border-[var(--border)] pt-2.5 group">
+              <summary className="text-xs font-medium text-[var(--text-muted)] cursor-pointer select-none hover:text-[var(--text-primary)]">
+                Uninstall Settings (Optional)
+              </summary>
+              <div className="pt-2.5 space-y-2.5">
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)]">Uninstall Path</label>
+                  <input
+                    type="text"
+                    placeholder={
+                      targetOS === 'MacOS'
+                        ? 'e.g. /Applications/Google Chrome.app'
+                        : targetOS === 'Linux'
+                          ? 'e.g. /usr/bin/apt-get'
+                          : 'e.g. C:\\Program Files\\Chrome\\uninstall.exe'
+                    }
+                    className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
+                    value={uninstallPath}
+                    onChange={(e) => setUninstallPath(e.target.value)}
+                  />
+                </div>
 
- <div className="space-y-1">
- <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)] ">Quiet Arguments</label>
-                <input
-                  type="text"
-                  placeholder="e.g. --uninstall --silent"
- className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
-                  value={uninstallArguments}
-                  onChange={(e) => setUninstallArguments(e.target.value)}
-                />
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium font-mono tabular-nums text-[var(--text-muted)]">Quiet Arguments</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. --uninstall --silent"
+                    className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:ring-[var(--input-focus-ring)] outline-none"
+                    value={uninstallArguments}
+                    onChange={(e) => setUninstallArguments(e.target.value)}
+                  />
+                </div>
               </div>
-            </div>
+            </details>
 
             <button
               type="submit"
@@ -703,27 +706,14 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
         </div>
 
         {/* Right Column: Approved Apps List & Table */}
- <div className="lg:col-span-2 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-xs overflow-hidden h-fit">
+ <div className="min-w-0 bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] shadow-xs overflow-hidden h-fit">
           
           {/* List Header with Search bar */}
-          <div className="p-4 border-b border-[var(--border)] flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[var(--input-bg)]">
+          <div className="px-4 py-3 border-b border-[var(--border)] flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-[var(--input-bg)]">
             <div className="flex items-center gap-2.5 min-w-0">
               <h3 className="font-sans text-sm font-semibold text-[var(--text-primary)] whitespace-nowrap">
                 Approved Apps
               </h3>
-              {(activeOrgId || adminUser?.organizationId) && (() => {
-                const orgVal = activeOrgId || adminUser?.organizationId || '';
-                const shortOrg = orgVal.length > 14 ? `${orgVal.slice(0, 8)}…${orgVal.slice(-4)}` : orgVal;
-                return (
-                  <span
-                    title={`Organization ID: ${orgVal}`}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 text-[var(--accent)] font-mono tabular-nums text-[11px] font-medium border border-indigo-500/20 whitespace-nowrap shrink-0"
-                  >
-                    <Building size={11} className="shrink-0" />
-                    <span>Org: {shortOrg}</span>
-                  </span>
-                );
-              })()}
             </div>
             
             {/* Integrated OS Filter + Search Box */}
@@ -732,6 +722,7 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                 <CustomSelect
                   value={osFilter}
                   options={OS_OPTIONS}
+                  searchable={false}
                   onChange={val => setOsFilter(val)}
                 />
               </div>
@@ -793,19 +784,12 @@ export default function SelfServiceManagerView({ adminUser }: { adminUser?: Admi
                               />
                             </div>
                           ) : (
-                            <div>
- <div className="font-medium text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
- <Package size={13} className="text-[var(--text-muted)]" />
-                                <span>{app.name}</span>
- <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.25 rounded text-xs font-mono tabular-nums font-semibold  ${
-                                  app.organizationID 
-                                    ? 'bg-indigo-500/10 text-[var(--accent)]  border border-indigo-500/20' 
-                                    : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                                }`}>
-                                  {app.organizationID ? 'Org App' : 'Global'}
-                                </span>
+                            <div className="min-w-0">
+                              <div className="font-medium text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                                <Package size={13} className="text-[var(--text-muted)] shrink-0" />
+                                <span className="truncate">{app.name}</span>
                               </div>
- <div className="text-xs text-[var(--text-muted)] mt-1 max-h-16 overflow-y-auto leading-relaxed">
+                              <div className="text-[11px] text-[var(--text-muted)] mt-0.5 line-clamp-1" title={app.description || ''}>
                                 {app.description || 'No description provided.'}
                               </div>
                             </div>

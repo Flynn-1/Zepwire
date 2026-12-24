@@ -380,12 +380,30 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         return Path.Combine(cacheDir, "self-service-catalog.json");
     }
 
+    private sealed class FeaturedSlide
+    {
+        public AppModelItem? App { get; set; }
+        public string BadgeText { get; set; } = "FEATURED APP";
+        public string Title { get; set; } = string.Empty;
+        public string Subtitle { get; set; } = string.Empty;
+        public string? ButtonText { get; set; }
+        public string? ActionUrl { get; set; }
+    }
+
     private List<string> _featuredAppIds = new();
+    private List<FeaturedSlide> _customBannerSlides = new();
     private int _featuredAutoRotateSeconds = 6;
+    private string _featuredBadgeText = "FEATURED APP";
+    private string _featuredGradientStart = "#007AFF";
+    private string _featuredGradientEnd = "#0055D4";
+    private Avalonia.Media.Imaging.Bitmap? _featuredBackgroundBitmap;
     private int _featuredIndex = 0;
     private bool _isFeaturedHovered = false;
+    private bool _isFeaturedAnimating = false;
     private double _featuredSlideOffset = 0;
-    private double _featuredSlideOpacity = 1;
+    private double _featuredBackCardOffset = 0;
+    private double _featuredSlideScale = 1.0;
+    private double _featuredSlideOpacity = 1.0;
     private Avalonia.Threading.DispatcherTimer? _featuredTimer;
 
     public double FeaturedSlideOffset
@@ -394,63 +412,159 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
         set { _featuredSlideOffset = value; OnPropertyChanged(); }
     }
 
+    public double FeaturedBackCardOffset
+    {
+        get => _featuredBackCardOffset;
+        set { _featuredBackCardOffset = value; OnPropertyChanged(); }
+    }
+
+    public double FeaturedSlideScale
+    {
+        get => _featuredSlideScale;
+        set { _featuredSlideScale = value; OnPropertyChanged(); }
+    }
+
     public double FeaturedSlideOpacity
     {
         get => _featuredSlideOpacity;
         set { _featuredSlideOpacity = value; OnPropertyChanged(); }
     }
 
-    private List<AppModelItem> GetFeaturedAppList()
+    public Avalonia.Media.Imaging.Bitmap? FeaturedBackgroundBitmap
     {
-        if (_featuredAppIds.Count > 0)
+        get => _featuredBackgroundBitmap;
+        set
         {
-            var resolved = new List<AppModelItem>();
-            foreach (var id in _featuredAppIds)
-            {
-                var found = Apps.FirstOrDefault(a => string.Equals(a.AppId, id, StringComparison.OrdinalIgnoreCase));
-                if (found != null) resolved.Add(found);
-            }
-            if (resolved.Count > 0) return resolved;
+            _featuredBackgroundBitmap = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasFeaturedBackgroundImage));
         }
-        var fallback = Apps.FirstOrDefault(a => a.IsUpdateAvailable) ?? Apps.FirstOrDefault();
-        return fallback != null ? new List<AppModelItem> { fallback } : new List<AppModelItem>();
     }
 
-    public AppModelItem? FeaturedApp
+    public bool HasFeaturedBackgroundImage => _featuredBackgroundBitmap != null;
+
+    public IBrush FeaturedBackgroundBrush
     {
         get
         {
-            var list = GetFeaturedAppList();
+            Color start = Color.Parse("#007AFF");
+            Color end = Color.Parse("#0055D4");
+            try { start = Color.Parse(_featuredGradientStart); } catch { }
+            try { end = Color.Parse(_featuredGradientEnd); } catch { }
+            return new LinearGradientBrush
+            {
+                StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+                EndPoint = new Avalonia.RelativePoint(1, 1, Avalonia.RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(start, 0.0),
+                    new GradientStop(end, 1.0)
+                }
+            };
+        }
+    }
+
+    private List<FeaturedSlide> GetFeaturedSlides()
+    {
+        var slides = new List<FeaturedSlide>();
+        if (_featuredAppIds.Count > 0)
+        {
+            foreach (var id in _featuredAppIds)
+            {
+                var found = Apps.FirstOrDefault(a => string.Equals(a.AppId, id, StringComparison.OrdinalIgnoreCase));
+                if (found != null)
+                {
+                    slides.Add(new FeaturedSlide
+                    {
+                        App = found,
+                        BadgeText = _featuredBadgeText,
+                        Title = found.Name,
+                        Subtitle = found.Description
+                    });
+                }
+            }
+        }
+        foreach (var banner in _customBannerSlides)
+        {
+            slides.Add(banner);
+        }
+        if (slides.Count == 0)
+        {
+            var fallback = Apps.FirstOrDefault(a => a.IsUpdateAvailable) ?? Apps.FirstOrDefault();
+            if (fallback != null)
+            {
+                slides.Add(new FeaturedSlide
+                {
+                    App = fallback,
+                    BadgeText = _featuredBadgeText,
+                    Title = fallback.Name,
+                    Subtitle = fallback.Description
+                });
+            }
+        }
+        return slides;
+    }
+
+    private FeaturedSlide? CurrentFeaturedSlide
+    {
+        get
+        {
+            var list = GetFeaturedSlides();
             if (list.Count == 0) return null;
             var idx = ((_featuredIndex % list.Count) + list.Count) % list.Count;
             return list[idx];
         }
     }
 
-    public bool HasMultipleFeatured => GetFeaturedAppList().Count > 1;
+    public AppModelItem? FeaturedApp => CurrentFeaturedSlide?.App;
+    public bool IsFeaturedAppSlide => CurrentFeaturedSlide?.App != null;
+    public bool HasMultipleFeatured => GetFeaturedSlides().Count > 1;
+    public string FeaturedBadgeLabel => CurrentFeaturedSlide?.BadgeText ?? _featuredBadgeText;
+    public string FeaturedTitleText => CurrentFeaturedSlide?.Title ?? string.Empty;
+    public string FeaturedSubtitleText => CurrentFeaturedSlide?.Subtitle ?? string.Empty;
+    public bool ShowFeaturedActionButton => IsFeaturedAppSlide || !string.IsNullOrWhiteSpace(CurrentFeaturedSlide?.ButtonText);
+
     public string FeaturedCounterText
     {
         get
         {
-            var list = GetFeaturedAppList();
+            var list = GetFeaturedSlides();
             if (list.Count <= 1) return "";
             var idx = ((_featuredIndex % list.Count) + list.Count) % list.Count;
             return $"{idx + 1} / {list.Count}";
         }
     }
 
-    public bool HasFeaturedApp => !IsEmpty && FeaturedApp != null;
-    public string FeaturedAppButtonText => FeaturedApp?.IsUpdateAvailable == true ? "UPDATE NOW" : (FeaturedApp?.IsInstalled == true ? "OPEN" : "GET NOW");
+    public bool HasFeaturedApp => !IsEmpty && CurrentFeaturedSlide != null;
+    public string FeaturedAppButtonText
+    {
+        get
+        {
+            var s = CurrentFeaturedSlide;
+            if (s?.App != null)
+                return s.App.IsUpdateAvailable ? "UPDATE NOW" : (s.App.IsInstalled ? "OPEN" : "GET NOW");
+            return s?.ButtonText ?? string.Empty;
+        }
+    }
+
     public string FeaturedAppVersionText => FeaturedApp != null ? (string.IsNullOrEmpty(FeaturedApp.Version) ? "" : $"Version {FeaturedApp.Version}") : "";
+    public bool HasFeaturedVersion => !string.IsNullOrWhiteSpace(FeaturedAppVersionText);
 
     private void NotifyFeaturedChanged()
     {
         OnPropertyChanged(nameof(FeaturedApp));
+        OnPropertyChanged(nameof(IsFeaturedAppSlide));
         OnPropertyChanged(nameof(HasFeaturedApp));
         OnPropertyChanged(nameof(HasMultipleFeatured));
+        OnPropertyChanged(nameof(FeaturedBadgeLabel));
+        OnPropertyChanged(nameof(FeaturedTitleText));
+        OnPropertyChanged(nameof(FeaturedSubtitleText));
+        OnPropertyChanged(nameof(ShowFeaturedActionButton));
         OnPropertyChanged(nameof(FeaturedCounterText));
         OnPropertyChanged(nameof(FeaturedAppButtonText));
         OnPropertyChanged(nameof(FeaturedAppVersionText));
+        OnPropertyChanged(nameof(HasFeaturedVersion));
+        OnPropertyChanged(nameof(FeaturedBackgroundBrush));
     }
 
     private void ResetFeaturedTimer()
@@ -462,7 +576,7 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                 _featuredTimer.Stop();
                 _featuredTimer = null;
             }
-            if (_featuredAutoRotateSeconds <= 0 || GetFeaturedAppList().Count <= 1) return;
+            if (_featuredAutoRotateSeconds <= 0 || GetFeaturedSlides().Count <= 1) return;
 
             _featuredTimer = new Avalonia.Threading.DispatcherTimer
             {
@@ -479,26 +593,71 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
 
     private async Task StepFeaturedAsync(int delta)
     {
-        var list = GetFeaturedAppList();
-        if (list.Count <= 1) return;
+        var list = GetFeaturedSlides();
+        if (list.Count <= 1 || _isFeaturedAnimating) return;
 
-        FeaturedSlideOpacity = 0.0;
-        FeaturedSlideOffset = delta > 0 ? -24 : 24;
-        await Task.Delay(180);
+        _isFeaturedAnimating = true;
+        try
+        {
+            FeaturedSlideOpacity = 0.0;
+            FeaturedSlideOffset = delta > 0 ? -18 : 18;
+            FeaturedSlideScale = 0.96;
+            FeaturedBackCardOffset = -6;
+            await Task.Delay(170);
 
-        _featuredIndex = (((_featuredIndex + delta) % list.Count) + list.Count) % list.Count;
-        FeaturedSlideOffset = delta > 0 ? 24 : -24;
-        NotifyFeaturedChanged();
+            _featuredIndex = (((_featuredIndex + delta) % list.Count) + list.Count) % list.Count;
+            FeaturedSlideOffset = delta > 0 ? 18 : -18;
+            FeaturedBackCardOffset = 0;
+            NotifyFeaturedChanged();
 
-        await Task.Delay(16);
-        FeaturedSlideOffset = 0;
-        FeaturedSlideOpacity = 1.0;
+            await Task.Delay(20);
+            FeaturedSlideOffset = 0;
+            FeaturedSlideScale = 1.0;
+            FeaturedSlideOpacity = 1.0;
+        }
+        finally
+        {
+            _isFeaturedAnimating = false;
+        }
     }
 
     private void OnFeaturedPointerEntered(object? sender, Avalonia.Input.PointerEventArgs e) => _isFeaturedHovered = true;
     private void OnFeaturedPointerExited(object? sender, Avalonia.Input.PointerEventArgs e) => _isFeaturedHovered = false;
-    private async void OnPrevFeaturedClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await StepFeaturedAsync(-1);
-    private async void OnNextFeaturedClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await StepFeaturedAsync(1);
+    private async void OnFeaturedWheelChanged(object? sender, Avalonia.Input.PointerWheelEventArgs e)
+    {
+        if (GetFeaturedSlides().Count <= 1) return;
+        if (Math.Abs(e.Delta.Y) > 0.1)
+        {
+            e.Handled = true;
+            await StepFeaturedAsync(e.Delta.Y < 0 ? 1 : -1);
+        }
+    }
+
+    private void OnFeaturedActionClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var slide = CurrentFeaturedSlide;
+        if (slide?.App != null)
+        {
+            slide.App.InstallCommand?.Execute(null);
+        }
+        else if (!string.IsNullOrWhiteSpace(slide?.ActionUrl))
+        {
+            try
+            {
+                if (OperatingSystem.IsMacOS())
+                {
+                    var psi = new ProcessStartInfo { FileName = "/usr/bin/open", UseShellExecute = false };
+                    psi.ArgumentList.Add(slide.ActionUrl);
+                    Process.Start(psi);
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo(slide.ActionUrl) { UseShellExecute = true });
+                }
+            }
+            catch { }
+        }
+    }
 
     /// <summary>True while any app is actively downloading/installing. Blocks the window from being closed.</summary>
     public bool IsAnyInstalling => Apps.Any(a => a.IsDownloading);
@@ -1296,6 +1455,58 @@ public partial class SelfServiceWindow : Window, INotifyPropertyChanged
                         }
                         _featuredAppIds = ids;
                         _featuredAutoRotateSeconds = secs;
+                        if (fRoot.TryGetProperty("badgeText", out var bEl) || fRoot.TryGetProperty("BadgeText", out bEl))
+                            _featuredBadgeText = string.IsNullOrWhiteSpace(bEl.GetString()) ? "FEATURED APP" : bEl.GetString()!;
+                        if (fRoot.TryGetProperty("gradientStart", out var gsEl) || fRoot.TryGetProperty("GradientStart", out gsEl))
+                            _featuredGradientStart = string.IsNullOrWhiteSpace(gsEl.GetString()) ? "#007AFF" : gsEl.GetString()!;
+                        if (fRoot.TryGetProperty("gradientEnd", out var geEl) || fRoot.TryGetProperty("GradientEnd", out geEl))
+                            _featuredGradientEnd = string.IsNullOrWhiteSpace(geEl.GetString()) ? "#0055D4" : geEl.GetString()!;
+
+                        var banners = new List<FeaturedSlide>();
+                        if ((fRoot.TryGetProperty("customBanners", out var cbArr) || fRoot.TryGetProperty("CustomBanners", out cbArr)) &&
+                            cbArr.ValueKind == System.Text.Json.JsonValueKind.Array)
+                        {
+                            foreach (var bItem in cbArr.EnumerateArray())
+                            {
+                                var title = bItem.TryGetProperty("title", out var tEl) || bItem.TryGetProperty("Title", out tEl) ? tEl.GetString() ?? "" : "";
+                                if (string.IsNullOrWhiteSpace(title)) continue;
+                                banners.Add(new FeaturedSlide
+                                {
+                                    BadgeText = bItem.TryGetProperty("badgeText", out var bbEl) || bItem.TryGetProperty("BadgeText", out bbEl) ? (bbEl.GetString() ?? "ANNOUNCEMENT") : "ANNOUNCEMENT",
+                                    Title = title,
+                                    Subtitle = bItem.TryGetProperty("subtitle", out var bsEl) || bItem.TryGetProperty("Subtitle", out bsEl) ? (bsEl.GetString() ?? "") : "",
+                                    ButtonText = bItem.TryGetProperty("buttonText", out var bbtEl) || bItem.TryGetProperty("ButtonText", out bbtEl) ? bbtEl.GetString() : null,
+                                    ActionUrl = bItem.TryGetProperty("actionUrl", out var bauEl) || bItem.TryGetProperty("ActionUrl", out bauEl) ? bauEl.GetString() : null
+                                });
+                            }
+                        }
+                        _customBannerSlides = banners;
+
+                        string? bgUrl = fRoot.TryGetProperty("backgroundImageUrl", out var bgEl) || fRoot.TryGetProperty("BackgroundImageUrl", out bgEl)
+                            ? bgEl.GetString()
+                            : null;
+                        if (!string.IsNullOrWhiteSpace(bgUrl))
+                        {
+                            try
+                            {
+                                var fullBg = bgUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                                    ? bgUrl
+                                    : $"{config.Host.TrimEnd('/')}{bgUrl}";
+                                using var hc = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                                var imgBytes = await hc.GetByteArrayAsync(fullBg);
+                                using var ms = new MemoryStream(imgBytes);
+                                var bmp = new Avalonia.Media.Imaging.Bitmap(ms);
+                                Avalonia.Threading.Dispatcher.UIThread.Post(() => FeaturedBackgroundBitmap = bmp);
+                            }
+                            catch
+                            {
+                                Avalonia.Threading.Dispatcher.UIThread.Post(() => FeaturedBackgroundBitmap = null);
+                            }
+                        }
+                        else
+                        {
+                            Avalonia.Threading.Dispatcher.UIThread.Post(() => FeaturedBackgroundBitmap = null);
+                        }
                     }
                 }
                 catch { }

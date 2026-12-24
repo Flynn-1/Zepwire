@@ -2364,15 +2364,64 @@ export const api = {
     return res.json();
   },
 
-  async getSelfServiceFeatured(): Promise<{ featuredAppIds: string[]; autoRotateSeconds: number }> {
+  async getSelfServiceFeatured(): Promise<{
+    featuredAppIds: string[];
+    autoRotateSeconds: number;
+    badgeText?: string;
+    gradientStart?: string;
+    gradientEnd?: string;
+    backgroundImageUrl?: string | null;
+    customBanners?: Array<{
+      id: string;
+      badgeText: string;
+      title: string;
+      subtitle: string;
+      buttonText?: string | null;
+      actionUrl?: string | null;
+      gradientStart?: string | null;
+      gradientEnd?: string | null;
+      backgroundImageUrl?: string | null;
+    }>;
+  }> {
     const res = await fetch(`${API_URL}/api/SelfServiceApps/featured`, getFetchOptions('GET'));
     if (!res.ok) throw new Error(await res.text() || 'Failed to load featured showcase');
     return res.json();
   },
 
-  async saveSelfServiceFeatured(featuredAppIds: string[], autoRotateSeconds: number): Promise<{ featuredAppIds: string[]; autoRotateSeconds: number }> {
-    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/featured`, getFetchOptions('POST', { featuredAppIds, autoRotateSeconds }));
+  async saveSelfServiceFeatured(payload: {
+    featuredAppIds: string[];
+    autoRotateSeconds: number;
+    badgeText?: string;
+    gradientStart?: string;
+    gradientEnd?: string;
+    backgroundImageUrl?: string | null;
+    customBanners?: Array<{
+      id: string;
+      badgeText: string;
+      title: string;
+      subtitle: string;
+      buttonText?: string | null;
+      actionUrl?: string | null;
+      gradientStart?: string | null;
+      gradientEnd?: string | null;
+      backgroundImageUrl?: string | null;
+    }>;
+  }): Promise<any> {
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/featured`, getFetchOptions('POST', payload));
     if (!res.ok) throw new Error(await res.text() || 'Failed to save featured showcase');
+    return res.json();
+  },
+
+  async uploadFeaturedBackground(file: File): Promise<{ backgroundImageUrl: string }> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch(`${API_URL}/api/SelfServiceWorkflow/featured/background`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: formData,
+    });
+    if (!res.ok) throw new Error(await res.text() || 'Failed to upload background image');
     return res.json();
   },
 

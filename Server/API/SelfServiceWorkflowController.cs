@@ -38,6 +38,7 @@ public class SelfServiceWorkflowController : ControllerBase
     private readonly IHubContext<AgentHub, IAgentHubClient> _hubContext;
     private readonly IAgentHubSessionCache _agentSessionCache;
     private readonly IDistributedCache _distributedCache;
+    private readonly IWebHostEnvironment _env;
 
     public SelfServiceWorkflowController(
         ISelfServiceWorkflowService workflowService,
@@ -46,7 +47,8 @@ public class SelfServiceWorkflowController : ControllerBase
         IDataService dataService,
         IHubContext<AgentHub, IAgentHubClient> hubContext,
         IAgentHubSessionCache agentSessionCache,
-        IDistributedCache distributedCache)
+        IDistributedCache distributedCache,
+        IWebHostEnvironment env)
     {
         _workflowService = workflowService;
         _appDbFactory = appDbFactory;
@@ -55,6 +57,7 @@ public class SelfServiceWorkflowController : ControllerBase
         _hubContext = hubContext;
         _agentSessionCache = agentSessionCache;
         _distributedCache = distributedCache;
+        _env = env;
     }
 
     [HttpGet("featured")]
@@ -107,6 +110,41 @@ public class SelfServiceWorkflowController : ControllerBase
 
         _workflowService.SetFeaturedConfig(orgId, request ?? new SelfServiceFeaturedConfig());
         return Ok(_workflowService.GetFeaturedConfig(orgId));
+    }
+
+    [HttpPost("featured/background")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    public async Task<IActionResult> UploadFeaturedBackground([FromForm] IFormFile file)
+    {
+        if (file == null || file.Length == 0) return BadRequest("No image uploaded.");
+        if (file.Length > 5 * 1024 * 1024) return BadRequest("Image must be 5 MB or smaller.");
+
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp"))
+            return BadRequest("Only PNG, JPG, and WebP images are allowed.");
+
+        var userRes = await _authService.GetUser();
+        if (!userRes.IsSuccess || userRes.Value == null) return Unauthorized();
+        var orgId = userRes.Value.IsServerAdmin
+            ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID)
+            : userRes.Value.OrganizationID;
+        var orgFolder = string.Concat((orgId ?? "global").Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_'));
+        if (string.IsNullOrWhiteSpace(orgFolder)) orgFolder = "global";
+
+        var webRoot = string.IsNullOrEmpty(_env.WebRootPath)
+            ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")
+            : _env.WebRootPath;
+        var dir = Path.Combine(webRoot, "Content", "FeaturedBanners", orgFolder);
+        Directory.CreateDirectory(dir);
+
+        var fileName = $"{Guid.NewGuid():N}{ext}";
+        var filePath = Path.Combine(dir, fileName);
+        await using (var fs = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write))
+        {
+            await file.CopyToAsync(fs);
+        }
+
+        return Ok(new { backgroundImageUrl = $"/Content/FeaturedBanners/{orgFolder}/{fileName}" });
     }
 
     [HttpGet("history")]

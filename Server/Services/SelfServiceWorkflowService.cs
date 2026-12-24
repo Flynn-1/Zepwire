@@ -35,10 +35,28 @@ public sealed class SelfServiceApprovalRequest
     public string? ResolvedBy { get; set; }
 }
 
+public sealed class SelfServiceCustomBanner
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString();
+    public string BadgeText { get; set; } = "ANNOUNCEMENT";
+    public string Title { get; set; } = string.Empty;
+    public string Subtitle { get; set; } = string.Empty;
+    public string? ButtonText { get; set; }
+    public string? ActionUrl { get; set; }
+    public string? GradientStart { get; set; }
+    public string? GradientEnd { get; set; }
+    public string? BackgroundImageUrl { get; set; }
+}
+
 public sealed class SelfServiceFeaturedConfig
 {
     public List<string> FeaturedAppIds { get; set; } = new();
     public int AutoRotateSeconds { get; set; } = 6;
+    public string BadgeText { get; set; } = "FEATURED APP";
+    public string GradientStart { get; set; } = "#007AFF";
+    public string GradientEnd { get; set; } = "#0055D4";
+    public string? BackgroundImageUrl { get; set; }
+    public List<SelfServiceCustomBanner> CustomBanners { get; set; } = new();
 }
 
 public interface ISelfServiceWorkflowService
@@ -218,7 +236,12 @@ public sealed class SelfServiceWorkflowService : ISelfServiceWorkflowService
                 return new SelfServiceFeaturedConfig
                 {
                     FeaturedAppIds = new List<string>(cfg.FeaturedAppIds ?? new()),
-                    AutoRotateSeconds = cfg.AutoRotateSeconds
+                    AutoRotateSeconds = cfg.AutoRotateSeconds,
+                    BadgeText = string.IsNullOrWhiteSpace(cfg.BadgeText) ? "FEATURED APP" : cfg.BadgeText,
+                    GradientStart = string.IsNullOrWhiteSpace(cfg.GradientStart) ? "#007AFF" : cfg.GradientStart,
+                    GradientEnd = string.IsNullOrWhiteSpace(cfg.GradientEnd) ? "#0055D4" : cfg.GradientEnd,
+                    BackgroundImageUrl = cfg.BackgroundImageUrl,
+                    CustomBanners = new List<SelfServiceCustomBanner>(cfg.CustomBanners ?? new())
                 };
             }
             return new SelfServiceFeaturedConfig();
@@ -233,7 +256,25 @@ public sealed class SelfServiceWorkflowService : ISelfServiceWorkflowService
             _store.FeaturedByOrg[orgId.Trim()] = new SelfServiceFeaturedConfig
             {
                 FeaturedAppIds = (config.FeaturedAppIds ?? new()).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                AutoRotateSeconds = Math.Clamp(config.AutoRotateSeconds, 0, 30)
+                AutoRotateSeconds = Math.Clamp(config.AutoRotateSeconds, 0, 30),
+                BadgeText = string.IsNullOrWhiteSpace(config.BadgeText) ? "FEATURED APP" : config.BadgeText.Trim(),
+                GradientStart = string.IsNullOrWhiteSpace(config.GradientStart) ? "#007AFF" : config.GradientStart.Trim(),
+                GradientEnd = string.IsNullOrWhiteSpace(config.GradientEnd) ? "#0055D4" : config.GradientEnd.Trim(),
+                BackgroundImageUrl = string.IsNullOrWhiteSpace(config.BackgroundImageUrl) ? null : config.BackgroundImageUrl.Trim(),
+                CustomBanners = (config.CustomBanners ?? new())
+                    .Where(b => b != null && !string.IsNullOrWhiteSpace(b.Title))
+                    .Select(b => new SelfServiceCustomBanner
+                    {
+                        Id = string.IsNullOrWhiteSpace(b.Id) ? Guid.NewGuid().ToString() : b.Id.Trim(),
+                        BadgeText = string.IsNullOrWhiteSpace(b.BadgeText) ? "ANNOUNCEMENT" : b.BadgeText.Trim(),
+                        Title = b.Title.Trim(),
+                        Subtitle = (b.Subtitle ?? string.Empty).Trim(),
+                        ButtonText = string.IsNullOrWhiteSpace(b.ButtonText) ? null : b.ButtonText.Trim(),
+                        ActionUrl = string.IsNullOrWhiteSpace(b.ActionUrl) ? null : b.ActionUrl.Trim(),
+                        GradientStart = string.IsNullOrWhiteSpace(b.GradientStart) ? null : b.GradientStart.Trim(),
+                        GradientEnd = string.IsNullOrWhiteSpace(b.GradientEnd) ? null : b.GradientEnd.Trim(),
+                        BackgroundImageUrl = string.IsNullOrWhiteSpace(b.BackgroundImageUrl) ? null : b.BackgroundImageUrl.Trim()
+                    }).ToList()
             };
             Save();
         }

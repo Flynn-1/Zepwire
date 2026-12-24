@@ -212,9 +212,35 @@ export function SelfServiceApprovalsPanel({ apps }: { apps: AppSummary[] }) {
   );
 }
 
+const GRADIENT_PRESETS = [
+  { name: 'Apple Blue', start: '#007AFF', end: '#0055D4' },
+  { name: 'Midnight', start: '#1E293B', end: '#0F172A' },
+  { name: 'Emerald', start: '#059669', end: '#065F46' },
+  { name: 'Violet', start: '#7C3AED', end: '#4C1D95' },
+  { name: 'Sunset', start: '#EA580C', end: '#9A3412' },
+];
+
 export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
   const [featuredIds, setFeaturedIds] = useState<string[]>([]);
   const [autoRotateSeconds, setAutoRotateSeconds] = useState<number>(6);
+  const [badgeText, setBadgeText] = useState('FEATURED APP');
+  const [gradientStart, setGradientStart] = useState('#007AFF');
+  const [gradientEnd, setGradientEnd] = useState('#0055D4');
+  const [backgroundImageUrl, setBackgroundImageUrl] = useState<string | null>(null);
+  const [customBanners, setCustomBanners] = useState<Array<{
+    id: string;
+    badgeText: string;
+    title: string;
+    subtitle: string;
+    buttonText?: string | null;
+    actionUrl?: string | null;
+  }>>([]);
+  const [newBannerTitle, setNewBannerTitle] = useState('');
+  const [newBannerSubtitle, setNewBannerSubtitle] = useState('');
+  const [newBannerBadge, setNewBannerBadge] = useState('ANNOUNCEMENT');
+  const [newBannerBtn, setNewBannerBtn] = useState('');
+  const [newBannerUrl, setNewBannerUrl] = useState('');
+  const [uploadingBg, setUploadingBg] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -228,6 +254,11 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
         if (mounted) {
           setFeaturedIds(cfg.featuredAppIds || []);
           setAutoRotateSeconds(typeof cfg.autoRotateSeconds === 'number' ? cfg.autoRotateSeconds : 6);
+          setBadgeText(cfg.badgeText || 'FEATURED APP');
+          setGradientStart(cfg.gradientStart || '#007AFF');
+          setGradientEnd(cfg.gradientEnd || '#0055D4');
+          setBackgroundImageUrl(cfg.backgroundImageUrl || null);
+          setCustomBanners(cfg.customBanners || []);
         }
       } catch (err: any) {
         if (mounted) setError(err?.message || 'Failed to load featured config.');
@@ -254,12 +285,52 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
     });
   };
 
+  const handleUploadBg = async (file: File | null) => {
+    if (!file) return;
+    setUploadingBg(true);
+    setError(null);
+    setSavedMsg(null);
+    try {
+      const res = await api.uploadFeaturedBackground(file);
+      setBackgroundImageUrl(res.backgroundImageUrl);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to upload background image.');
+    } finally {
+      setUploadingBg(false);
+    }
+  };
+
+  const addCustomBanner = () => {
+    if (!newBannerTitle.trim()) return;
+    setSavedMsg(null);
+    setCustomBanners(prev => [...prev, {
+      id: `banner-${Date.now()}`,
+      badgeText: newBannerBadge.trim() || 'ANNOUNCEMENT',
+      title: newBannerTitle.trim(),
+      subtitle: newBannerSubtitle.trim(),
+      buttonText: newBannerBtn.trim() || null,
+      actionUrl: newBannerUrl.trim() || null,
+    }]);
+    setNewBannerTitle('');
+    setNewBannerSubtitle('');
+    setNewBannerBtn('');
+    setNewBannerUrl('');
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setError(null);
     setSavedMsg(null);
     try {
-      await api.saveSelfServiceFeatured(featuredIds, autoRotateSeconds);
+      await api.saveSelfServiceFeatured({
+        featuredAppIds: featuredIds,
+        autoRotateSeconds,
+        badgeText,
+        gradientStart,
+        gradientEnd,
+        backgroundImageUrl,
+        customBanners,
+      });
       setSavedMsg('Saved! Endpoints update automatically on next open/sync — no reinstall required.');
     } catch (err: any) {
       setError(err?.message || 'Failed to save featured showcase.');
@@ -269,17 +340,23 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
   };
 
   const appById = new Map(apps.map(a => [a.id, a]));
+  const previewTitle = featuredIds.length > 0
+    ? (appById.get(featuredIds[0])?.name || 'Featured App')
+    : (customBanners[0]?.title || apps[0]?.name || 'Featured App');
+  const previewSubtitle = customBanners.length > 0 && featuredIds.length === 0
+    ? customBanners[0].subtitle
+    : 'Vertical stacked-card carousel preview';
 
   return (
-    <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-5 space-y-4">
+    <div className="bg-[var(--bg-surface)] rounded-xl border border-[var(--border)] p-5 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--accent)]" />
-            Featured App Showcase (OTA Carousel)
+            Featured App Showcase (OTA Vertical Depth Carousel)
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
-            Choose and order apps for the horizontal auto-rotating banner in the Self-Service Portal. Updates live without reinstalling.
+            Customize apps, announcement banners, colors, and background image live — zero reinstall required.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -309,9 +386,80 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
       {error && <div className="text-xs px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400">{error}</div>}
       {savedMsg && <div className="text-xs px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">{savedMsg}</div>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* Live Preview */}
+      <div className="relative pt-1 pb-3">
+        <div
+          className="absolute inset-x-4 bottom-0 h-16 rounded-xl opacity-45 scale-[0.97]"
+          style={{ background: `linear-gradient(135deg, ${gradientStart}, ${gradientEnd})` }}
+        />
+        <div
+          className="relative rounded-xl p-5 overflow-hidden shadow-lg"
+          style={{
+            background: backgroundImageUrl
+              ? `linear-gradient(90deg, rgba(0,0,0,0.68), rgba(0,0,0,0.35)), url(${backgroundImageUrl}) center/cover`
+              : `linear-gradient(135deg, ${gradientStart}, ${gradientEnd})`,
+          }}
+        >
+          <span className="inline-block px-2 py-0.5 rounded bg-white/20 text-[10px] font-bold tracking-wider text-white">
+            {badgeText || 'FEATURED APP'}
+          </span>
+          <h4 className="text-lg font-bold text-white mt-2">{previewTitle}</h4>
+          <p className="text-xs text-white/85 mt-0.5">{previewSubtitle}</p>
+        </div>
+      </div>
+
+      {/* Theme & Background Controls */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 border-t border-[var(--border)] pt-4">
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-[var(--text-muted)]">Badge Label</label>
+          <input
+            type="text"
+            value={badgeText}
+            onChange={(e) => { setSavedMsg(null); setBadgeText(e.target.value); }}
+            placeholder="FEATURED APP"
+            className="w-full bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-[var(--text-muted)]">Gradient Theme</label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {GRADIENT_PRESETS.map(p => (
+              <button
+                key={p.name}
+                type="button"
+                title={p.name}
+                onClick={() => { setSavedMsg(null); setGradientStart(p.start); setGradientEnd(p.end); setBackgroundImageUrl(null); }}
+                className="w-6 h-6 rounded-full border border-white/20 cursor-pointer"
+                style={{ background: `linear-gradient(135deg, ${p.start}, ${p.end})` }}
+              />
+            ))}
+            <input type="color" value={gradientStart} onChange={(e) => { setSavedMsg(null); setGradientStart(e.target.value); }} className="w-6 h-6 rounded cursor-pointer bg-transparent" title="Start color" />
+            <input type="color" value={gradientEnd} onChange={(e) => { setSavedMsg(null); setGradientEnd(e.target.value); }} className="w-6 h-6 rounded cursor-pointer bg-transparent" title="End color" />
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-[var(--text-muted)]">Custom Background Image (Optional)</label>
+          <div className="flex items-center gap-2">
+            <input
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp"
+              onChange={(e) => handleUploadBg(e.target.files?.[0] || null)}
+              disabled={uploadingBg}
+              className="flex-1 text-[11px] text-[var(--text-muted)] file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[11px] file:bg-[var(--input-bg)] file:text-[var(--text-primary)]"
+            />
+            {backgroundImageUrl && (
+              <button type="button" onClick={() => { setSavedMsg(null); setBackgroundImageUrl(null); }} className="text-[11px] text-rose-400 hover:underline cursor-pointer">
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Featured Apps Selector */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 border-t border-[var(--border)] pt-4">
         <div className="space-y-2">
-          <h4 className="text-xs font-semibold text-[var(--text-primary)]">Slide Order ({featuredIds.length})</h4>
+          <h4 className="text-xs font-semibold text-[var(--text-primary)]">App Slide Order ({featuredIds.length})</h4>
           {featuredIds.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] p-4 rounded-lg border border-dashed border-[var(--border)]">
               No custom featured apps selected — endpoints will default to the first app in the catalog.
@@ -322,9 +470,7 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
                 const app = appById.get(id);
                 return (
                   <div key={id} className="flex items-center justify-between px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs">
-                    <span className="truncate font-medium text-[var(--text-primary)]">
-                      {idx + 1}. {app ? app.name : id}
-                    </span>
+                    <span className="truncate font-medium text-[var(--text-primary)]">{idx + 1}. {app ? app.name : id}</span>
                     <div className="flex items-center gap-1 shrink-0 ml-2">
                       <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} className="p-1 rounded hover:bg-[var(--border)]/40 disabled:opacity-30 cursor-pointer" title="Move up"><ArrowUp className="w-3.5 h-3.5" /></button>
                       <button type="button" onClick={() => move(idx, 1)} disabled={idx === featuredIds.length - 1} className="p-1 rounded hover:bg-[var(--border)]/40 disabled:opacity-30 cursor-pointer" title="Move down"><ArrowDown className="w-3.5 h-3.5" /></button>
@@ -339,7 +485,7 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
 
         <div className="space-y-2">
           <h4 className="text-xs font-semibold text-[var(--text-primary)]">Available Apps</h4>
-          <div className="space-y-1.5 max-h-[300px] overflow-y-auto pr-1">
+          <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-1">
             {apps.map(app => {
               const selected = featuredIds.includes(app.id);
               return (
@@ -364,6 +510,38 @@ export function SelfServiceFeaturedPanel({ apps }: { apps: AppSummary[] }) {
             })}
           </div>
         </div>
+      </div>
+
+      {/* Custom Announcement Banners */}
+      <div className="space-y-3 border-t border-[var(--border)] pt-4">
+        <div>
+          <h4 className="text-xs font-semibold text-[var(--text-primary)]">Custom Announcement Banners (No App Required)</h4>
+          <p className="text-[11px] text-[var(--text-muted)]">Add standalone IT notices or promo slides that rotate alongside your featured apps.</p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2">
+          <input type="text" placeholder="Badge (e.g. IT NOTICE)" value={newBannerBadge} onChange={(e) => setNewBannerBadge(e.target.value)} className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none" />
+          <input type="text" placeholder="Headline *" value={newBannerTitle} onChange={(e) => setNewBannerTitle(e.target.value)} className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none" />
+          <input type="text" placeholder="Subtitle" value={newBannerSubtitle} onChange={(e) => setNewBannerSubtitle(e.target.value)} className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none" />
+          <input type="text" placeholder="Button label (optional)" value={newBannerBtn} onChange={(e) => setNewBannerBtn(e.target.value)} className="bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none" />
+          <div className="flex gap-1.5">
+            <input type="url" placeholder="https://... (optional)" value={newBannerUrl} onChange={(e) => setNewBannerUrl(e.target.value)} className="flex-1 min-w-0 bg-[var(--input-bg)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none" />
+            <button type="button" onClick={addCustomBanner} className="px-3 py-1.5 rounded-lg bg-[var(--input-bg)] border border-[var(--border)] text-xs font-semibold hover:bg-[var(--border)]/40 cursor-pointer shrink-0">Add</button>
+          </div>
+        </div>
+        {customBanners.length > 0 && (
+          <div className="space-y-1.5">
+            {customBanners.map(b => (
+              <div key={b.id} className="flex items-center justify-between px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] text-xs">
+                <div className="min-w-0">
+                  <span className="font-mono text-[10px] text-[var(--accent)] mr-2">{b.badgeText}</span>
+                  <span className="font-medium text-[var(--text-primary)]">{b.title}</span>
+                  {b.subtitle && <span className="text-[var(--text-muted)] ml-2">— {b.subtitle}</span>}
+                </div>
+                <button type="button" onClick={() => { setSavedMsg(null); setCustomBanners(prev => prev.filter(x => x.id !== b.id)); }} className="p-1 text-rose-400 hover:bg-rose-500/10 rounded cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

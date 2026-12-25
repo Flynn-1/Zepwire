@@ -328,7 +328,9 @@ public class AppIconsController : ControllerBase
             }
         }
 
-        _logger.LogInformation("Stored global app icon '{DisplayName}' ({Key}) -> {StorageKey}", meta.DisplayName, normKey, storageKey);
+        var safeDisplayName = (meta.DisplayName ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+        var safeNormKey = (normKey ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+        _logger.LogInformation("Stored global app icon '{DisplayName}' ({Key}) -> {StorageKey}", safeDisplayName, safeNormKey, storageKey);
         return Ok(new
         {
             success = true,

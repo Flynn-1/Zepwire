@@ -122,28 +122,36 @@ public class SelfServiceWorkflowController : ControllerBase
         if (file == null || file.Length == 0) return BadRequest("No image uploaded.");
         if (file.Length > 5 * 1024 * 1024) return BadRequest("Image must be 5 MB or smaller.");
 
-        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp"))
+        var safeExt = Path.GetExtension(file.FileName).ToLowerInvariant() switch
+        {
+            ".png" => ".png",
+            ".jpg" => ".jpg",
+            ".jpeg" => ".jpeg",
+            ".webp" => ".webp",
+            _ => null
+        };
+        if (safeExt is null)
             return BadRequest("Only PNG, JPG, and WebP images are allowed.");
 
         var orgId = userRes.Value.IsServerAdmin
             ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID)
             : userRes.Value.OrganizationID;
-        var orgFolder = string.Concat((orgId ?? "global").Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_'));
-        if (string.IsNullOrWhiteSpace(orgFolder)) orgFolder = "global";
+        var orgFolder = Guid.TryParse(orgId, out var orgGuid)
+            ? orgGuid.ToString("D")
+            : "global";
 
         var webRoot = string.IsNullOrEmpty(_env.WebRootPath)
             ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")
             : _env.WebRootPath;
         var baseDir = Path.GetFullPath(Path.Combine(webRoot, "Content", "FeaturedBanners"));
         var dir = Path.GetFullPath(Path.Combine(baseDir, orgFolder));
-        if (!dir.StartsWith(baseDir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        if (!dir.StartsWith(baseDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             return BadRequest("Invalid organization path.");
         Directory.CreateDirectory(dir);
 
-        var fileName = $"{Guid.NewGuid():N}{ext}";
+        var fileName = $"{Guid.NewGuid():N}{safeExt}";
         var filePath = Path.GetFullPath(Path.Combine(dir, fileName));
-        if (!filePath.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        if (!filePath.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             return BadRequest("Invalid file path.");
         await using (var fs = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write))
         {

@@ -235,7 +235,8 @@ public class DevicesController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to decrypt enrollment token {TokenId}.", id);
+            var safeTokenId = (id ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+            _logger.LogWarning(ex, "Failed to decrypt enrollment token {TokenId}.", safeTokenId);
             return StatusCode(500, "Could not decrypt enrollment token.");
         }
     }

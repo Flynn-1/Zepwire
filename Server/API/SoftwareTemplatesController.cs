@@ -120,8 +120,11 @@ public class SoftwareTemplatesController : ControllerBase
         dbContext.SelfServiceApps.Add(newApp);
         await dbContext.SaveChangesAsync();
 
+        var safeTemplateId = (template.Id ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+        var safeAppName = (newApp.Name ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+        var safeOrgId = (orgId ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
         _logger.LogInformation("Published template {TemplateId} as SelfServiceApp {AppName} ({AppId}) for org {OrgId}.",
-            template.Id, newApp.Name, newApp.ID, orgId);
+            safeTemplateId, safeAppName, newApp.ID, safeOrgId);
 
         return Ok(newApp);
     }

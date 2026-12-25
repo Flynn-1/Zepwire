@@ -116,6 +116,9 @@ public class SelfServiceWorkflowController : ControllerBase
     [RequestSizeLimit(6 * 1024 * 1024)]
     public async Task<IActionResult> UploadFeaturedBackground([FromForm] IFormFile file)
     {
+        var userRes = await _authService.GetUser();
+        if (!userRes.IsSuccess || userRes.Value == null) return Unauthorized();
+
         if (file == null || file.Length == 0) return BadRequest("No image uploaded.");
         if (file.Length > 5 * 1024 * 1024) return BadRequest("Image must be 5 MB or smaller.");
 
@@ -123,8 +126,6 @@ public class SelfServiceWorkflowController : ControllerBase
         if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp"))
             return BadRequest("Only PNG, JPG, and WebP images are allowed.");
 
-        var userRes = await _authService.GetUser();
-        if (!userRes.IsSuccess || userRes.Value == null) return Unauthorized();
         var orgId = userRes.Value.IsServerAdmin
             ? (Request.Headers["OrganizationID"].FirstOrDefault() ?? userRes.Value.OrganizationID)
             : userRes.Value.OrganizationID;
@@ -134,11 +135,16 @@ public class SelfServiceWorkflowController : ControllerBase
         var webRoot = string.IsNullOrEmpty(_env.WebRootPath)
             ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")
             : _env.WebRootPath;
-        var dir = Path.Combine(webRoot, "Content", "FeaturedBanners", orgFolder);
+        var baseDir = Path.GetFullPath(Path.Combine(webRoot, "Content", "FeaturedBanners"));
+        var dir = Path.GetFullPath(Path.Combine(baseDir, orgFolder));
+        if (!dir.StartsWith(baseDir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            return BadRequest("Invalid organization path.");
         Directory.CreateDirectory(dir);
 
         var fileName = $"{Guid.NewGuid():N}{ext}";
-        var filePath = Path.Combine(dir, fileName);
+        var filePath = Path.GetFullPath(Path.Combine(dir, fileName));
+        if (!filePath.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            return BadRequest("Invalid file path.");
         await using (var fs = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write))
         {
             await file.CopyToAsync(fs);
